@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ReviewHomeRoute: Hashable {
-    case topics, focusedTraining
+    case topics, focusedTraining, bookmarks, glossary
 }
 
 enum ReviewHomeAction {
@@ -414,6 +414,16 @@ struct WeaknessReviewHomeContent: View {
                 NavigationLink(value: ReviewHomeRoute.focusedTraining) {
                     selfSelectRow(icon: "scope", tint: .premium, title: "分野を選んで集中特訓",
                                   detail: "正解率の低い分野の問題だけを解き直し", premium: true)
+                }
+                Divider().padding(.leading, 68)
+                NavigationLink(value: ReviewHomeRoute.bookmarks) {
+                    selfSelectRow(icon: "bookmark", tint: .gold, title: "ブックマークした問題",
+                                  detail: "解説画面で保存した問題を見直し・解き直し", premium: false)
+                }
+                Divider().padding(.leading, 68)
+                NavigationLink(value: ReviewHomeRoute.glossary) {
+                    selfSelectRow(icon: "character.book.closed", tint: .theme, title: "用語集",
+                                  detail: "ITパスポートの用語を分野別に調べる", premium: false)
                 }
             }
             .buttonStyle(.plain)

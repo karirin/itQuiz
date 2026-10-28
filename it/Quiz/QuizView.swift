@@ -536,7 +536,8 @@ struct QuizView: View {
                                 correctAnswer: currentQuiz.choices.indices.contains(currentQuiz.correctAnswerIndex) ? currentQuiz.choices[currentQuiz.correctAnswerIndex] : "",
                                 explanation: currentQuiz.explanation, currentQuizIndex: explanationQuizIndex,
                                 userFlag: $userFlag, pauseTimer:pauseTimer, startTimer: startTimer,
-                                reviewQuestionCount: isReviewQuiz ? activeQuizzes.count : nil
+                                reviewQuestionCount: isReviewQuiz ? activeQuizzes.count : nil,
+                                bookmarkQuestion: currentQuiz
                             )
                         }else{
                             ModalReturnView(

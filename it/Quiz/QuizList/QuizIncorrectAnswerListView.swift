@@ -322,6 +322,8 @@ struct QuizIncorrectAnswerListView: View {
             switch UserDefaults.standard.string(forKey: "ReviewHomeOpen") {
             case "topics": navigationPath = [.topics]
             case "focus": navigationPath = [.focusedTraining]
+            case "bookmarks": navigationPath = [.bookmarks]
+            case "glossary": navigationPath = [.glossary]
             case "guide": presentedSheet = .guide
             case "mastered": presentedSheet = .mastered
             default: break
@@ -473,6 +475,10 @@ struct QuizIncorrectAnswerListView: View {
             FocusedTrainingView(weakAreas: weakAreas, subscribed: appState.isSubscribed,
                                 onStart: startFocusedReview,
                                 onPremium: { presentedSheet = .premium })
+        case .bookmarks:
+            BookmarkedQuestionsView()
+        case .glossary:
+            GlossaryHomeView()
         }
     }
 

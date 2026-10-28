@@ -402,7 +402,8 @@ struct StoryQuizView: View {
                             selectedAnswerIndex: $selectedAnswerIndex, showAlert: $showAlert, audioManager: audioManager , question: currentQuiz.question, userAnswer: currentQuiz.choices[selectedIndex],
                             correctAnswer: currentQuiz.choices.indices.contains(currentQuiz.correctAnswerIndex) ? currentQuiz.choices[currentQuiz.correctAnswerIndex] : "",
                             explanation: currentQuiz.explanation, currentQuizIndex: $currentQuizIndex,
-                            userFlag: $userFlag, pauseTimer:pauseTimer, startTimer: startTimer
+                            userFlag: $userFlag, pauseTimer:pauseTimer, startTimer: startTimer,
+                            bookmarkQuestion: currentQuiz
                         )
                     }else{
                         ModalReturnView(

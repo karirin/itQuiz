@@ -285,7 +285,11 @@ private struct CourseQuestionContent: View {
                         onContinue: onContinue,
                         onHideExplanation: {
                             showingExplanationAlert = true
-                        }
+                        },
+                        bookmarkQuestion: QuizQuestion(
+                            question: question.prompt, choices: question.choices,
+                            correctAnswerIndex: question.correctIndex, explanation: question.explanation
+                        )
                     )
                 }
             }

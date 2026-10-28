@@ -7,6 +7,8 @@ struct QuizQuestion: Codable, Equatable, Sendable {
     var correctAnswerIndex: Int
     var explanation: String
     var sourceQuizLevel: String? = nil
+
+    var hasValidAnswer: Bool { choices.indices.contains(correctAnswerIndex) }
     
     var isFourChoices: Bool { choices.count == 4 }
 
@@ -20,6 +22,15 @@ struct QuizQuestion: Codable, Equatable, Sendable {
             return 45
         } else {
             return 30
+        }
+    }
+}
+
+/// A single Firebase record key, never a question-bank ID or a multi-part path.
+enum ReviewStorageKey {
+    static func isValid(_ key: String) -> Bool {
+        !key.isEmpty && key.utf8.count <= 768 && !key.unicodeScalars.contains {
+            $0.value < 32 || $0.value == 127 || ".#$[]/".unicodeScalars.contains($0)
         }
     }
 }
