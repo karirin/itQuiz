@@ -157,6 +157,8 @@ struct AccuracyDashboard: View {
     let quizData: [String: QuizData]
     var periodTitle: String = "累計"
     var showsLearningHint: Bool = true
+    var showsSummary: Bool = true
+    var showsFootnote: Bool = true
     var onPractice: ((AccuracyArea) -> Void)? = nil
     @State private var selectedArea: AccuracyArea = .basic
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -175,14 +177,16 @@ struct AccuracyDashboard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            summaryCard
+            if showsSummary { summaryCard }
             chartCard
             categoryCard
             if showsLearningHint { learningHint }
-            Text("正答率は表示期間の正解数 ÷ 回答数で計算しています。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if showsFootnote {
+                Text("正答率は表示期間の正解数 ÷ 回答数で計算しています。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .onAppear { selectedArea = weakestRecord?.area ?? .basic }
     }
@@ -284,11 +288,8 @@ struct AccuracyDashboard: View {
             if let onPractice {
                 Button { onPractice(selectedArea) } label: {
                     Label("\(selectedArea.title)を5問解く", systemImage: "play.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AnalysisActionButtonStyle(accent: exam.accent, prominent: false))
                 .accessibilityIdentifier("analysis.areaPractice")
             }
 

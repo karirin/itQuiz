@@ -34,19 +34,13 @@ struct LearningAnalysisView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(isPremium ? "得意を伸ばして、次の一歩を見つけよう" : "今週の成長と、次に学ぶヒントを見つけよう")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-
             Picker("試験を選択", selection: $exam) {
                 ForEach(AccuracyExam.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
             .accessibilityIdentifier("accuracy.examPicker")
 
             ScrollView(showsIndicators: false) {
@@ -159,6 +153,7 @@ struct LearningAnalysisDashboard: View {
     let onRetry: () -> Void
     let onUpgrade: () -> Void
     @State private var period: LearningPeriod = .all
+    @AppStorage("analysis.section") private var section: AnalysisSection = .overview
 
     private var periodCounts: [String: LearningCount] { history.counts(exam: exam, period: period, now: now) }
     private var recommendation: LearningRecommendation {
@@ -177,52 +172,89 @@ struct LearningAnalysisDashboard: View {
             premiumContent
         } else {
             VStack(spacing: 16) {
+                AnalysisHeroCard(exam: exam, history: history, now: now)
                 AnalysisWeekCard(exam: exam, history: history, userID: userID, now: now)
-                AnalysisRecentAccuracyCard(exam: exam, history: history, now: now)
                 AnalysisInsightPreviewCard(exam: exam, recommendation: recommendation,
                                            source: recommendationSource, onUpgrade: onUpgrade)
+                AnalysisNotesCard(isPremium: false)
             }
         }
     }
 
     private var premiumContent: some View {
         VStack(spacing: 16) {
+            AnalysisHeroCard(exam: exam, history: history, now: now, showsReviews: true,
+                             pendingReviews: reviewsFailed ? nil : reviews?.count)
             AnalysisRecommendationCard(recommendation: recommendation,
                                        source: recommendationSource,
                                        accent: exam.accent, gradient: exam.learningGradient) {
                 onPractice(recommendation.area)
             }
-            AnalysisWeekCard(exam: exam, history: history, userID: userID, now: now)
-            AnalysisReviewCard(pendingCount: reviews?.count, correctCount: history.totals[exam.reviewKey]?.correct ?? 0,
-                               failed: reviewsFailed, accent: exam.accent, gradient: exam.learningGradient, onReview: onReview, onRetry: onRetry)
+            AnalysisSectionBar(selection: $section, accent: exam.accent)
+                .padding(.top, 4)
 
-            VStack(alignment: .leading, spacing: 12) {
-                Text("理解度の変化").font(.title3.weight(.bold))
-                Picker("集計期間", selection: $period) {
-                    ForEach(LearningPeriod.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("analysis.periodPicker")
-
-                if period != .all {
-                    if let change = history.change(exam: exam, period: period, now: now) {
-                        Label(String(format: "前の%d日間から %+.1fポイント", period.rawValue, change),
-                              systemImage: change > 0 ? "arrow.up.right" : change < 0 ? "arrow.down.right" : "arrow.right")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(change >= 0 ? exam.accent : Color.secondary)
-                    } else {
-                        Text("前の同じ日数との比較は、両期間の記録が揃い、それぞれ10問以上になると表示します。")
-                            .font(.caption).foregroundStyle(.secondary)
+            Group {
+                switch section {
+                case .overview:
+                    VStack(spacing: 16) {
+                        AnalysisWeekCard(exam: exam, history: history, userID: userID, now: now)
+                        AnalysisReviewCard(pendingCount: reviews?.count, correctCount: history.totals[exam.reviewKey]?.correct ?? 0,
+                                           failed: reviewsFailed, accent: exam.accent, gradient: exam.learningGradient,
+                                           onReview: onReview, onRetry: onRetry)
                     }
-                    Text("期間別の正答率は、この機能の追加後に記録された回答が対象です。以前の成績は「累計」で確認できます。")
+                case .areas:
+                    areasContent
+                case .records:
+                    AnalysisActivityCard(exam: exam, history: history, now: now)
+                }
+            }
+            .transition(.opacity)
+            .id(section)
+
+            AnalysisNotesCard(isPremium: true)
+        }
+    }
+
+    private var areasContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("集計期間", selection: $period) {
+                ForEach(LearningPeriod.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("analysis.periodPicker")
+
+            periodSummary
+
+            AccuracyDashboard(exam: exam, quizData: periodCounts.mapValues { QuizData(answer: $0.answers, correct: $0.correct) },
+                              periodTitle: period.title, showsLearningHint: false, showsSummary: false, showsFootnote: false,
+                              onPractice: onPractice)
+                .id(period)
+        }
+    }
+
+    private var periodSummary: some View {
+        let count = history.overallCount(exam: exam, period: period, now: now)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(period.title)の正答率").font(.subheadline.weight(.semibold))
+                    Text(count.answers > 0 ? "\(count.answers.formatted())問回答 · \(count.correct.formatted())問正解" : "この期間の記録はまだありません")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                AccuracyDashboard(exam: exam, quizData: periodCounts.mapValues { QuizData(answer: $0.answers, correct: $0.correct) },
-                                  periodTitle: period.title, showsLearningHint: false, onPractice: onPractice)
-                    .id(period)
+                Spacer(minLength: 8)
+                Text(count.rate.map { String(format: "%.1f%%", $0 * 100) } ?? "—")
+                    .font(.system(.title, design: .rounded).weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(exam.accent)
             }
-            AnalysisActivityCard(exam: exam, history: history, now: now)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("accuracy.summary")
+            if let change = history.change(exam: exam, period: period, now: now) {
+                AnalysisChangeChip(change: change, days: period.rawValue, accent: exam.accent)
+            }
         }
+        .padding(18)
+        .learningModeGlassSurface(gradient: exam.learningGradient)
     }
 }
 
@@ -309,15 +341,9 @@ struct LearningAnalysisPreview: View {
     var body: some View {
         VStack(spacing: 0) {
             LearningAnalysisHeader()
-            Text(hasPremium ? "得意を伸ばして、次の一歩を見つけよう" : "今週の成長と、次に学ぶヒントを見つけよう")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
             Picker("試験を選択", selection: $exam) {
                 ForEach(AccuracyExam.allCases) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented).padding(.horizontal, 20).padding(.vertical, 12)
+            }.pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
                 .accessibilityIdentifier("accuracy.examPicker")
             ScrollView(showsIndicators: false) {
                 LearningAnalysisDashboard(exam: exam, history: history, reviews: isEmpty ? [] : [sampleQuestion],

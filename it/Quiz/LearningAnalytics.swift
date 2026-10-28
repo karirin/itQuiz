@@ -155,6 +155,14 @@ struct LearningHistory {
         }
     }
 
+    /// Consecutive study days ending today, or yesterday while today has no answers yet.
+    func streak(exam: AccuracyExam, now: Date, calendar: Calendar = LearningDates.calendar()) -> Int {
+        let counts = Array(activity(exam: exam, dates: LearningDates.days(ending: now, count: 366, calendar: calendar), calendar: calendar)
+            .map(\.count).reversed())
+        let recent = counts.first == 0 ? counts.dropFirst() : counts[...]
+        return recent.prefix { $0 > 0 }.count
+    }
+
     /// Compare weighted rates only when both periods have enough answers and complete dated records.
     func change(exam: AccuracyExam, period: LearningPeriod, now: Date, calendar: Calendar = LearningDates.calendar()) -> Double? {
         guard period != .all else { return nil }

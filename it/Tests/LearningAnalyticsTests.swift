@@ -43,6 +43,14 @@ enum LearningAnalyticsTests {
         check(abs(history.change(exam: .it, period: .week, now: now, calendar: calendar)! - 30) < 0.0001, "直前の7日間と重み付き比較")
         let activity = history.activity(exam: .it, dates: dates, calendar: calendar)
         check(activity.allSatisfy { $0.count == 12 }, "選択した試験の演習と復習だけを活動に含める")
+        check(history.streak(exam: .it, now: now, calendar: calendar) == 14, "記録のある日だけ連続日数に数える")
+        check(history.streak(exam: .applied, now: now, calendar: calendar) == 0, "記録がない試験は連続0日")
+        var streakHistory = LearningHistory()
+        for offset in [1, 2, 4] {
+            let day = LearningDates.key(calendar.date(byAdding: .day, value: -offset, to: now)!, calendar: calendar)
+            streakHistory.answers["itBasic", default: [:]][day] = 5
+        }
+        check(streakHistory.streak(exam: .it, now: now, calendar: calendar) == 2, "今日が未学習でも昨日までの連続を保ち、空いた日で止める")
         history.answers["itBasic"]?[LearningDates.key(dates[0], calendar: calendar)] = 20
         check(history.change(exam: .it, period: .week, now: now, calendar: calendar) == nil, "旧データが混在する不完全な期間は比較しない")
         check(history.change(exam: .it, period: .all, now: now, calendar: calendar) == nil, "累計に期間比較を出さない")
