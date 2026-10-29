@@ -134,7 +134,15 @@ struct IllustratedView: View {
     }
     
     // MARK: - Data
-    let allItems: [Item] = IllustratedView.buildAllItems()
+    // 図鑑は固定データ。NavigationLinkの遷移先が作り直されても全ガチャを組み立て直さない。
+    private static let catalog: [Item] = buildAllItems()
+    var allItems: [Item] { Self.catalog }
+
+    /// おともの名前からレア度を引く。ガチャに無い名前は含まれない。
+    static let rarityByName: [String: Rarity] = Dictionary(
+        catalog.map { ($0.name, $0.rarity) },
+        uniquingKeysWith: { first, _ in first }
+    )
     
     // MARK: - State
     @State private var selectedItem: Item?
@@ -163,7 +171,7 @@ struct IllustratedView: View {
             GachaManager(mode: .god),
             GachaManager(mode: .guardian),
             GachaManager(mode: .deepSea)
-        ]
+        ] + LimitedGachaEvent.allCases.map { GachaManager(event: $0) }
         
         var seenNames = Set<String>()
         
@@ -252,14 +260,7 @@ struct IllustratedView: View {
         }
         .navigationBarBackButtonHidden(true)
         .navigationBarItems(leading: backButton)
-        .gesture(
-            DragGesture()
-                .onEnded { value in
-                    if value.translation.width > 80 && !showDetail {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                }
-        )
+        .interactiveSwipeBackEnabled(!showDetail, onBack: { presentationMode.wrappedValue.dismiss() })
         .onAppear {
             authManager.fetchAvatars {}
         }
@@ -393,7 +394,8 @@ private enum AvatarAssetResolver {
     /// 未所持でも本物のおとも画像を使い、表示側で黒く塗って隠す。
     /// 専用のシークレット画像は用意しない(本体の形と食い違うため)。
     static func imageName(for name: String) -> String {
-        UIImage(named: name) != nil ? name : "questionmark.circle.fill"
+        let resolved = OtomoArtwork.imageName(for: name)
+        return UIImage(named: resolved) != nil ? resolved : "questionmark.circle.fill"
     }
 }
 

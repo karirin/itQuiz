@@ -12,10 +12,13 @@ private enum UpdateStyle {
 
 struct AppUpdateBellButton: View {
     let action: () -> Void
+    @StateObject private var eventClock = LimitedGachaClock()
     @AppStorage(AppUpdateReadState.storageKey) private var readIDs = Data()
 
     private var isUnread: Bool {
-        !AppUpdateReadState.contains(AppUpdate.latest.id, in: readIDs)
+        AppUpdate.homeUpdates(at: eventClock.now).contains {
+            !AppUpdateReadState.contains($0.id, in: readIDs)
+        }
     }
 
     var body: some View {
@@ -38,6 +41,7 @@ struct AppUpdateBellButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(LimitedGachaRefreshModifier(clock: eventClock))
         .accessibilityLabel("アップデート情報")
         .accessibilityValue(isUnread ? "未読のお知らせがあります" : "既読")
         .accessibilityHint("最新のアップデート情報を開きます")
@@ -84,7 +88,7 @@ struct AppUpdateDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("バージョン \(update.version)")
+                    Text(update.categoryLabel)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Text(update.title)
@@ -160,17 +164,18 @@ private struct UpdateFeatureCard: View {
 }
 
 struct AppUpdateHistoryView: View {
+    @StateObject private var eventClock = LimitedGachaClock()
     @AppStorage(AppUpdateReadState.storageKey) private var readIDs = Data()
 
     var body: some View {
         List {
-            ForEach(AppUpdate.history) { update in
+            ForEach(AppUpdate.history(at: eventClock.now)) { update in
                 NavigationLink {
                     AppUpdateDetailView(update: update).appNavigationBackButton()
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("バージョン \(update.version)")
+                            Text(update.categoryLabel)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             if !AppUpdateReadState.contains(update.id, in: readIDs) {
@@ -187,6 +192,7 @@ struct AppUpdateHistoryView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .modifier(LimitedGachaRefreshModifier(clock: eventClock))
         .navigationTitle("アップデート履歴")
         .navigationBarTitleDisplayMode(.inline)
         .tint(UpdateStyle.accent)

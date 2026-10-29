@@ -265,6 +265,7 @@ struct GachaBackPill: View {
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityLabel("戻る")
+        .interactiveSwipeBackEnabled(onBack: action)
     }
 }
 
@@ -287,7 +288,7 @@ struct GachaCoinPill: View {
     }
 
     private var amountText: String {
-        amount.map { "\($0)コイン" } ?? "読み込み中"
+        amount.map { "\(AuthManager.coinBalanceText($0))コイン" } ?? "読み込み中"
     }
 
     private var content: some View {
@@ -296,7 +297,7 @@ struct GachaCoinPill: View {
 
             Group {
                 if let amount {
-                    Text(amount.formatted())
+                    Text(AuthManager.coinBalanceText(amount))
                         .contentTransition(.numericText())
                 } else {
                     ProgressView()

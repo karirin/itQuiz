@@ -2,8 +2,7 @@
 //  CoinModalView.swift
 //  it
 //
-//  Created by Apple on 2024/02/05.
-//  Updated with modern design system
+//  ガチャ画面と共通の黒紫・金のコインショップ。
 //
 
 import SwiftUI
@@ -11,390 +10,388 @@ import StoreKit
 
 struct CoinModalView: View {
     @ObservedObject var audioManager: AudioManager
-    @ObservedObject var authManager = AuthManager.shared
     @Binding var isPresented: Bool
-    @StateObject var store: Store = Store()
-    
-    @State private var scale: CGFloat = 0.85
+    @StateObject private var store = Store()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var scale: CGFloat = 0.92
     @State private var opacity: Double = 0
-    @State private var selectedProduct: Product?
-    
+    @State private var purchasingProductID: String?
+    @State private var showPurchaseError = false
+
     var body: some View {
-        ZStack {
-            // 背景オーバーレイ
-            Color.black.opacity(0.6)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    dismissWithAnimation()
-                }
-            
-            // メインカード
-            VStack(spacing: 0) {
-                // ヘッダー
-                headerView
-                
-                // コインパッケージリスト
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 14) {
-                        ForEach(store.productList.sorted { getPackageInfo(for: $0).sortOrder < getPackageInfo(for: $1).sortOrder }, id: \.self) { product in
-                            CoinPackageCard(
-                                product: product,
-                                packageInfo: getPackageInfo(for: product),
-                                isSelected: selectedProduct?.id == product.id,
-                                onTap: {
-                                    generateHapticFeedback()
-                                    audioManager.playSound()
-                                    selectedProduct = product
-                                    purchaseProduct(product)
-                                }
-                            )
-                        }
+        CoinShopPanel(onClose: dismissWithAnimation, scale: scale) {
+            if store.productList.isEmpty {
+                loadingView
+            } else {
+                ForEach(store.productList.sorted {
+                    packageInfo(for: $0).sortOrder < packageInfo(for: $1).sortOrder
+                }, id: \.id) { product in
+                    CoinPackageCard(
+                        packageInfo: packageInfo(for: product),
+                        isSelected: purchasingProductID == product.id
+                    ) {
+                        generateHapticFeedback()
+                        audioManager.playSound()
+                        purchaseProduct(product)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
+                    .disabled(purchasingProductID != nil)
                 }
-                .background(Color("Color2"))
             }
-            .frame(width: isSmallDevice() ? 340 : 360)
-            .clipShape(RoundedRectangle(cornerRadius: 24))
-            .shadow(color: .black.opacity(0.3), radius: 30, y: 15)
-            .scaleEffect(scale)
-            .opacity(opacity)
         }
+        .opacity(opacity)
         .onAppear {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
-                scale = 1.0
-                opacity = 1.0
+            withAnimation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.85)) {
+                scale = 1
+                opacity = 1
             }
         }
+        .alert("購入を完了できませんでした", isPresented: $showPurchaseError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("通信状況を確認して、もう一度お試しください。")
+        }
     }
-    
-    // MARK: - Header View
-    private var headerView: some View {
-        ZStack {
-            // グラデーション背景
-            LinearGradient(
-                colors: [Color(hex: "667eea"), Color(hex: "764ba2")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            
-            // デコレーション
-            Circle()
-                .fill(.white.opacity(0.1))
-                .frame(width: 100, height: 100)
-                .offset(x: -120, y: -30)
-            
-            Circle()
-                .fill(.white.opacity(0.08))
-                .frame(width: 60, height: 60)
-                .offset(x: 140, y: 20)
-            
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("コインを購入")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
-                    
-                    Text("ゲームをもっと楽しもう")
-                        .font(.system(size: 13))
-                        .foregroundColor(.white.opacity(0.8))
-                }
-                
-                Spacer()
-                
-                // 閉じるボタン
-                Button(action: {
-                    dismissWithAnimation()
-                }) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white.opacity(0.9))
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(.white.opacity(0.2)))
-                }
+
+    private var loadingView: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+                .tint(GachaTheme.goldLight)
+            Text("商品を読み込んでいます")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(GachaTheme.text)
+            Button("再読み込み") {
+                Task { await store.fetchProducts() }
             }
-            .padding(.horizontal, 20)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(GachaTheme.goldLight)
+            .frame(minHeight: 44)
         }
-        .frame(height: 80)
-        .clipShape(
-            RoundedCorner(radius: 24, corners: [.topLeft, .topRight])
-        )
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
     }
-    
-    // MARK: - Package Info
-    private func getPackageInfo(for product: Product) -> CoinPackageInfo {
-        switch product.displayName {
-        case "15000コイン":
-            return CoinPackageInfo(
-                coinAmount: "15,000",
-                price: "¥500",
-                bonus: "3倍お得!",
-                badge: "人気No.1",
-                gradientColors: [Color(hex: "667eea"), Color(hex: "764ba2")],
-                iconName: "crown.fill",
-                sortOrder: 0
-            )
-        case "4000コイン":
-            return CoinPackageInfo(
-                coinAmount: "4,000",
-                price: "¥200",
-                bonus: "2倍お得!",
-                badge: "おすすめ",
-                gradientColors: [Color(hex: "4facfe"), Color(hex: "00f2fe")],
-                iconName: "star.fill",
-                sortOrder: 1
-            )
-        default:
-            return CoinPackageInfo(
-                coinAmount: "1,000",
-                price: "¥100",
-                bonus: nil,
-                badge: nil,
-                gradientColors: [Color(hex: "11998e"), Color(hex: "38ef7d")],
-                iconName: "bolt.fill",
-                sortOrder: 2
-            )
-        }
+
+    private func packageInfo(for product: Product) -> CoinPackageInfo {
+        let amount = CoinPurchaseCatalog.coinAmount(for: product.id)
+            ?? Int(product.displayName.filter("0123456789".contains)) ?? 0
+        return CoinPackageInfo(coins: amount, price: product.displayPrice)
     }
-    
-    // MARK: - Actions
+
     private func dismissWithAnimation() {
         generateHapticFeedback()
         audioManager.playCancelSound()
-        
-        withAnimation(.easeOut(duration: 0.2)) {
-            scale = 0.85
+
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            scale = reduceMotion ? 1 : 0.92
             opacity = 0
         }
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.2)) {
             isPresented = false
         }
     }
-    
+
     private func purchaseProduct(_ product: Product) {
-        Task {
+        guard purchasingProductID == nil else { return }
+        purchasingProductID = product.id
+        Task { @MainActor in
+            defer { purchasingProductID = nil }
             do {
                 try await purchase(product)
             } catch {
-                print("Purchase failed: \(error)")
+                showPurchaseError = true
             }
         }
     }
-    
-    private func isSmallDevice() -> Bool {
-        return UIScreen.main.bounds.width < 390
-    }
 }
 
-struct CoinPurchasePackageCard: View {
-    let package: CoinPurchaseView.CoinPackage
+// MARK: - Shared shop layout
+
+/// 商品情報や購入処理に依存せず、実画面とプレビューで同じレイアウトを使う。
+struct CoinShopPanel<Packages: View>: View {
+    let onClose: () -> Void
+    var scale: CGFloat = 1
+    @ViewBuilder let packages: () -> Packages
 
     var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.black.opacity(0.78)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: onClose)
+
+                VStack(spacing: 0) {
+                    headerView
+
+                    Rectangle()
+                        .fill(GachaTheme.line)
+                        .frame(height: 1)
+
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 12) {
+                            packages()
+
+                            Text("価格をタップすると購入確認に進みます")
+                                .font(.system(size: 12))
+                                .foregroundColor(GachaTheme.textMuted)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 6)
+                        }
+                        .padding(16)
+                    }
+                }
+                .frame(width: min(max(proxy.size.width - 32, 0), 420))
+                .frame(maxHeight: min(max(proxy.size.height - 32, 0), 620))
+                .background {
+                    ZStack {
+                        GachaTheme.background
+                        GachaDiagonalPattern()
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: GachaTheme.cornerRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: GachaTheme.cornerRadius)
+                        .stroke(GachaTheme.line, lineWidth: 1)
+                }
+                .overlay {
+                    GachaCornerBrackets(length: 18)
+                        .stroke(GachaTheme.goldLight.opacity(0.8), lineWidth: 1.5)
+                        .padding(5)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.5), radius: 28, y: 12)
+                .scaleEffect(scale)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var headerView: some View {
         VStack(spacing: 10) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(package.coins) コイン")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(.white)
-
-                    if let bonus = package.bonus {
-                        Text(bonus)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.85))
-                    }
+                HStack(spacing: 8) {
+                    GachaGoldRule(width: 16)
+                    Text("COIN SHOP")
+                        .font(GachaFont.label(12))
+                        .tracking(2)
+                        .foregroundColor(GachaTheme.gold)
                 }
 
                 Spacer()
 
-                Text(package.price)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color.black.opacity(0.25))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(GachaTheme.text)
+                        .frame(width: 44, height: 44)
+                        .background {
+                            Circle()
+                                .fill(Color.white.opacity(0.06))
+                                .overlay(Circle().stroke(GachaTheme.line, lineWidth: 1))
+                        }
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .accessibilityLabel("コイン購入画面を閉じる")
             }
 
-            if package.isPopular {
-                HStack {
-                    Text("人気")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(Color.white.opacity(0.25)))
-                    Spacer()
+            HStack(spacing: 14) {
+                GachaCoinIcon(size: 56)
+                    .shadow(color: GachaTheme.glow, radius: 14)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("コインを購入")
+                        .font(GachaFont.display(22, relativeTo: .title2))
+                        .tracking(GachaFont.tracking(22))
+                        .foregroundColor(GachaTheme.goldLight)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("新たなおともを召喚しよう")
+                        .font(.system(size: 13))
+                        .foregroundColor(GachaTheme.textMuted)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.bottom, 6)
         }
-        .padding(18)
-        .background(
-            LinearGradient(
-                colors: package.gradientColors,
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(Color.white.opacity(0.25), lineWidth: 1.5)
-        )
-        .shadow(radius: 10)
+        .padding(16)
+        .background(GachaTheme.heroGradient)
     }
 }
 
-
-// MARK: - Package Info Model
+// MARK: - Package presentation
 
 struct CoinPackageInfo {
+    let coins: Int
+    let price: String
+
+    var coinAmount: String { coins.formatted() }
+    var sortOrder: Int { -coins }
+    var bonus: String? {
+        switch coins {
+        case 7_500: return "3倍お得!"
+        case 2_000: return "2倍お得!"
+        default: return nil
+        }
+    }
+    var badge: String? {
+        switch coins {
+        case 7_500: return "人気No.1"
+        case 2_000: return "おすすめ"
+        default: return nil
+        }
+    }
+}
+
+struct CoinPackageCard: View {
+    let packageInfo: CoinPackageInfo
+    var isSelected = false
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            CoinPackageCardContent(
+                coinAmount: packageInfo.coinAmount,
+                price: packageInfo.price,
+                bonus: packageInfo.bonus,
+                badge: packageInfo.badge,
+                isHighlighted: packageInfo.coins == 7_500,
+                isSelected: isSelected
+            )
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .accessibilityLabel("\(packageInfo.coinAmount)コイン、\(packageInfo.price)で購入")
+        .accessibilityHint("App Storeの購入確認を開きます")
+    }
+}
+
+private struct CoinPackageCardContent: View {
     let coinAmount: String
     let price: String
     let bonus: String?
     let badge: String?
-    let gradientColors: [Color]
-    let iconName: String
-    let sortOrder: Int
-}
+    var isHighlighted = false
+    var isSelected = false
 
-// MARK: - Coin Package Card
-
-struct CoinPackageCard: View {
-    let product: Product
-    let packageInfo: CoinPackageInfo
-    let isSelected: Bool
-    let onTap: () -> Void
-    
-    @State private var isPressed = false
-    
     var body: some View {
-        Button(action: onTap) {
-            ZStack(alignment: .topTrailing) {
-                // メインコンテンツ
-                HStack(spacing: 14) {
-                    // アイコン
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.yellow.opacity(0.3), Color.orange.opacity(0.2)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 50, height: 50)
-                        
-                        Image(systemName: "dollarsign.circle.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [Color(hex: "f7971e"), Color(hex: "ffd200")],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+        VStack(alignment: .leading, spacing: 12) {
+            if badge != nil || bonus != nil {
+                HStack(spacing: 8) {
+                    if let badge {
+                        GachaTag(text: badge, useLabelFont: false)
                     }
-                    
-                    // コイン情報
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(packageInfo.coinAmount) コイン")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundColor(Color("fontGray"))
-                        
-                        if let bonus = packageInfo.bonus {
-                            HStack(spacing: 4) {
-                                Image(systemName: packageInfo.iconName)
-                                    .font(.system(size: 11, weight: .bold))
-                                Text(bonus)
-                                    .font(.system(size: 12, weight: .bold))
-                            }
-                            .foregroundColor(Color(hex: "f5576c"))
-                        }
+                    if let bonus {
+                        Text(bonus)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(GachaTheme.goldLight)
                     }
-                    
-                    Spacer()
-                    
-                    // 価格ボタン
-                    Text(packageInfo.price)
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 90, height: 44)
-                        .background(
-                            LinearGradient(
-                                colors: packageInfo.gradientColors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(
-                            color: packageInfo.gradientColors[0].opacity(0.4),
-                            radius: 8,
-                            y: 4
-                        )
                 }
-                .padding(16)
-                .background(
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(Color.white)
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(
-                            isSelected ? packageInfo.gradientColors[0] : Color.clear,
-                            lineWidth: 2
-                        )
-                )
-                
-                // バッジ
-                if let badge = packageInfo.badge {
-                    BadgeLabel(text: badge)
-                        .offset(x: -8, y: -10)
+            }
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    amountView
+                    Spacer(minLength: 4)
+                    priceView
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    amountView
+                    priceView
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }
-        .buttonStyle(CardButtonStyle())
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if isHighlighted {
+                GachaTheme.heroGradient
+            } else {
+                GachaTheme.surface
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: GachaTheme.cornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: GachaTheme.cornerRadius)
+                .stroke(
+                    isSelected || isHighlighted ? GachaTheme.gold : GachaTheme.line,
+                    lineWidth: isSelected ? 2 : 1
+                )
+        }
+    }
+
+    private var amountView: some View {
+        HStack(spacing: 10) {
+            GachaCoinIcon(size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(coinAmount)
+                    .font(GachaFont.display(22, relativeTo: .title2))
+                    .foregroundColor(GachaTheme.text)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: true, vertical: false)
+                Text("コイン")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(GachaTheme.textMuted)
+            }
+        }
+    }
+
+    private var priceView: some View {
+        VStack(spacing: 3) {
+            if isSelected {
+                ProgressView()
+                    .tint(GachaTheme.goldButtonText)
+            } else {
+                Text(price)
+                    .font(.system(size: 18, weight: .heavy))
+                    .fixedSize(horizontal: true, vertical: false)
+                Text("購入")
+                    .font(.system(size: 10, weight: .bold))
+            }
+        }
+        .foregroundColor(GachaTheme.goldButtonText)
+        .padding(.horizontal, 16)
+        .frame(minWidth: 88, minHeight: 52)
+        .background(GachaGoldButtonBackground(showsShine: false))
     }
 }
 
-// MARK: - Badge Label
+// 既存のパッケージ表示も同じカードの外観を利用する。
+struct CoinPurchasePackageCard: View {
+    let package: CoinPurchaseView.CoinPackage
 
-struct BadgeLabel: View {
-    let text: String
-    
     var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .bold))
-            .foregroundColor(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(hex: "ff416c"), Color(hex: "ff4b2b")],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .shadow(color: Color(hex: "ff416c").opacity(0.4), radius: 4, y: 2)
-            )
+        CoinPackageCardContent(
+            coinAmount: package.coins.formatted(),
+            price: package.price,
+            bonus: package.bonus,
+            badge: package.isPopular ? "人気" : nil,
+            isHighlighted: package.isPopular
+        )
     }
 }
 
-// MARK: - Card Button Style
-
-struct CardButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+#if DEBUG
+struct CoinShopDesignPreview: View {
+    var body: some View {
+        ZStack {
+            GachaTheme.background.ignoresSafeArea()
+            CoinShopPanel(onClose: {}) {
+                ForEach([7_500, 2_000, 500], id: \.self) { coins in
+                    CoinPackageCard(packageInfo: CoinPackageInfo(
+                        coins: coins,
+                        price: coins == 7_500 ? "¥500" : coins == 2_000 ? "¥200" : "¥100"
+                    ), onTap: {})
+                }
+            }
+        }
     }
 }
 
-#Preview {
-    CoinModalView(audioManager: AudioManager(), isPresented: .constant(true))
+#Preview("コインショップ") {
+    CoinShopDesignPreview()
 }
+
+#Preview("コインショップ・文字拡大") {
+    CoinShopDesignPreview()
+        .environment(\.dynamicTypeSize, .accessibility1)
+}
+#endif

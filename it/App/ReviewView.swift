@@ -6,101 +6,77 @@
 //
 
 import SwiftUI
+import StoreKit
 import FirebaseAnalytics
 
-enum ReviewPromptSource: String {
-    case normalClear = "normal_clear"
-    case storyVictory = "story_victory"
-}
-
+/// レビュー依頼の記録はStoreKitの呼び出し時に行う。表示・投稿の有無は取得できない。
+@MainActor
 final class ReviewRequestManager {
     static let shared = ReviewRequestManager()
+    private let policy = AppReviewPolicy()
 
-    private enum Key {
-        static let firstEligibleUseDate = "review.firstEligibleUseDate"
-        static let completedQuizCount = "review.completedQuizCount"
-        static let lastRequestedVersion = "review.lastRequestedVersion"
-        static let requestDates = "review.requestDates"
+    private init() {}
+
+    func recordAppUse(now: Date = Date()) {
+        policy.recordAppUse(now: now)
     }
 
-    private let defaults: UserDefaults
-    private let minimumUseInterval: TimeInterval = 7 * 24 * 60 * 60
-    private let requestCooldown: TimeInterval = 120 * 24 * 60 * 60
-    private let yearlyInterval: TimeInterval = 365 * 24 * 60 * 60
-
-    private init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-
-        if defaults.object(forKey: Key.firstEligibleUseDate) == nil {
-            defaults.set(Date(), forKey: Key.firstEligibleUseDate)
-        }
+    func recordQuizCompletion(source: ReviewPromptSource, correctCount: Int,
+                              questionCount: Int, didCompleteGoal: Bool) -> Bool {
+        policy.recordQuizCompletion(source: source, correctCount: correctCount,
+                                    questionCount: questionCount, didCompleteGoal: didCompleteGoal)
     }
 
-    func recordQuizCompletion(satisfactionEvent: Bool, now: Date = Date()) -> Bool {
-        let completedCount = defaults.integer(forKey: Key.completedQuizCount) + 1
-        defaults.set(completedCount, forKey: Key.completedQuizCount)
-
-        guard satisfactionEvent,
-              completedCount >= 3,
-              hasUsedAppLongEnough(at: now),
-              hasNotRequestedCurrentVersion,
-              hasPassedCooldown(at: now),
-              recentRequestDates(at: now).count < 3 else {
-            return false
-        }
-
-        return true
-    }
-
-    func markReviewRequested(source: ReviewPromptSource, now: Date = Date()) {
-        var requestDates = recentRequestDates(at: now)
-        requestDates.append(now)
-        defaults.set(requestDates, forKey: Key.requestDates)
-        defaults.set(currentVersion, forKey: Key.lastRequestedVersion)
+    func claimReviewRequest(source: ReviewPromptSource, now: Date = Date()) -> Bool {
+        // 待機中に別の結果画面から依頼された場合も、直前に再判定する。
+        guard policy.isEligible(now: now),
+              LaunchPromptGate.shared.claim(),
+              policy.markReviewRequested(now: now) else { return false }
 
         Analytics.logEvent("review_prompt_requested", parameters: [
             "source": source.rawValue,
-            "app_version": currentVersion,
-            "completed_quiz_count": defaults.integer(forKey: Key.completedQuizCount),
-            "days_since_first_use": daysSinceFirstUse(at: now)
+            "app_version": policy.currentVersion,
+            "completed_quiz_count": policy.completedQuizCount,
+            "days_since_first_use": policy.daysSinceFirstUse(at: now)
         ])
+        return true
+    }
+}
+
+/// 画面遷移・バックグラウンド移行・他のモーダル表示で待機をキャンセルする。
+private struct AchievementReviewRequestModifier: ViewModifier {
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var scenePhase
+    @Binding var isEligible: Bool
+    let canPresent: Bool
+    let source: ReviewPromptSource
+
+    private var isReady: Bool {
+        isEligible && canPresent && scenePhase == .active
     }
 
-    private func hasUsedAppLongEnough(at date: Date) -> Bool {
-        guard let firstUseDate = defaults.object(forKey: Key.firstEligibleUseDate) as? Date else {
-            return false
+    func body(content: Content) -> some View {
+        content.task(id: isReady) { @MainActor in
+            guard isReady else { return }
+            do {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, isReady else { return }
+            isEligible = false
+            if ReviewRequestManager.shared.claimReviewRequest(source: source) {
+                requestReview()
+            }
         }
-
-        return date.timeIntervalSince(firstUseDate) >= minimumUseInterval
     }
+}
 
-    private var hasNotRequestedCurrentVersion: Bool {
-        defaults.string(forKey: Key.lastRequestedVersion) != currentVersion
-    }
-
-    private func hasPassedCooldown(at date: Date) -> Bool {
-        guard let lastRequestDate = recentRequestDates(at: date).max() else {
-            return true
-        }
-
-        return date.timeIntervalSince(lastRequestDate) >= requestCooldown
-    }
-
-    private func recentRequestDates(at date: Date) -> [Date] {
-        let dates = defaults.array(forKey: Key.requestDates) as? [Date] ?? []
-        return dates.filter { date.timeIntervalSince($0) < yearlyInterval }
-    }
-
-    private func daysSinceFirstUse(at date: Date) -> Int {
-        guard let firstUseDate = defaults.object(forKey: Key.firstEligibleUseDate) as? Date else {
-            return 0
-        }
-
-        return max(0, Calendar.current.dateComponents([.day], from: firstUseDate, to: date).day ?? 0)
-    }
-
-    private var currentVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+extension View {
+    func achievementReviewRequest(isEligible: Binding<Bool>, canPresent: Bool,
+                                  source: ReviewPromptSource) -> some View {
+        modifier(AchievementReviewRequestModifier(isEligible: isEligible,
+                                                  canPresent: canPresent, source: source))
     }
 }
 

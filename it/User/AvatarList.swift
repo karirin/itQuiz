@@ -1,514 +1,484 @@
 //
-//  ModernAvatarListView.swift
+//  AvatarList.swift
 //  it
 //
-//  Updated for modern design
+//  おとも一覧（ステージ型）。上はホームと同じ草原で選んだおともを見せ、下のグリッドから選ぶ。
 //
 
 import SwiftUI
 import Firebase
 
 struct AvatarListView: View {
-    let items = ["もりこう","ライム", "レッドドラゴン", "レインボードラゴン"]
-    
-    @State private var selectedItem: Avatar?
-    @State private var avatars: [String] = []
+    private typealias Rarity = IllustratedView.Rarity
+
+    enum SortOrder: String, CaseIterable, Identifiable {
+        case rarity = "レア度順"
+        case attack = "攻撃順"
+        case health = "HP順"
+        var id: String { rawValue }
+    }
+
     @ObservedObject var authManager = AuthManager.shared
-    @Environment(\.presentationMode) var presentationMode
     @ObservedObject var audioManager = AudioManager.shared
-    @State private var showingAlert1 = false
-    @State private var showingAlert2 = false
-    @State private var switchingAvatar: Avatar?
     @Binding var isPresenting: Bool
-    @Namespace private var heroAnimation
-    @State private var showDetailView = false
+    /// ステージに出しているおともの名前。nilなら使用中のおともを出す。
+    @State private var previewName: String?
     @State private var selectedTab = 0
-    
+    @State private var sortOrder: SortOrder = .rarity
+    @State private var isSwitching = false
+    @State private var isPresentingCatalog = false
+    /// ステージ上のおともの足元のy座標（グローバル座標）。背景の広場をここに合わせる。
+    @State private var stageFeetY: CGFloat?
+
+    private static let stageHeight: CGFloat = 250
+    private static let otomoSize: CGFloat = 170
+
+    private let columns = [GridItem(.adaptive(minimum: 76), spacing: 10)]
+
     init(isPresenting: Binding<Bool>) {
         _isPresenting = isPresenting
     }
-    
-    // アダプティブグリッドレイアウト
-    var columns: [GridItem] = [
-        GridItem(.adaptive(minimum: 85), spacing: 12)
-    ]
+
+    private var usedAvatar: Avatar? {
+        authManager.avatars.first { $0.usedFlag == 1 }
+    }
+
+    /// ステージに出すおとも。プレビュー中の名前が一覧から消えたら使用中に戻す。
+    private var stageAvatar: Avatar? {
+        if let previewName, let avatar = authManager.avatars.first(where: { $0.name == previewName }) {
+            return avatar
+        }
+        return usedAvatar ?? authManager.avatars.first
+    }
+
+    private var sortedAvatars: [Avatar] {
+        // 使用中は常に先頭。残りは選んだ順で並べ、同じなら名前順。
+        authManager.avatars.sorted { lhs, rhs in
+            if (lhs.usedFlag == 1) != (rhs.usedFlag == 1) { return lhs.usedFlag == 1 }
+            let (l, r): (Int, Int)
+            switch sortOrder {
+            case .rarity: (l, r) = (Self.rarityRank(lhs.name), Self.rarityRank(rhs.name))
+            case .attack: (l, r) = (lhs.attack, rhs.attack)
+            case .health: (l, r) = (lhs.health, rhs.health)
+            }
+            return l != r ? l > r : lhs.name < rhs.name
+        }
+    }
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                // グラデーション背景
-                LinearGradient(
-                    gradient: Gradient(colors: [
-                        Color("Color2").opacity(0.8),
-                        Color("Color").opacity(0.3)
-                    ]),
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-                
-                VStack(spacing: 10) {
-                    // ヘッダー
-                    headerView
+        VStack(spacing: 12) {
+            header
 
-                    categoryTabs
-                    
-                    if selectedTab == 0 {
-                        // 選択されたアバターの詳細表示
-                        if let selected = selectedItem {
-                            selectedAvatarDetailView(selected: selected, geometry: geometry)
-                                .transition(.asymmetric(
-                                    insertion: .scale.combined(with: .opacity),
-                                    removal: .opacity
-                                ))
-                        }
-
-                        // アバターグリッド
-                        avatarGridView
-                    } else {
-                        InventoryView(showsNavigationTitle: false, showsOwnBackground: false)
-                            .transition(.opacity)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
+            if selectedTab == 0 {
+                otomoTab
+                    .transition(.opacity)
+            } else {
+                InventoryView(showsNavigationTitle: false, showsOwnBackground: false)
+                    .transition(.opacity)
             }
         }
-        .navigationBarBackButtonHidden(true)
-        .navigationBarItems(leading: backButton)
-        .gesture(
-            DragGesture()
-                .onEnded { value in
-                    if value.translation.width > 80 {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                }
-        )
-        .onReceive(authManager.$avatars) { newAvatars in
-            if let updatedAvatar = newAvatars.first(where: { $0.usedFlag == 1 }) {
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    self.selectedItem = updatedAvatar
-                }
-            }
-        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .background(HomeH1Palette.subtleSurface.ignoresSafeArea())
         .onAppear {
-            authManager.fetchAvatars {
-                if let defaultAvatar = authManager.avatars.first(where: { $0.usedFlag == 1 }) {
-                    withAnimation(.easeInOut(duration: 0.5)) {
-                        self.selectedItem = defaultAvatar
-                    }
-                }
+            authManager.fetchAvatars {}
+        }
+        .fullScreenCover(isPresented: $isPresentingCatalog) {
+            NavigationView {
+                IllustratedView(isPresenting: $isPresentingCatalog)
             }
+            .navigationViewStyle(.stack)
         }
     }
-    
-    // MARK: - Header View
-    private var headerView: some View {
-        HStack {
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 12) {
             Text(selectedTab == 0 ? "おとも一覧" : "持ち物")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [Color("fontGray"), Color("fontGray").opacity(0.7)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-            
-            Spacer()
+                .font(.system(size: 24, weight: .heavy, design: .rounded))
+                .foregroundStyle(HomeH1Palette.ink)
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 0) {
+                tabButton(title: "おとも", index: 0)
+                tabButton(title: "持ち物", index: 1)
+            }
+            .padding(3)
+            .background(HomeH1Palette.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(HomeH1Palette.ink, lineWidth: 2))
         }
-        .padding(.top, 10)
     }
 
-    private var categoryTabs: some View {
-        HStack(spacing: 0) {
-            tabButton(title: "おとも", systemImage: "person.3.fill", index: 0)
-            tabButton(title: "持ち物", systemImage: "shippingbox.fill", index: 1)
-        }
-        .padding(4)
-        .background(Color.white.opacity(0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func tabButton(title: String, systemImage: String, index: Int) -> some View {
-        Button(action: {
+    private func tabButton(title: String, index: Int) -> some View {
+        Button {
+            guard selectedTab != index else { return }
             generateHapticFeedback()
             audioManager.playSound()
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            withAnimation(.easeInOut(duration: 0.2)) {
                 selectedTab = index
             }
-        }) {
-            HStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 12, weight: .bold))
-                Text(title)
-                    .font(.system(size: 14, weight: .bold))
-            }
-            .foregroundColor(selectedTab == index ? .white : Color("fontGray"))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
-            .background(
-                Group {
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(selectedTab == index ? .white : HomeH1Palette.ink)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 30)
+                .background {
                     if selectedTab == index {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.blue, Color.purple.opacity(0.85)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
+                        Capsule().fill(HomeH1Palette.ink)
                     }
                 }
-            )
+                // 選ばれていないタブは背景が無いので、文字の外側も押せるようにする。
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedTab == index ? .isSelected : [])
     }
-    
-    // MARK: - Selected Avatar Detail View
-    private func selectedAvatarDetailView(selected: Avatar, geometry: GeometryProxy) -> some View {
-        VStack(spacing: 0) {
-            // アバター画像とステータス
-            ZStack {
-                // 背景カード
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white, Color.white.opacity(0.9)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .shadow(color: .black.opacity(0.1), radius: 20, x: 0, y: 10)
-                
-                VStack(spacing: 0) {
-                    HStack{
-                        Text(selected.name)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundColor(Color("fontGray"))
-                        Spacer()
-                        
-                        statusBadge(selected: selected)
-                    }
-                    .padding(10)
-                    // アバター画像
-                    ZStack {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [Color("Color").opacity(0.3), Color("Color").opacity(0.1)],
-                                    center: .center,
-                                    startRadius: 20,
-                                    endRadius: 80
-                                )
-                            )
-                            .frame(width: 120, height: 120)
-                        
-                        Image(selected.name)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 100, height: 100)
-                            .matchedGeometryEffect(id: selected.name, in: heroAnimation)
-                        
-                    }
-                    
-                    // ステータス表示
-                    HStack(spacing: 24) {
-//                        statCard(icon: "heart.fill", value: selected.health, color: .red, label: "HP")
-//                        statCard(icon: "bolt.fill", value: selected.attack, color: .orange, label: "攻撃")
-//                        statCard(icon: "star.fill", value: selected.count, color: .yellow, label: "レベル")
-                        ZStack {
-                            Image("ハートバー")
-                                .resizable()
-                                .frame(width:120,height:40)
-                            Text("\(selected.health)")
-                                .multilineTextAlignment(.leading)
-                                .font(.system(size: 26))
-                                .foregroundColor(Color("fontGray"))
-                                .padding(.leading,65)
-                                .padding(.top,15)
-                        }
-                        ZStack {
-                            Image("攻撃バー")
-                                .resizable()
-                                .frame(width:116,height:40)
-                            Text("\(selected.attack)")
-                                .multilineTextAlignment(.leading)
-                                .font(.system(size: 26))
-                                .foregroundColor(Color("fontGray"))
-                                .padding(.leading,65)
-                                .padding(.top,15)
-                        }.padding(.top,5)
-                    }
-                }
-                .padding(10)
+
+    // MARK: - Otomo Tab
+
+    private var otomoTab: some View {
+        VStack(spacing: 12) {
+            if let avatar = stageAvatar {
+                stage(for: avatar)
+                switchButton(for: avatar)
             }
-        }
-        .padding(.horizontal, 4)
-        .frame(height: 230)
-    }
-    
-    // MARK: - Status Badge
-    private func statusBadge(selected: Avatar) -> some View {
-        Group {
-            if selected.usedFlag == 1 {
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("選択中")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.green)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color.green.opacity(0.1))
-                .cornerRadius(16)
-            } else {
-                Button(action: {
-                    generateHapticFeedback()
-                    audioManager.playSound()
-                    self.switchingAvatar = selected
-                    self.showingAlert1 = true
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                        Text("切り替え")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.blue, Color.blue.opacity(0.8)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .cornerRadius(16)
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .alert(isPresented: $showingAlert1) {
-                    Alert(
-                        title: Text("おともを切り替えますか？"),
-                        primaryButton: .default(Text("はい"), action: {
-                            if let switchingAvatar = switchingAvatar {
-                                authManager.switchAvatar(to: switchingAvatar) { success in
-                                    if success {
-                                        print("Avatar successfully switched!")
-                                    } else {
-                                        print("Failed to switch avatar.")
-                                    }
-                                }
-                            }
-                            audioManager.playChangeSound()
-                        }),
-                        secondaryButton: .cancel(Text("キャンセル"))
-                    )
-                }
-            }
-        }
-    }
-    
-    // MARK: - Stat Card
-    private func statCard(icon: String, value: Int, color: Color, label: String) -> some View {
-        HStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(color.opacity(0.15))
-                    .frame(width: 30, height: 30)
-                
-                Image(systemName: icon)
-                    .foregroundColor(color)
-                    .font(.system(size: 16, weight: .semibold))
-            }
-            
-            Text("\(value)")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundColor(Color("fontGray"))
-            
-//            Text(label)
-//                .font(.caption)
-//                .foregroundColor(.secondary)
-        }
-    }
-    
-    private func gridCard(icon: String, value: Int, color: Color, label: String) -> some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(color.opacity(0.15))
-                    .frame(width: 20, height: 20)
-                
-                Image(systemName: icon)
-                    .foregroundColor(color)
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            
-            Text("\(value)")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(Color("fontGray"))
-        }
-    }
-    
-    // MARK: - Avatar Grid View
-    private var avatarGridView: some View {
-        VStack(alignment: .leading, spacing:10) {
+
             ScrollView(showsIndicators: false) {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(authManager.avatars, id: \.name) { avatar in
-                        avatarGridItem(avatar: avatar)
+                VStack(alignment: .leading, spacing: 10) {
+                    gridHeader
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(sortedAvatars, id: \.name) { avatar in
+                            gridItem(avatar)
+                        }
+                        catalogItem
                     }
-                }.padding(8)
+                }
+                // ステージに出しているカードは少し大きくなるので、スクロールの端で枠が切れないよう余白を取る。
+                .padding(.horizontal, 4)
+                .padding(.bottom, 20)
             }
-        }.padding(.top,12)
+            // 上の余白の分だけ外に広げ、カードの端をステージの端にそろえる。
+            .padding(.horizontal, -4)
+        }
     }
-    
-    // MARK: - Avatar Grid Item
-    private func avatarGridItem(avatar: Avatar) -> some View {
-        Button(action: {
+
+    // MARK: - Stage
+
+    private func stage(for avatar: Avatar) -> some View {
+        ZStack {
+            HomeH1Background(anchorY: stageFeetY)
+                .allowsHitTesting(false)
+
+            GeometryReader { proxy in
+                HomeStageView(avatarName: avatar.name, size: Self.otomoSize)
+                    .id(avatar.name)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 14)
+                    .preference(
+                        key: HomeStageFeetKey.self,
+                        value: proxy.frame(in: .global).maxY - 14 - Self.otomoSize * 0.025
+                    )
+            }
+
+            VStack {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(avatar.name)
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 30)
+                            .background(HomeH1Palette.ink, in: Capsule())
+
+                        if let rarity = Self.rarity(for: avatar.name) {
+                            rarityChip(rarity)
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    VStack(alignment: .trailing, spacing: 6) {
+                        statChip(symbol: "heart.fill", value: avatar.health, color: HomeH1Palette.hp)
+                        statChip(symbol: "bolt.fill", value: avatar.attack, color: HomeH1Palette.attack)
+                        if avatar.count > 1 {
+                            statChip(symbol: "square.stack.fill", value: avatar.count, color: HomeH1Palette.ink, prefix: "×")
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .padding(12)
+        }
+        .frame(height: Self.stageHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(HomeH1Palette.ink, lineWidth: HomeH1Palette.borderWidth)
+        }
+        .onPreferenceChange(HomeStageFeetKey.self) { stageFeetY = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(stageAccessibilityLabel(avatar))
+    }
+
+    private func stageAccessibilityLabel(_ avatar: Avatar) -> String {
+        var parts = [avatar.name]
+        if let rarity = Self.rarity(for: avatar.name) { parts.append(rarity.displayString) }
+        parts.append("HP\(avatar.health)")
+        parts.append("攻撃\(avatar.attack)")
+        if avatar.count > 1 { parts.append("\(avatar.count)体") }
+        return parts.joined(separator: "、")
+    }
+
+    private func statChip(symbol: String, value: Int, color: Color, prefix: String = "") -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(color)
+            Text("\(prefix)\(value)")
+                .font(.system(size: 13, weight: .heavy, design: .rounded))
+                .foregroundStyle(HomeH1Palette.ink)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 28)
+        .background(HomeH1Palette.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(HomeH1Palette.ink.opacity(0.25), lineWidth: 1))
+    }
+
+    private func rarityChip(_ rarity: Rarity) -> some View {
+        Text(rarity.displayString)
+            .font(.system(size: 11, weight: .heavy))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 22)
+            .background(Self.frameColor(for: rarity), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white, lineWidth: 1.5))
+    }
+
+    // MARK: - Switch Button
+
+    @ViewBuilder
+    private func switchButton(for avatar: Avatar) -> some View {
+        if avatar.usedFlag == 1 {
+            Label("いっしょに冒険中", systemImage: "checkmark.circle.fill")
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundStyle(HomeH1Palette.ink.opacity(0.7))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(HomeH1Palette.experienceTrack, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.bottom, HomeH1Palette.buttonDepth)
+        } else {
+            Button {
+                switchAvatar(to: avatar)
+            } label: {
+                HStack(spacing: 8) {
+                    if isSwitching {
+                        ProgressView().tint(HomeH1Palette.ink)
+                    } else {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                    Text("このおともにする")
+                }
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundStyle(HomeH1Palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(HomeH1PressableStyle(fill: HomeH1Palette.primaryButton))
+            .disabled(isSwitching)
+        }
+    }
+
+    private func switchAvatar(to avatar: Avatar) {
+        generateHapticFeedback()
+        isSwitching = true
+        authManager.switchAvatar(to: avatar) { success in
+            DispatchQueue.main.async {
+                isSwitching = false
+                guard success else { return }
+                audioManager.playChangeSound()
+                authManager.fetchAvatars {
+                    previewName = nil
+                }
+            }
+        }
+    }
+
+    // MARK: - Grid
+
+    private var gridHeader: some View {
+        HStack {
+            Text("もっているおとも \(authManager.avatars.count)体")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(HomeH1Palette.ink.opacity(0.75))
+
+            Spacer()
+
+            Menu {
+                Picker("並び替え", selection: $sortOrder) {
+                    ForEach(SortOrder.allCases) { order in
+                        Text(order.rawValue).tag(order)
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(sortOrder.rawValue)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(HomeH1Palette.ink)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+                .background(HomeH1Palette.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(HomeH1Palette.ink.opacity(0.25), lineWidth: 1))
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func gridItem(_ avatar: Avatar) -> some View {
+        let isOnStage = stageAvatar?.name == avatar.name
+        let rarity = Self.rarity(for: avatar.name)
+        let frameColor = rarity.map(Self.frameColor(for:)) ?? Self.frameColor(for: .normal)
+
+        return Button {
+            guard !isOnStage else { return }
             generateHapticFeedback()
             audioManager.playSound()
-            
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
-                if selectedItem == avatar {
-                    self.switchingAvatar = avatar
-                    self.showingAlert2 = true
-                } else {
-                    selectedItem = avatar
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                previewName = avatar.name
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(otomo: avatar.name)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 54, height: 54)
+
+                HStack(spacing: 6) {
+                    miniStat(symbol: "heart.fill", value: avatar.health, color: HomeH1Palette.hp)
+                    miniStat(symbol: "bolt.fill", value: avatar.attack, color: HomeH1Palette.attack)
                 }
             }
-        }) {
-            ZStack {
-                // 背景
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(Color.white)
-                    .shadow(
-                        color: selectedItem?.name == avatar.name ? Color.blue.opacity(0.3) : Color.black.opacity(0.08),
-                        radius: selectedItem?.name == avatar.name ? 8 : 4,
-                        x: 0,
-                        y: selectedItem?.name == avatar.name ? 4 : 2
-                    )
-                
-                VStack(spacing: 8) {
-                    // アバター画像
-                    ZStack {
-                        if avatar.usedFlag == 1 {
-                            Circle()
-                                .stroke(Color.green, lineWidth: 3)
-                                .frame(width: 70, height: 70)
-                        }
-                        
-                        Image(avatar.name)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 60, height: 60)
-//                            .matchedGeometryEffect(id: avatar.name, in: heroAnimation)
-                    }
-                    
-                    // カウント表示
-                    HStack(spacing:5) {
-                        HStack(spacing:5) {
-                            Image("HPマーク")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width:20)
-                            Text("\(avatar.health)")
-                                .multilineTextAlignment(.leading)
-                                .font(.system(size: fontSize(for: avatar.health)))
-                                .foregroundColor(Color("fontGray"))
-                                .padding(.top,5)
-                        }
-                        HStack(spacing:5) {
-                            Image("攻撃マーク")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width:20)
-                            Text("\(avatar.attack)")
-                                .multilineTextAlignment(.leading)
-                                .font(.system(size: fontSize(for: avatar.attack)))
-                                .foregroundColor(Color("fontGray"))
-                                .padding(.top,5)
-                        }
-                    }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+            .background(HomeH1Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(isOnStage ? HomeH1Palette.ink : frameColor, lineWidth: isOnStage ? 3 : 2.5)
+            }
+            .overlay(alignment: .topLeading) {
+                if let rarity {
+                    Text(Self.shortLabel(for: rarity))
+                        .font(.system(size: 9, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .frame(minHeight: 15)
+                        .background(frameColor, in: Capsule())
+                        .padding(5)
                 }
-                .padding(.vertical, 12)
-                
-                // 選択インジケーター
-                if selectedItem?.name == avatar.name {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color.blue, lineWidth: 2)
-                }
-                
-                // 使用中インジケーター
+            }
+            .overlay(alignment: .topTrailing) {
                 if avatar.usedFlag == 1 {
-                    VStack {
-                        HStack {
-                            Spacer()
-                            Circle()
-                                .fill(Color.green)
-                                .frame(width: 12, height: 12)
-                                .overlay(
-                                    Image(systemName: "checkmark")
-                                        .foregroundColor(.white)
-                                        .font(.system(size: 8, weight: .bold))
-                                )
-                        }
-                        Spacer()
-                    }
-                    .padding(8)
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white, Color.green)
+                        .padding(4)
                 }
             }
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .alert(isPresented: $showingAlert2) {
-            Alert(
-                title: Text("おともを切り替えますか？"),
-                primaryButton: .default(Text("はい"), action: {
-                    if let switchingAvatar = switchingAvatar {
-                        authManager.switchAvatar(to: switchingAvatar) { success in
-                            if success {
-                                print("Avatar successfully switched!")
-                            } else {
-                                print("Failed to switch avatar.")
-                            }
-                        }
-                    }
-                    audioManager.playChangeSound()
-                }),
-                secondaryButton: .cancel(Text("キャンセル"))
-            )
-        }
-    }
-    
-    private func fontSize(for value: Int) -> CGFloat {
-        if value >= 100 { // 3桁以上
-            return 12
-        } else {
-            return 14
-        }
-    }
-    
-    // MARK: - Back Button
-    private var backButton: some View {
-        Button(action: {
-            generateHapticFeedback()
-            audioManager.playCancelSound()
-            self.presentationMode.wrappedValue.dismiss()
-        }) {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                Text("戻る")
-                    .font(.system(size: 16, weight: .medium))
+            .overlay(alignment: .bottomTrailing) {
+                if avatar.count > 1 {
+                    Text("×\(avatar.count)")
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .frame(minHeight: 16)
+                        .background(HomeH1Palette.ink, in: Capsule())
+                        .offset(x: 4, y: 4)
+                }
             }
-            .foregroundColor(Color("fontGray"))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Color.white.opacity(0.8))
-            .cornerRadius(20)
+            .scaleEffect(isOnStage ? 1.04 : 1)
         }
         .buttonStyle(ScaleButtonStyle())
+        .accessibilityLabel(stageAccessibilityLabel(avatar) + (avatar.usedFlag == 1 ? "、使用中" : ""))
+        .accessibilityAddTraits(isOnStage ? .isSelected : [])
+    }
+
+    private func miniStat(symbol: String, value: Int, color: Color) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(color)
+            Text("\(value)")
+                .font(.system(size: value >= 100 ? 10 : 11, weight: .heavy, design: .rounded))
+                .foregroundStyle(HomeH1Palette.ink)
+                .monospacedDigit()
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    /// 最後のマス。まだ持っていないおともを図鑑で見られるようにする。
+    private var catalogItem: some View {
+        Button {
+            generateHapticFeedback()
+            audioManager.playSound()
+            isPresentingCatalog = true
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "book.closed.fill")
+                    .font(.system(size: 22, weight: .bold))
+                Text("図鑑を見る")
+                    .font(.system(size: 11, weight: .heavy))
+            }
+            .foregroundStyle(HomeH1Palette.ink.opacity(0.6))
+            .frame(maxWidth: .infinity, minHeight: 92)
+            .background(HomeH1Palette.surface.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(HomeH1Palette.ink.opacity(0.3), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+            }
+        }
+        .buttonStyle(ScaleButtonStyle())
+    }
+
+    // MARK: - Rarity
+
+    private static func rarity(for name: String) -> Rarity? {
+        IllustratedView.rarityByName[name]
+    }
+
+    /// 高いレア度ほど大きい。ガチャに無いおともは一番下。
+    private static func rarityRank(_ name: String) -> Int {
+        guard let rarity = rarity(for: name) else { return -1 }
+        return Rarity.allCases.firstIndex(of: rarity) ?? -1
+    }
+
+    /// 白いカードの上で見分けられる枠の色。図鑑の色はゴットレアが白に近いので、ここでは別の色にする。
+    private static func frameColor(for rarity: Rarity) -> Color {
+        switch rarity {
+        case .mythic: return Color(hex: "8E7CC3")
+        case .legendRare: return Color(hex: "E0B000")
+        default: return rarity.color
+        }
+    }
+
+    private static func shortLabel(for rarity: Rarity) -> String {
+        switch rarity {
+        case .normal: return "N"
+        case .rare: return "R"
+        case .superRare: return "SR"
+        case .ultraRare: return "UR"
+        case .legendRare: return "LR"
+        case .mythic: return "GR"
+        case .ultimateRare: return "ULT"
+        }
     }
 }
 

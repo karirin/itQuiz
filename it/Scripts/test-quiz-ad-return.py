@@ -51,6 +51,10 @@ struct Question { let question: String; var recommendedTimeLimit: Int { 30 } }
 struct Result { let question: String }
 enum QuizLevel { case itBasic }
 final class AuthManager {
+    let currentUserId: String? = "player"
+    func enqueueQuizReward(sessionID: String, userID: String, experience: Int, coins: Int) {
+        self.experience += experience; money += coins
+    }
     var rewardFlag = 1
     var experience = 0
     var money = 0
@@ -70,6 +74,7 @@ final class Probe {
     var isPresenting = true
     var showCompletionMessage = false
     var navigateToQuizResultView = false
+    var reviewSessionUserID: String?
     var hasHandledCompletion = false
     var hasAnswered = false
     var showExplanationModal = false
@@ -107,6 +112,7 @@ final class Probe {
     var leagueSessionId = UUID().uuidString
     var showMonsterDownImage = false
     var showAttackImage = false
+    var monsterLungeID: UUID?
     var attackImpact: Int?
     var showIncorrectBackground = false
     var comboCount = 0

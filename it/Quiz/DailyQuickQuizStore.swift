@@ -44,7 +44,12 @@ enum DailyQuickQuizStore {
 
     static func load(userId: String, defaults: UserDefaults = .standard) -> DailyReviewState? {
         guard let data = defaults.data(forKey: "dailyQuickQuizState.v1.\(userId)") else { return nil }
-        return try? JSONDecoder().decode(DailyReviewState.self, from: data)
+        guard var state = try? JSONDecoder().decode(DailyReviewState.self, from: data) else { return nil }
+        let original = state
+        state.questionKeys = state.questionKeys.map(ReviewQuestionContent.canonicalKey)
+        state.answeredKeys = state.answeredKeys.map(ReviewQuestionContent.canonicalKey)
+        if state != original { save(state, userId: userId, defaults: defaults) }
+        return state
     }
 
     private static func save(_ state: DailyReviewState, userId: String, defaults: UserDefaults) {

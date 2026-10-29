@@ -322,7 +322,7 @@ struct WeaknessReviewHomeContent: View {
                 }
                 .buttonStyle(RecoveryPrimaryButtonStyle(tint: .theme))
                 if !context.subscribed {
-                    RecoveryNote(icon: "info.circle", text: "最初に始めた1テーマは、後日のおさらいまで無料です。")
+                    RecoveryNote(icon: "info.circle", text: "最初に説明を開いた1テーマは、おさらいまで無料です。ほかのテーマは説明からプレミアム限定です。")
                 }
             }
             RecoveryCard {

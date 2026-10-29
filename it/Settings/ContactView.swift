@@ -106,6 +106,7 @@ struct ContactView: View {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         .foregroundColor(Color("fontGray"))
+        .interactiveSwipeBackEnabled()
         .frame(maxHeight:.infinity)
         .background(Color("Color2"))
     }

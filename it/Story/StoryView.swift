@@ -257,12 +257,7 @@ class PositionViewModel: ObservableObject {
             }
             .store(in: &cancellables)
         
-        // スタミナ回復タイマーの設定
-        staminaRecoveryCancellable = Timer.publish(every: Constants.staminaRecoveryInterval, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                self?.recoverStamina()
-            }
+        startStaminaRecoveryTimer()
         startRecoveryCountdownTimerIfNeeded()
     }
     
@@ -515,6 +510,71 @@ class PositionViewModel: ObservableObject {
         authManager.fetchAvatars() {}
     }
     
+    var hasDefeatShield: Bool { activeBoosts.contains { $0.type == .safeShield && $0.charges > 0 } }
+
+    /// Keep the same ID on retry: a lost acknowledgement cannot spend stamina twice.
+    func settleDungeonBattle(id: String, expectedPosition: Int, victory: Bool, isRival: Bool,
+                             useDefeatShield: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
+        guard let userID = authManager.currentUserId else {
+            completion(.failure(NSError(domain: "DungeonSettlement", code: 1))); return
+        }
+        let reference = dbRef.child("storys").child(userID)
+        let cost = (victory && isRival) || (!victory && useDefeatShield) ? 0 : dungeonStaminaCost
+        var finished = false
+        var applied = false
+        func finish(_ result: Result<[String: Any], Error>) {
+            DispatchQueue.main.async {
+                guard !finished else { return }
+                finished = true
+                guard self.authManager.currentUserId == userID else {
+                    completion(.failure(NSError(domain: "DungeonSettlement", code: 2))); return
+                }
+                switch result {
+                case .failure(let error): completion(.failure(error))
+                case .success(let data):
+                    self.userPosition = ProgressionRewardMutation.integer(data["position"], fallback: expectedPosition)
+                    self.stamina = ProgressionRewardMutation.integer(data["stamina"], fallback: self.stamina)
+                    if !victory && useDefeatShield { _ = self.consumeDefeatShield() }
+                    self.refreshRecoveryCountdown()
+                    if victory && applied && expectedPosition < Constants.finalFloor {
+                        AuthManager.shared.recordDungeonStep(position: self.userPosition)
+                        GuildManager.shared.recordDungeonStep()
+                    }
+                    completion(.success(()))
+                }
+            }
+        }
+        reference.observeSingleEvent(of: .value, with: { snapshot in
+            guard let fetched = snapshot.value as? [String: Any] else {
+                finish(.failure(NSError(domain: "DungeonSettlement", code: 3))); return
+            }
+            var seeded = false
+            reference.runTransactionBlock({ current in
+                let value: Any?
+                if current.value is [String: Any] { value = current.value }
+                else if !seeded { value = fetched; seeded = true }
+                else { return .abort() }
+                let before = value as? [String: Any]
+                applied = victory && expectedPosition < Constants.finalFloor
+                    && ProgressionRewardMutation.integer(before?["position"], fallback: 1) == expectedPosition
+                    && (before?["battleSettlementReceipts"] as? [String: Any])?[id] == nil
+                guard let data = DungeonSettlementMutation.apply(id: id, expectedPosition: expectedPosition,
+                    victory: victory, staminaCost: cost, finalFloor: Constants.finalFloor, to: value) else { return .abort() }
+                current.value = data
+                return .success(withValue: current)
+            }, andCompletionBlock: { error, committed, snapshot in
+                if let error { finish(.failure(error)); return }
+                guard committed, let data = snapshot?.value as? [String: Any] else {
+                    finish(.failure(NSError(domain: "DungeonSettlement", code: 4))); return
+                }
+                finish(.success(data))
+            }, withLocalEvents: false)
+        }, withCancel: { error in finish(.failure(error)) })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+            finish(.failure(NSError(domain: "DungeonSettlement", code: 5)))
+        }
+    }
+
     /// ユーザーのポジションを増加させる
     func incrementPosition() {
         guard userPosition < Constants.finalFloor else { return }
@@ -1035,6 +1095,7 @@ struct StoryView: View {
     @ObservedObject private var missionManager = MissionManager.shared
     @Namespace private var animationNamespace
     @State private var initialScrollDone = false
+    @State private var isDungeonVisible = false
     @State private var isStorySutaminaModal = false
     @State private var isLoading = true
     @State private var position: Int = 1
@@ -1206,7 +1267,7 @@ struct StoryView: View {
                         SlimeFullScreenLoadingView()
                     }
                 }
-                .fullScreenCover(isPresented: $viewModel.showUserStoryQuiz) {
+                .fullScreenCover(isPresented: $viewModel.showUserStoryQuiz, onDismiss: resumeBattlePlayerPreload) {
                     VStack {
                         if let user = viewModel.selectedUser {
                             StoryUserQuizListView(
@@ -1218,7 +1279,7 @@ struct StoryView: View {
                         }
                     }
                 }
-                .fullScreenCover(isPresented: $viewModel.showMonsterQuizList) {
+                .fullScreenCover(isPresented: $viewModel.showMonsterQuizList, onDismiss: resumeBattlePlayerPreload) {
                     if let area = DungeonExpansion.area(at: nextFloor) {
                         DungeonExpansionQuizView(
                             isPresenting: $viewModel.showMonsterQuizList,
@@ -1274,6 +1335,9 @@ struct StoryView: View {
                     }
                 }
                 .onAppear {
+                    isDungeonVisible = true
+                    authManager.startDungeonBattlePlayerPreload()
+                    viewModel.startStaminaRecoveryTimer()
                     // 初回のみ実行
                     guard !hasAppeared else { return }
                     hasAppeared = true
@@ -1325,6 +1389,11 @@ struct StoryView: View {
                     }
                 }
                 .onDisappear {
+                    isDungeonVisible = false
+                    // A battle cover still belongs to this dungeon session.
+                    if !viewModel.showMonsterQuizList && !viewModel.showUserStoryQuiz {
+                        authManager.stopDungeonBattlePlayerPreload()
+                    }
                     // タブ切り替え時にタイマーを停止
                     viewModel.stopStaminaRecoveryTimer()
                 }
@@ -1347,18 +1416,18 @@ struct StoryView: View {
                 }
             }
         }
-        .gesture(
-            DragGesture()
-                .onEnded { value in
-                    if value.translation.width > 80 {
-                        isPresented = false
-                    }
-                }
-        )
+        .interactiveSwipeBackEnabled(isReturnActive, onBack: { isPresented = false })
+        .onChange(of: isPresented) { presented in
+            if !presented { authManager.stopDungeonBattlePlayerPreload() }
+        }
+        .onChange(of: authManager.user?.uid) { _ in
+            if isDungeonVisible { authManager.startDungeonBattlePlayerPreload() }
+        }
         // アプリのライフサイクルの変更を監視
         .onChange(of: scenePhase) { newPhase in
             switch newPhase {
             case .background:
+                authManager.stopDungeonBattlePlayerPreload()
                 // アプリがバックグラウンドに移行したとき
                 viewModel.saveLastActiveTime { success in
                     if success {
@@ -1368,6 +1437,7 @@ struct StoryView: View {
                     }
                 }
             case .active:
+                resumeBattlePlayerPreload()
                 // アプリがアクティブになったとき
                 viewModel.recoverStaminaOnAppLaunch { success in
                     if success {
@@ -1380,6 +1450,12 @@ struct StoryView: View {
             default:
                 break
             }
+        }
+    }
+
+    private func resumeBattlePlayerPreload() {
+        if isPresented && scenePhase == .active {
+            authManager.startDungeonBattlePlayerPreload()
         }
     }
 
@@ -3212,7 +3288,7 @@ private enum DungeonCharacterFootprint {
     private static let bottoms = NSCache<NSString, NSNumber>()
 
     static func height(of name: String, width: CGFloat) -> CGFloat {
-        guard let image = UIImage(named: name), image.size.width > 0 else { return width }
+        guard let image = UIImage(named: OtomoArtwork.imageName(for: name)), image.size.width > 0 else { return width }
         return width * image.size.height / image.size.width
     }
 
@@ -3220,7 +3296,7 @@ private enum DungeonCharacterFootprint {
         if let cached = bottoms.object(forKey: name as NSString) {
             return width * CGFloat(cached.doubleValue)
         }
-        guard let image = UIImage(named: name)?.cgImage else { return width / 2 }
+        guard let image = UIImage(named: OtomoArtwork.imageName(for: name))?.cgImage else { return width / 2 }
         let maskWidth = 128
         let maskHeight = max(1, Int((CGFloat(maskWidth) * CGFloat(image.height) / CGFloat(image.width)).rounded()))
         var rgba = [UInt8](repeating: 0, count: maskWidth * maskHeight * 4)
@@ -3412,7 +3488,7 @@ struct PlatformView: View {
                                                             }
                                                             .zIndex(1)
                                                             HStack(spacing: 10) {
-                                                                Image(name)
+                                                                Image(otomo: name)
                                                                     .resizable()
                                                                     .scaledToFit()
                                                                     .frame(width: 80)
@@ -3518,7 +3594,7 @@ struct PlatformView: View {
         let platformHeight = DungeonCharacterFootprint.height(of: imageName, width: platformArtworkWidth)
         let surfaceY = (padding.top - padding.bottom) / 2 + platformHeight * (surfaceDepth - 0.5)
 
-        return Image(name)
+        return Image(otomo: name)
             .resizable()
             .scaledToFit()
             .frame(width: width)
@@ -3768,7 +3844,7 @@ struct AvatarView: View {
     @State private var isMovingUp = false
     
     var body: some View {
-        Image("\(avatarName)")
+        Image(otomo: "\(avatarName)")
             .resizable()
             .scaledToFit()
             .frame(width: 80)

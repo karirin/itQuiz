@@ -218,38 +218,39 @@ struct ReviewExerciseContent: View {
                 }
                 .padding(.horizontal, 16)
                 .fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 8) {
-                    Spacer(minLength: 0)
+                QuizBattleReadingLayout(metrics: layout) {
                     if isFinalStage { ReviewFinalStageBadge() }
                     QuestionCardView(
                         question: question.question, selectedAnswerIndex: selectedAnswerIndex,
                         correctAnswerIndex: question.correctAnswerIndex,
-                        maximumHeight: layout.questionMaximumHeight
+                        maximumHeight: .infinity
                     )
                     .padding(.horizontal, 16)
+                    .layoutValue(key: QuizReadingRoleKey.self, value: .question)
                     .accessibilityIdentifier("review.question")
-                    Spacer(minLength: 0)
-                    ZStack {
-                        QuizMonsterImpactView(
-                            imageName: "ReviewWhiteBeardMonster", width: layout.monsterSize,
-                            impact: attackImpact
-                        )
-                        if showsMonsterDown {
-                            Image("倒す").resizable().scaledToFit().frame(height: 80)
-                        }
-                        if comboCount >= 2 {
-                            MonsterComboBadgeView(
-                                comboCount: comboCount,
-                                multiplier: MonsterComboSystem.multiplier(for: comboCount),
-                                isPulsing: comboPulse
+                    QuizReadingMonsterView(maximumSize: layout.monsterSize) { monsterSize in
+                        ZStack {
+                            QuizMonsterImpactView(
+                                imageName: "ReviewWhiteBeardMonster", width: monsterSize,
+                                impact: attackImpact,
+                                isIdleEnabled: !showsMonsterDown && !answersDisabled
                             )
-                            .scaleEffect(min(1, layout.monsterSize / 72))
-                            .offset(x: isSmallDevice() ? 65 : 90)
-                            .transition(.scale.combined(with: .opacity))
-                            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: comboCount)
+                            if showsMonsterDown {
+                                Image("倒す").resizable().scaledToFit().frame(height: 80)
+                            }
+                            if comboCount >= 2 {
+                                MonsterComboBadgeView(
+                                    comboCount: comboCount,
+                                    multiplier: MonsterComboSystem.multiplier(for: comboCount),
+                                    isPulsing: comboPulse
+                                )
+                                .scaleEffect(min(1, monsterSize / 72))
+                                .offset(x: isSmallDevice() ? 65 : 90)
+                                .transition(.scale.combined(with: .opacity))
+                                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: comboCount)
+                            }
                         }
                     }
-                    .frame(height: layout.monsterSize)
                     ReviewQuestionProgressView(questionIndex: questionIndex, questionCount: questionCount)
                         .padding(.horizontal, 16)
                 }
@@ -279,7 +280,7 @@ struct ReviewExerciseContent: View {
                 .buttonStyle(.plain)
                 .disabled(answersDisabled)
                 .accessibilityIdentifier("review.dontKnow")
-                .accessibilityHint("未習得として記録し、この問題の正解と解説を表示します")
+                .accessibilityHint("この問題の正解と解説を表示します")
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
@@ -288,12 +289,13 @@ struct ReviewExerciseContent: View {
 }
 
 struct ReviewGardenBackground: View {
+    var isMotionEnabled = true
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let hour = Calendar.current.component(.hour, from: context.date)
-            Image(ReviewGardenPeriod(hour: hour).backgroundImageName)
-                .resizable()
-                .ignoresSafeArea()
+            QuizBackgroundView(imageName: ReviewGardenPeriod(hour: hour).backgroundImageName,
+                               isMotionEnabled: isMotionEnabled)
         }
     }
 }

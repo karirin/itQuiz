@@ -15,6 +15,22 @@ struct CourseQuestion: Codable, Equatable, Identifiable {
     }
 }
 
+extension CourseQuestion {
+    var currentRevision: CourseQuestion {
+        let current = ReviewQuestionContent.updated(QuizQuestion(id: id, question: prompt, choices: choices,
+            correctAnswerIndex: correctIndex, explanation: explanation), exam: "it")
+        return CourseQuestion(id: id, prompt: current.question, choices: current.choices,
+                              correctIndex: current.correctAnswerIndex, explanation: current.explanation)
+    }
+
+    static func revisedSelection(_ selection: Int, from old: CourseQuestion, to current: CourseQuestion) -> Int {
+        guard old.choices.indices.contains(selection) else { return -1 }
+        if selection == old.correctIndex { return current.correctIndex }
+        if let index = current.choices.firstIndex(of: old.choices[selection]), index != current.correctIndex { return index }
+        return -1
+    }
+}
+
 struct WeaknessCourseTopic: Identifiable {
     let id: String
     let title: String
@@ -110,6 +126,16 @@ struct CourseProgress: Codable, Equatable {
         }
     }
 
+    mutating func refreshQuestionContent() {
+        guard let old = sourceQuestion else { return }
+        let current = old.currentRevision
+        guard current != old else { return }
+        if let selection = lastSelectedIndex {
+            lastSelectedIndex = CourseQuestion.revisedSelection(selection, from: old, to: current)
+        }
+        sourceQuestion = current
+    }
+
     func isDue(at now: Date) -> Bool {
         stage == .waiting && (nextReviewAt ?? .distantFuture) <= now
     }
@@ -142,7 +168,17 @@ struct CourseCloudState: Codable, Equatable {
     func merging(_ other: Self) -> Self {
         var merged = self
         for (id, incoming) in other.progress {
-            if let current = merged.progress[id], current.updatedAt >= incoming.updatedAt { continue }
+            if let current = merged.progress[id], current.updatedAt >= incoming.updatedAt {
+                // A content-only acknowledgement has the same learning timestamp.
+                // Accept only the known revision of this exact progress record;
+                // unrelated equal-time edits still keep the existing result.
+                if current.updatedAt == incoming.updatedAt {
+                    var revised = current
+                    revised.refreshQuestionContent()
+                    if revised == incoming { merged.progress[id] = incoming }
+                }
+                continue
+            }
             merged.progress[id] = incoming
         }
         if let incoming = other.freeClaim {
@@ -162,6 +198,11 @@ struct CourseCloudState: Codable, Equatable {
     func canAccess(_ topicID: String, subscribed: Bool) -> Bool {
         subscribed || freeClaim == nil || freeClaim?.topicID == topicID
     }
+
+    /// Reading a lesson requires an existing entitlement, even before practice starts.
+    func canReadIntroduction(_ topicID: String, subscribed: Bool) -> Bool {
+        subscribed || freeClaim?.topicID == topicID
+    }
 }
 
 enum CourseSessionKind: String, Codable {
@@ -174,7 +215,7 @@ struct CourseSession: Codable, Equatable, Identifiable {
     let kind: CourseSessionKind
     let confirmedCountAtStart: Int
     let progressUpdatedAtStart: Date
-    let questions: [CourseQuestion]
+    var questions: [CourseQuestion]
     let startedAt: Date
     var answers: [String: Int] = [:]
     /// A separate cursor lets a resumed session keep showing the explanation
@@ -241,6 +282,29 @@ struct CourseAccountState: Codable, Equatable {
     var activeSession: CourseSession?
     var completedSessionIDs: [String] = []
 
+    mutating func refreshQuestionContent() {
+        for topic in Array(cloud.progress.keys) { cloud.progress[topic]?.refreshQuestionContent() }
+        guard var session = activeSession else { return }
+        for index in session.questions.indices {
+            let old = session.questions[index]
+            let current = old.currentRevision
+            guard current != old else { continue }
+            if let selection = session.answers[old.id] {
+                session.answers[old.id] = CourseQuestion.revisedSelection(selection, from: old, to: current)
+            }
+            session.questions[index] = current
+        }
+        activeSession = session
+    }
+
+    mutating func validateActiveSession(subscribed: Bool, subscriptionResolved: Bool) {
+        guard let activeSession else { return }
+        let progressChanged = cloud.progress[activeSession.topicID]?.updatedAt != activeSession.progressUpdatedAtStart
+        // An unresolved purchase check is not evidence that access has ended.
+        let accessEnded = subscriptionResolved && !cloud.canAccess(activeSession.topicID, subscribed: subscribed)
+        if progressChanged || accessEnded { self.activeSession = nil }
+    }
+
     mutating func recordMistake(topicID: String, question: CourseQuestion, selectedIndex: Int?, now: Date) {
         guard question.isValid else { return }
         var progress = cloud.progress[topicID] ?? CourseProgress(updatedAt: now)
@@ -268,6 +332,15 @@ struct CourseAccountState: Codable, Equatable {
         // Importing historical data must never undo a course already in progress.
         guard cloud.progress[topicID] == nil else { return }
         cloud.progress[topicID] = CourseProgress(sourceQuestion: question, mistakeCount: 1, updatedAt: now)
+    }
+
+    /// The first lesson opened on the free plan selects the one free theme.
+    mutating func openIntroduction(topic: WeaknessCourseTopic, subscribed: Bool, now: Date) -> Bool {
+        guard cloud.canAccess(topic.id, subscribed: subscribed) else { return false }
+        if !subscribed && cloud.freeClaim == nil {
+            cloud.freeClaim = CourseFreeClaim(topicID: topic.id, claimedAt: now)
+        }
+        return true
     }
 
     /// Returns nil for a locked theme, a future review, or an already mastered theme.
@@ -345,7 +418,10 @@ enum CourseLocalPersistence {
 
     static func load(userID: String, defaults: UserDefaults = .standard) -> CourseAccountState {
         guard let data = defaults.data(forKey: key(userID: userID)),
-              let state = try? JSONDecoder().decode(CourseAccountState.self, from: data) else { return CourseAccountState() }
+              var state = try? JSONDecoder().decode(CourseAccountState.self, from: data) else { return CourseAccountState() }
+        let original = state
+        state.refreshQuestionContent()
+        if state != original { save(state, userID: userID, defaults: defaults) }
         return state
     }
 

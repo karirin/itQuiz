@@ -2476,7 +2476,7 @@ struct StoryInfoListView: View {
     
     @StateObject var sharedInterstitial = Interstitial()
     var body: some View {
-        StoryQuizView(viewModel: viewModel, quizzes: shuffledQuizList, quizLevel: .itBasic, monsterName: monsterName, backgroundName: backgroundName, authManager: authManager, audioManager: audioManager, isPresenting: $isPresenting, interstitial: sharedInterstitial)
+        StoryQuizView(viewModel: viewModel, quizzes: shuffledQuizList, quizLevel: .infoBasic, monsterName: monsterName, backgroundName: backgroundName, authManager: authManager, audioManager: audioManager, isPresenting: $isPresenting, interstitial: sharedInterstitial)
     }
 }
 

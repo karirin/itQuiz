@@ -391,7 +391,7 @@ private struct AdventureMapContents: View, Animatable {
         return ZStack {
             Circle().fill(AdventurePalette.paper)
             if current {
-                Image(avatarName).resizable().scaledToFit().padding(3)
+                Image(otomo: avatarName).resizable().scaledToFit().padding(3)
             } else {
                 AdventureIllustration(kind: node.kind, completed: cleared || (node.kind == .bridge && store.progress.hasKey),
                                      nodeID: node.id, outlineWidth: mapStyle == .storybook ? 0.8 : 0)
@@ -422,7 +422,7 @@ struct AdventurePawn: View {
                 Text("YOU").font(.system(size: 9, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 2)
                     .background(AdventurePalette.deep, in: Capsule()).foregroundColor(.white)
             }
-            Image(avatarName.isEmpty ? "ネッキー" : avatarName)
+            Image(otomo: avatarName.isEmpty ? "ネッキー" : avatarName)
                 .resizable().scaledToFit().frame(width: 47, height: 49)
                 .shadow(color: .black.opacity(0.25), radius: 2, y: 3)
         }

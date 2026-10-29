@@ -107,7 +107,7 @@ struct ModernCoinBar: View {
             }
             .scaleEffect(isAnimating ? 1.1 : 1.0)
             
-            Text("\(coins)")
+            Text(AuthManager.coinBalanceText(coins))
                 .font(.system(size: 15, weight: .bold, design: .rounded))
                 .foregroundColor(Color("fontGray"))
                 .contentTransition(.numericText())
@@ -250,7 +250,7 @@ struct ModernStatusCard: View {
         HStack(spacing: 16) {
             HStack(spacing: isSmallDevice() ? 0 : -20) {
                 ZStack{
-                    Image(avatarName.isEmpty ? "defaultIcon" : (avatarName as? String) ?? "")
+                    Image(otomo: avatarName.isEmpty ? "defaultIcon" : (avatarName as? String) ?? "")
                         .resizable()
                         .scaledToFit()
                         .frame(width: isSmallDevice() ? 150 : 200)
@@ -287,7 +287,7 @@ struct ModernStatusCard: View {
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.7)
                                             .fixedSize(horizontal: true, vertical: false)
-                                        Image(avatarName.isEmpty ? "defaultIcon" : (avatarName as? String) ?? "")
+                                        Image(otomo: avatarName.isEmpty ? "defaultIcon" : (avatarName as? String) ?? "")
                                             .resizable()
                                             .scaledToFit()
                                             .frame(height:isSmallDevice() ? 30 : 40)
@@ -325,7 +325,7 @@ struct ModernStatusCard: View {
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.7)
                                             .fixedSize(horizontal: true, vertical: false)
-                                        Image(avatarName.isEmpty ? "defaultIcon" : (avatarName as? String) ?? "")
+                                        Image(otomo: avatarName.isEmpty ? "defaultIcon" : (avatarName as? String) ?? "")
                                             .resizable()
                                             .scaledToFit()
                                             .frame(height:isSmallDevice() ? 30 : 40)
@@ -392,7 +392,7 @@ struct ModernStatRow: View {
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundColor(.green)
                     
-                    Image(avatarName.isEmpty ? "defaultIcon" : avatarName)
+                    Image(otomo: avatarName.isEmpty ? "defaultIcon" : avatarName)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 18, height: 18)
@@ -491,7 +491,7 @@ private struct CompactHomeSectionHeader: View {
     }
 }
 
-private struct HomeModeTile: View {
+struct HomeModeTile: View {
     let title: String
     let artworkName: String
     var aspectRatio: CGFloat = 1.9
@@ -806,12 +806,17 @@ private struct CompactHomeProfileCard: View {
         HStack(alignment: .top, spacing: 12) {
             Color.clear
                 .frame(width: 72, height: 82)
-                .overlay(
-                    Image(avatarName.isEmpty ? "defaultIcon" : avatarName)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 108, height: 123)
-                )
+                .overlay {
+                    if let motion = HomeOtomoMotion.profile(for: avatarName) {
+                        HomeAnimatedOtomoView(avatarName: avatarName, motion: motion, size: 108, showsShadow: false)
+                            .frame(width: 108, height: 123)
+                    } else {
+                        Image(otomo: avatarName.isEmpty ? "defaultIcon" : avatarName)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 108, height: 123)
+                    }
+                }
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 7) {
@@ -836,7 +841,7 @@ private struct CompactHomeProfileCard: View {
 
                     Spacer(minLength: 4)
 
-                    Label("\(coins)", systemImage: "dollarsign.circle.fill")
+                    Label(AuthManager.coinBalanceText(coins), systemImage: "dollarsign.circle.fill")
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(Color(red: 0.64, green: 0.43, blue: 0.04))
                         .lineLimit(1)
@@ -919,7 +924,7 @@ private struct CompactHomeProfileCard: View {
                 Spacer(minLength: 0)
 
                 HStack(spacing: 3) {
-                    Image(avatarName.isEmpty ? "defaultIcon" : avatarName)
+                    Image(otomo: avatarName.isEmpty ? "defaultIcon" : avatarName)
                         .renderingMode(.original)
                         .resizable()
                         .scaledToFit()
@@ -966,7 +971,6 @@ struct ContentView: View {
     @ObservedObject private var friendManager = FriendManager.shared
     @ObservedObject private var battleManager = BattleManager.shared
     @ObservedObject private var guildManager = GuildManager.shared
-    @ObservedObject private var storyViewModel = PositionViewModel.shared
     @ObservedObject private var notificationRouter = AppNotificationRouter.shared
     @ObservedObject private var pushNotificationService = PushNotificationService.shared
     @State private var userName: String = ""
@@ -993,6 +997,8 @@ struct ContentView: View {
     @State private var isPresentingFriendView: Bool = false
     @State private var isPresentingGuildView: Bool = false
     @State private var isPresentingWeeklyLeagueView: Bool = false
+    @State private var isPresentingBookmarks: Bool = false
+    @State private var isPresentingGlossary: Bool = false
     @State private var isPresentingReviewFromNotification: Bool = false
     @State private var isPresentingITReview: Bool = false
     @State private var isPresentingInitialDiagnostic: Bool = false
@@ -1048,8 +1054,16 @@ struct ContentView: View {
     @State private var updateNameFlag: Bool = false
     @State private var offlineFeatureNotice: String?
     @State private var presentedAppUpdate: AppUpdate?
+    @StateObject private var appUpdateEventClock = LimitedGachaClock()
     @AppStorage(AppUpdateReadState.storageKey) private var readAppUpdateIDs = Data()
     @AppStorage(AppUpdateReadState.automaticPresentationKey) private var automaticallyPresentedUpdateID = ""
+    @AppStorage(AppUpdateReadState.automaticPresentationIDsKey) private var automaticallyPresentedUpdateIDs = Data()
+#if DEBUG
+    /// 旧ホームの比較用。通常起動ではオトモステージを表示する。
+    @AppStorage("debug.homeLayout") private var homeLayout = ""
+#endif
+    @State private var otomoSuggestionIndex = 0
+    @State private var isPresentingHomeMenu = false
 
     private static let homeLoadingTimeout: TimeInterval = 8
 
@@ -1132,6 +1146,8 @@ struct ContentView: View {
             NavigationLink("", destination: FriendListView(initialSection: friendInitialSection), isActive: $isPresentingFriendView)
             NavigationLink("", destination: GuildEntryView(), isActive: $isPresentingGuildView)
             NavigationLink("", destination: WeeklyLeagueView(notificationLaunch: weeklyLeagueNotificationLaunch), isActive: $isPresentingWeeklyLeagueView)
+            NavigationLink("", destination: BookmarkedQuestionsView(), isActive: $isPresentingBookmarks)
+            NavigationLink("", destination: GlossaryHomeView(), isActive: $isPresentingGlossary)
             NavigationLink("", destination: QuizIncorrectAnswerListView(isPresenting: $isPresentingReviewFromNotification, learningContext: scheduledReviewContext).id(scheduledReviewContext?.flowID).navigationBarBackButtonHidden(true), isActive: $isPresentingReviewFromNotification)
             NavigationLink("", destination: QuizITIncorrectAnswerListView(
                 isPresenting: $isPresentingITReview,
@@ -1153,243 +1169,232 @@ struct ContentView: View {
                     SlimeFullScreenLoadingView()
                 } else {
                     VStack(spacing: 0) {
-                        // 広告バナー
-                        if connectivity.isConnected && appState.shouldShowAds {
-                            BannerAdView()
-                        }
-
                         if !connectivity.isConnected {
                             OfflineStatusBanner()
                         }
-                        
+
                         ZStack(alignment: .top) {
                             navigationLinks
 
-                            ScrollView(.vertical, showsIndicators: false) {
-                                LazyVStack(spacing: 10) {
-                                    CompactHomeProfileCard(
-                                        userName: userName,
-                                        avatarName: avatarName,
-                                        coins: userMoney,
-                                        level: authManager.level,
-                                        experience: authManager.experience,
-                                        maxExperience: maxExperience,
-                                        hp: userHp + avatarBonusHp,
-                                        hpBonus: avatarBonusHp,
-                                        attack: userAttack + avatarBonusAttack,
-                                        attackBonus: avatarBonusAttack,
-                                        registerName: {
-                                            openOnlineFeature("名前の登録") {
-                                                updateNameFlag = true
-                                            }
-                                        },
-                                        showUpdates: {
-                                            generateHapticFeedback()
-                                            presentedAppUpdate = AppUpdate.latest
+                            if usesH1HomeLayout {
+                                h1HomeContent
+                            } else {
+                                ScrollView(.vertical, showsIndicators: false) {
+                                    LazyVStack(spacing: 10) {
+                                        CompactHomeProfileCard(
+                                            userName: userName,
+                                            avatarName: avatarName,
+                                            coins: userMoney,
+                                            level: authManager.level,
+                                            experience: authManager.experience,
+                                            maxExperience: maxExperience,
+                                            hp: userHp + avatarBonusHp,
+                                            hpBonus: avatarBonusHp,
+                                            attack: userAttack + avatarBonusAttack,
+                                            attackBonus: avatarBonusAttack,
+                                            registerName: {
+                                                openOnlineFeature("名前の登録") {
+                                                    updateNameFlag = true
+                                                }
+                                            },
+                                            showUpdates: showHomeUpdates
+                                        )
+                                        .onChange(of: updateNameFlag) { _ in
+                                            refreshUserProfile()
                                         }
-                                    )
-                                    .onChange(of: updateNameFlag) { _ in
-                                        refreshUserProfile()
-                                    }
 
-                                    if offersInitialPractice && !hasCompletedInitialPractice {
-                                        InitialPracticeHomeCard(action: startInitialPractice)
-                                    }
-
-                                    ForEach(homeLearningActivities) { activity in
-                                        homeLearningEntry(activity)
-                                            .onAppear { recordLearningImpression(activity) }
-                                            .onChange(of: activity) { updated in recordLearningImpression(updated) }
-                                    }
-
-                                    challengeSectionHeader
-
-                                    LazyVGrid(
-                                        columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2),
-                                        spacing: 6
-                                    ) {
-                                        HomeModeTile(
-                                            title: "学習モード",
-                                            artworkName: "HomeTrainingButtonLandscapeV2",
-                                            artworkContentBounds: CGRect(x: 8.0 / 1728, y: 6.0 / 910,
-                                                                         width: 1712.0 / 1728, height: 881.0 / 910),
-                                            stretchesArtworkToFrame: true
-                                        ) {
-                                            generateHapticFeedback()
-                                            learningTour.advance(from: .home)
-                                            isPresentingQuizList = true
-                                            audioManager.playSound()
+                                        if offersInitialPractice && !hasCompletedInitialPractice {
+                                            InitialPracticeHomeCard(action: startInitialPractice)
                                         }
-                                        .learningTourTarget(.home)
-                                        .accessibilityIdentifier("learningTour.openLearningMode")
 
-                                        HomeModeTile(
-                                            title: "ダンジョン",
-                                            artworkName: "HomeDungeonButtonLandscapeV2",
-                                            artworkContentBounds: CGRect(x: 11.0 / 1728, y: 31.0 / 910,
-                                                                         width: 1706.0 / 1728, height: 838.0 / 910),
-                                            stretchesArtworkToFrame: true
+                                        ForEach(homeLearningActivities) { activity in
+                                            homeLearningEntry(activity)
+                                                .onAppear { recordLearningImpression(activity) }
+                                                .onChange(of: activity) { updated in recordLearningImpression(updated) }
+                                        }
+
+                                        challengeSectionHeader
+
+                                        LazyVGrid(
+                                            columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2),
+                                            spacing: 6
                                         ) {
-                                            generateHapticFeedback()
-                                            openOnlineFeature("ダンジョン") {
-                                                isPresentingTraining = true
+                                            HomeModeTile(
+                                                title: "学習モード",
+                                                artworkName: "HomeTrainingButtonLandscapeV2",
+                                                artworkContentBounds: CGRect(x: 8.0 / 1728, y: 6.0 / 910,
+                                                                             width: 1712.0 / 1728, height: 881.0 / 910),
+                                                stretchesArtworkToFrame: true
+                                            ) {
+                                                generateHapticFeedback()
+                                                learningTour.advance(from: .home)
+                                                isPresentingQuizList = true
                                                 audioManager.playSound()
                                             }
+                                            .learningTourTarget(.home)
+                                            .accessibilityIdentifier("learningTour.openLearningMode")
+
+                                            HomeModeTile(
+                                                title: "ダンジョン",
+                                                artworkName: "HomeDungeonButtonLandscapeV2",
+                                                artworkContentBounds: CGRect(x: 11.0 / 1728, y: 31.0 / 910,
+                                                                             width: 1706.0 / 1728, height: 838.0 / 910),
+                                                stretchesArtworkToFrame: true
+                                            ) {
+                                                generateHapticFeedback()
+                                                openOnlineFeature("ダンジョン") {
+                                                    isPresentingTraining = true
+                                                    audioManager.playSound()
+                                                }
+                                            }
+                                        }
+
+                                        HomeModeTile(
+                                            title: "ストーリーモード",
+                                            artworkName: "HomeStoryButtonLandscapeV2",
+                                            aspectRatio: 4.3,
+                                            artworkVerticalPadding: 1,
+                                            artworkContentBounds: CGRect(x: 5.0 / 1923, y: 187.0 / 818,
+                                                                         width: 1913.0 / 1923, height: 439.0 / 818)
+                                        ) {
+                                            openHomeFeature("ストーリーモード") {
+                                                storyAdventureDestination = .storybook
+                                            }
+                                        }
+
+                                        LazyVGrid(
+                                            columns: [
+                                                GridItem(.flexible(), spacing: 8),
+                                                GridItem(.flexible(), spacing: 8)
+                                            ],
+                                            spacing: 8
+                                        ) {
+                                            CompactHomeFeatureCard(
+                                                title: "週間リーグ",
+                                                subtitle: battleManager.incomingBattles.isEmpty
+                                                    ? "今週の順位を確認"
+                                                    : "対戦できみの番です",
+                                                icon: .asset("HomeWeeklyLeagueIcon"),
+                                                accent: Color(red: 0.82, green: 0.59, blue: 0.04),
+                                                badge: battleManager.incomingBattles.count
+                                            ) {
+                                                openSocialFeature("週間リーグ") { isPresentingWeeklyLeagueView = true }
+                                            }
+
+                                            CompactHomeFeatureCard(
+                                                title: "ミッション",
+                                                subtitle: missionManager.totalClaimableCount > 0
+                                                    ? "達成報酬を受け取ろう"
+                                                    : "今日の目標を確認",
+                                                icon: .asset("HomeMissionIcon"),
+                                                accent: Color(red: 0.25, green: 0.48, blue: 0.95),
+                                                badge: missionManager.totalClaimableCount
+                                            ) {
+                                                openOnlineFeature("ミッション") { isPresentingMissionView = true }
+                                            }
+                                        }
+
+                                        CompactHomeSectionHeader(title: "あつめる")
+
+                                        LazyVGrid(
+                                            columns: [
+                                                GridItem(.flexible(), spacing: 8),
+                                                GridItem(.flexible(), spacing: 8)
+                                            ],
+                                            spacing: 8
+                                        ) {
+                                            CompactHomeFeatureCard(
+                                                title: "ガチャ",
+                                                subtitle: "コインでおともを獲得",
+                                                icon: .asset("HomeGachaIcon"),
+                                                accent: .pink
+                                            ) {
+                                                openHomeFeature("ガチャ") { isPresentingGachaView = true }
+                                            }
+
+                                            CompactHomeFeatureCard(
+                                                title: "ランキング",
+                                                subtitle: "みんなの記録を確認",
+                                                icon: .asset("HomeRankingIcon"),
+                                                accent: .purple
+                                            ) {
+                                                openHomeFeature("ランキング") { isPresentingRankingView = true }
+                                            }
+
+                                            CompactHomeFeatureCard(
+                                                title: "おとも図鑑",
+                                                subtitle: "集めたおともを見る",
+                                                icon: .asset("HomeCompanionDexIcon"),
+                                                accent: .teal
+                                            ) {
+                                                openHomeFeature("おとも図鑑") { isPresentingIllustratedView = true }
+                                            }
+
+                                            CompactHomeFeatureCard(
+                                                title: "称号",
+                                                subtitle: "実績で称号を獲得",
+                                                icon: .asset("HomeTitleIcon"),
+                                                accent: .orange
+                                            ) {
+                                                openHomeFeature("称号") { isPresentingTittleView = true }
+                                            }
+                                        }
+
+                                        CompactHomeSectionHeader(title: "みんなで")
+
+                                        LazyVGrid(
+                                            columns: [
+                                                GridItem(.flexible(), spacing: 8),
+                                                GridItem(.flexible(), spacing: 8)
+                                            ],
+                                            spacing: 8
+                                        ) {
+                                            CompactHomeFeatureCard(
+                                                title: "フレンド",
+                                                subtitle: friendNotificationCount == 0
+                                                    ? "フレンドとつながろう"
+                                                    : "新着情報があります",
+                                                icon: .asset("HomeFriendIcon"),
+                                                accent: Color(red: 0.94, green: 0.35, blue: 0.65),
+                                                badge: friendNotificationCount
+                                            ) {
+                                                openSocialFeature("フレンド") { isPresentingFriendView = true }
+                                            }
+
+                                            CompactHomeFeatureCard(
+                                                title: "ギルド",
+                                                subtitle: guildManager.guild?.name ?? "仲間と一緒に強くなろう",
+                                                icon: .asset("HomeGuildIcon"),
+                                                accent: Color(red: 0.05, green: 0.71, blue: 0.49),
+                                                badge: guildNotificationCount,
+                                                progress: guildMissionProgress,
+                                                progressLabel: guildProgressLabel
+                                            ) {
+                                                openSocialFeature("ギルド") { isPresentingGuildView = true }
+                                            }
+
                                         }
                                     }
-
-                                    HomeModeTile(
-                                        title: "ストーリーモード",
-                                        artworkName: "HomeStoryButtonLandscapeV2",
-                                        aspectRatio: 4.3,
-                                        artworkVerticalPadding: 1,
-                                        artworkContentBounds: CGRect(x: 5.0 / 1923, y: 187.0 / 818,
-                                                                     width: 1913.0 / 1923, height: 439.0 / 818)
-                                    ) {
-                                        openHomeFeature("ストーリーモード") {
-                                            storyAdventureDestination = .storybook
-                                        }
-                                    }
-
-                                    LazyVGrid(
-                                        columns: [
-                                            GridItem(.flexible(), spacing: 8),
-                                            GridItem(.flexible(), spacing: 8)
-                                        ],
-                                        spacing: 8
-                                    ) {
-                                        CompactHomeFeatureCard(
-                                            title: "週間リーグ",
-                                            subtitle: battleManager.incomingBattles.isEmpty
-                                                ? "今週の順位を確認"
-                                                : "対戦できみの番です",
-                                            icon: .asset("HomeWeeklyLeagueIcon"),
-                                            accent: Color(red: 0.82, green: 0.59, blue: 0.04),
-                                            badge: battleManager.incomingBattles.count
-                                        ) {
-                                            openSocialFeature("週間リーグ") { isPresentingWeeklyLeagueView = true }
-                                        }
-
-                                        CompactHomeFeatureCard(
-                                            title: "ミッション",
-                                            subtitle: missionManager.totalClaimableCount > 0
-                                                ? "達成報酬を受け取ろう"
-                                                : "今日の目標を確認",
-                                            icon: .asset("HomeMissionIcon"),
-                                            accent: Color(red: 0.25, green: 0.48, blue: 0.95),
-                                            badge: missionManager.totalClaimableCount
-                                        ) {
-                                            openOnlineFeature("ミッション") { isPresentingMissionView = true }
-                                        }
-                                    }
-
-                                    CompactHomeSectionHeader(title: "あつめる")
-
-                                    LazyVGrid(
-                                        columns: [
-                                            GridItem(.flexible(), spacing: 8),
-                                            GridItem(.flexible(), spacing: 8)
-                                        ],
-                                        spacing: 8
-                                    ) {
-                                        CompactHomeFeatureCard(
-                                            title: "ガチャ",
-                                            subtitle: "コインでおともを獲得",
-                                            icon: .asset("HomeGachaIcon"),
-                                            accent: .pink
-                                        ) {
-                                            openHomeFeature("ガチャ") { isPresentingGachaView = true }
-                                        }
-
-                                        CompactHomeFeatureCard(
-                                            title: "ランキング",
-                                            subtitle: "みんなの記録を確認",
-                                            icon: .asset("HomeRankingIcon"),
-                                            accent: .purple
-                                        ) {
-                                            openHomeFeature("ランキング") { isPresentingRankingView = true }
-                                        }
-
-                                        CompactHomeFeatureCard(
-                                            title: "おとも図鑑",
-                                            subtitle: "集めたおともを見る",
-                                            icon: .asset("HomeCompanionDexIcon"),
-                                            accent: .teal
-                                        ) {
-                                            openHomeFeature("おとも図鑑") { isPresentingIllustratedView = true }
-                                        }
-
-                                        CompactHomeFeatureCard(
-                                            title: "称号",
-                                            subtitle: "実績で称号を獲得",
-                                            icon: .asset("HomeTitleIcon"),
-                                            accent: .orange
-                                        ) {
-                                            openHomeFeature("称号") { isPresentingTittleView = true }
-                                        }
-                                    }
-
-                                    CompactHomeSectionHeader(title: "みんなで")
-
-                                    LazyVGrid(
-                                        columns: [
-                                            GridItem(.flexible(), spacing: 8),
-                                            GridItem(.flexible(), spacing: 8)
-                                        ],
-                                        spacing: 8
-                                    ) {
-                                        CompactHomeFeatureCard(
-                                            title: "フレンド",
-                                            subtitle: friendNotificationCount == 0
-                                                ? "フレンドとつながろう"
-                                                : "新着情報があります",
-                                            icon: .asset("HomeFriendIcon"),
-                                            accent: Color(red: 0.94, green: 0.35, blue: 0.65),
-                                            badge: friendNotificationCount
-                                        ) {
-                                            openSocialFeature("フレンド") { isPresentingFriendView = true }
-                                        }
-
-                                        CompactHomeFeatureCard(
-                                            title: "ギルド",
-                                            subtitle: guildManager.guild?.name ?? "仲間と一緒に強くなろう",
-                                            icon: .asset("HomeGuildIcon"),
-                                            accent: Color(red: 0.05, green: 0.71, blue: 0.49),
-                                            badge: guildNotificationCount,
-                                            progress: guildMissionProgress,
-                                            progressLabel: guildProgressLabel
-                                        ) {
-                                            openSocialFeature("ギルド") { isPresentingGuildView = true }
-                                        }
-
-                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 12)
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.top, 8)
-                                .padding(.bottom, 12)
-                            }
-                            // iPhone SEなど縦幅の小さい端末では、TabViewのフローティングバーが
-                            // 最後の「フレンド」「ギルド」に重なる。末尾をバーの上まで
-                            // スクロールできるだけの非操作領域を確保する。
-                            .safeAreaInset(edge: .bottom, spacing: 0) {
-                                Color.clear
-                                    .frame(height: 88)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
+                                // iPhone SEなど縦幅の小さい端末では、TabViewのフローティングバーが
+                                // 最後の「フレンド」「ギルド」に重なる。末尾をバーの上まで
+                                // スクロールできるだけの非操作領域を確保する。
+                                .safeAreaInset(edge: .bottom, spacing: 0) {
+                                    Color.clear
+                                        .frame(height: 88)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
                             }
                         }
                         .background {
                             // 背景のアスペクト比でホームや広告の領域を押し広げない。
-                            GeometryReader { geometry in
-                                Image("HomeBackgroundAdventure")
-                                    .resizable()
-                                    .interpolation(.high)
-                                    .scaledToFill()
-                                    .frame(width: geometry.size.width, height: geometry.size.height)
-                                    .clipped()
-                            }
-                            .ignoresSafeArea()
-                            .allowsHitTesting(false)
+                            HomeH1Background(anchorY: nil, defaultImageName: "HomeBackgroundAdventure")
+                                .ignoresSafeArea()
+                                .allowsHitTesting(false)
                         }
                     }
                 }
@@ -1541,6 +1546,10 @@ struct ContentView: View {
         .sheet(item: $presentedAppUpdate, onDismiss: continueHomePresentations) { update in
             AppUpdateSheet(update: update)
         }
+        .modifier(LimitedGachaRefreshModifier(clock: appUpdateEventClock))
+        .onChange(of: appUpdateEventClock.now) { _ in
+            continueHomePresentations()
+        }
         .onChange(of: showCoinAlert) { userMoney in
             authManager.getUserMoney { userMoney in
                 self.userMoney = userMoney
@@ -1597,7 +1606,12 @@ struct ContentView: View {
             refreshReviewSummary()
         }
         .onChange(of: canRecordLearningImpressions) { visible in
-            if visible { homeLearningActivities.forEach { recordLearningImpression($0) } }
+            guard visible else { return }
+            if usesH1HomeLayout {
+                recordOtomoSuggestionImpression(currentOtomoSuggestion)
+            } else {
+                homeLearningActivities.forEach { recordLearningImpression($0) }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             refreshReviewSummary()
@@ -1855,6 +1869,174 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - Home H-1
+
+    private var usesH1HomeLayout: Bool {
+#if DEBUG
+        // 以前の未設定値（空文字）でも、通常起動でオトモステージを表示する。
+        homeLayout != "legacy"
+#else
+        true
+#endif
+    }
+
+    /// H-1の吹き出しに出す候補。今のホームと通知の挙動を変えないよう、homeLearningActivitiesとは別に作る。
+    private var otomoSuggestions: [HomeOtomoSuggestion] {
+        // ユーザーの学習データを読み込む前は、完了と誤って伝えず学習モードへ案内する。
+        let needsNameRegistration = userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard let userId = authManager.currentUserId, dailyLearningLoadedUserId == userId else {
+            let first: HomeOtomoSuggestion = offersInitialPractice && !hasCompletedInitialPractice ? .initialPractice : .openLearningMode
+            return needsNameRegistration ? [first, .registerName] : [first]
+        }
+        return HomeOtomoSuggestion.candidates(
+            offersInitialPractice: offersInitialPractice && !hasCompletedInitialPractice,
+            learningActivities: homeLearningActivities,
+            scheduledReviewCount: reviewSummary.dueCount,
+            isSubscribed: appState.isSubscribed,
+            needsNameRegistration: needsNameRegistration
+        )
+    }
+
+    private var currentOtomoSuggestion: HomeOtomoSuggestion {
+        let suggestions = otomoSuggestions
+        return suggestions[otomoSuggestionIndex % suggestions.count]
+    }
+
+    private var homeMenuState: HomeMenuState {
+        HomeMenuState(
+            missionClaimableCount: missionManager.totalClaimableCount,
+            incomingBattleCount: battleManager.incomingBattles.count,
+            friendNotificationCount: friendNotificationCount,
+            guildNotificationCount: guildNotificationCount,
+            guildName: guildManager.guild?.name,
+            guildProgress: guildMissionProgress,
+            guildProgressLabel: guildProgressLabel
+        )
+    }
+
+    private var h1HomeContent: some View {
+        HomeH1View(
+            status: HomeH1Status(
+                userName: userName,
+                level: authManager.level,
+                experience: authManager.experience,
+                maxExperience: maxExperience,
+                coins: userMoney,
+                otomoName: avatarName,
+                hp: userHp + avatarBonusHp,
+                attack: userAttack + avatarBonusAttack
+            ),
+            avatarName: avatarName,
+            suggestion: currentOtomoSuggestion,
+            canShowNextSuggestion: otomoSuggestions.count > 1,
+            isSubscribed: appState.isSubscribed,
+            otomoLineContext: HomeOtomoLineContext(date: Date(), otomoName: avatarName, loginStreak: loginCount),
+            menuState: homeMenuState,
+            isPresentingMenu: $isPresentingHomeMenu,
+            registerName: openNameRegistration,
+            showUpdates: showHomeUpdates,
+            startSuggestion: { startOtomoSuggestion(currentOtomoSuggestion) },
+            showNextSuggestion: {
+                generateHapticFeedback()
+                otomoSuggestionIndex = (otomoSuggestionIndex + 1) % otomoSuggestions.count
+            },
+            openDungeon: openDungeon,
+            openLearningMode: openLearningMode,
+            openStory: {
+                openHomeFeature("ストーリーモード") {
+                    storyAdventureDestination = .storybook
+                }
+            },
+            openMenuDestination: openHomeMenuDestination,
+            isBackgroundMotionEnabled: canPresentHomePrompt && !learningTour.isActive && offlineFeatureNotice == nil
+        )
+        .onChange(of: updateNameFlag) { _ in
+            refreshUserProfile()
+        }
+        // 表示回数は、吹き出しに見えている1件だけを記録する。
+        .onAppear { recordOtomoSuggestionImpression(currentOtomoSuggestion) }
+        .onChange(of: currentOtomoSuggestion) { recordOtomoSuggestionImpression($0) }
+    }
+
+    private func recordOtomoSuggestionImpression(_ suggestion: HomeOtomoSuggestion) {
+        guard let activity = suggestion.learningActivity else { return }
+        recordLearningImpression(activity)
+    }
+
+    private func startOtomoSuggestion(_ suggestion: HomeOtomoSuggestion) {
+        switch suggestion {
+        case .initialPractice:
+            startInitialPractice()
+        case .learning(let activity):
+            startDailyLearning(activity)
+        case .allDone:
+            openDungeon()
+        case .openLearningMode:
+            openLearningMode()
+        case .registerName:
+            openNameRegistration()
+        }
+    }
+
+    private func openNameRegistration() {
+        openOnlineFeature("名前の登録") {
+            updateNameFlag = true
+        }
+    }
+
+    private func openDungeon() {
+        generateHapticFeedback()
+        openOnlineFeature("ダンジョン") {
+            isPresentingTraining = true
+            audioManager.playSound()
+        }
+    }
+
+    private func openLearningMode() {
+        generateHapticFeedback()
+        learningTour.advance(from: .home)
+        isPresentingQuizList = true
+        audioManager.playSound()
+    }
+
+    private func showHomeUpdates() {
+        generateHapticFeedback()
+        let updates = AppUpdate.homeUpdates(at: LimitedGachaEvent.now)
+        presentedAppUpdate = updates.first {
+            !AppUpdateReadState.contains($0.id, in: readAppUpdateIDs)
+        } ?? updates.first
+    }
+
+    /// メニューのシートを閉じた後に呼ばれる。遷移は今のホームのカードと同じ入口を通す。
+    private func openHomeMenuDestination(_ destination: HomeMenuDestination) {
+        switch destination {
+        case .mission:
+            openOnlineFeature("ミッション") { isPresentingMissionView = true }
+        case .weeklyLeague:
+            openSocialFeature("週間リーグ") { isPresentingWeeklyLeagueView = true }
+        case .gacha:
+            openHomeFeature("ガチャ") { isPresentingGachaView = true }
+        case .ranking:
+            openHomeFeature("ランキング") { isPresentingRankingView = true }
+        case .companionDex:
+            openHomeFeature("おとも図鑑") { isPresentingIllustratedView = true }
+        case .title:
+            openHomeFeature("称号") { isPresentingTittleView = true }
+        case .friend:
+            openSocialFeature("フレンド") { isPresentingFriendView = true }
+        case .guild:
+            openSocialFeature("ギルド") { isPresentingGuildView = true }
+        case .bookmarks:
+            generateHapticFeedback()
+            isPresentingBookmarks = true
+            audioManager.playSound()
+        case .glossary:
+            generateHapticFeedback()
+            isPresentingGlossary = true
+            audioManager.playSound()
+        }
+    }
+
     private var canRecordLearningImpressions: Bool {
         canPresentHomePrompt
     }
@@ -1904,13 +2086,11 @@ struct ContentView: View {
             isPresentingDailyQuickQuiz = true
             audioManager.playSound()
         case .scheduledReview:
-#if DEBUG
             scheduledReviewContext = context
             openOnlineFeature("苦手克服") {
                 isPresentingReviewFromNotification = true
                 audioManager.playSound()
             }
-#endif
         }
     }
 
@@ -1992,6 +2172,7 @@ struct ContentView: View {
             && !isPresentingDailyQuickQuiz && !isPresentingQuizList
             && !isPresentingITReview && !isPresentingReviewFromNotification
             && !isPresentingFriendView && !isPresentingWeeklyLeagueView
+            && !isPresentingBookmarks && !isPresentingGlossary
             && !isPresentingGuildView && !isPresentingTraining
             && !isPresentingAvatarList && !isPresentingMissionView
             && !isPresentingGachaView && !isPresentingIllustratedView
@@ -2000,6 +2181,7 @@ struct ContentView: View {
             && presentedAppUpdate == nil
             && !preFlag && !customerFlag && !csFlag && !helpFlag
             && !showLoginBonusModern && !showLoginBonus && !showCoinAlert
+            && !isPresentingHomeMenu
     }
 
     private func presentLoginBonusIfEligible() {
@@ -2056,11 +2238,14 @@ struct ContentView: View {
 
     private func presentAppUpdateIfEligible() -> Bool {
         guard canPresentHomePrompt, !isCheckingLoginBonus, !hasPendingLoginBonus,
-              automaticallyPresentedUpdateID != AppUpdate.latest.id,
-              !AppUpdateReadState.contains(AppUpdate.latest.id, in: readAppUpdateIDs),
-              UserDefaults.standard.bool(forKey: "hasSeenTutorial") else { return false }
-        automaticallyPresentedUpdateID = AppUpdate.latest.id
-        presentedAppUpdate = AppUpdate.latest
+              UserDefaults.standard.bool(forKey: "hasSeenTutorial"),
+              let update = AppUpdateReadState.nextAutomaticUpdate(
+                at: LimitedGachaEvent.now, readIDs: readAppUpdateIDs,
+                presentedIDs: automaticallyPresentedUpdateIDs,
+                legacyPresentedID: automaticallyPresentedUpdateID
+              ) else { return false }
+        automaticallyPresentedUpdateIDs = AppUpdateReadState.markingRead(update.id, in: automaticallyPresentedUpdateIDs)
+        presentedAppUpdate = update
         return true
     }
 
@@ -2108,18 +2293,8 @@ struct ContentView: View {
 
         switch destination {
         case .review:
-#if DEBUG
-            if appState.isSubscribed {
-                scheduledReviewContext = LearningEntryContext(source: .notification, activity: .scheduledReview)
-                isPresentingReviewFromNotification = true
-                return
-            }
-#endif
-            // 通知からも途中の3問を再開し、当日の達成を別の学習で上書きしない。
-            refreshReviewSummary()
-            if let activity = homeLearningActivities.first {
-                startDailyLearning(activity, source: .notification)
-            }
+            scheduledReviewContext = LearningEntryContext(source: .notification, activity: .scheduledReview)
+            isPresentingReviewFromNotification = true
         case .dailyLearning:
             refreshReviewSummary()
             if let activity = homeLearningActivities.first {

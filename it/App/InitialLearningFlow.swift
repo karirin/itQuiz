@@ -131,3 +131,47 @@ enum InitialLearningPlanStore {
         return plan
     }
 }
+
+/// 保存の確認待ちと画面の待機を分け、閉じた画面への遅い応答を無視する。
+struct NameRegistrationSaveState {
+    enum Status: Equatable {
+        case idle, saving, awaitingConfirmation, succeeded, failed
+    }
+
+    static let confirmationTimeoutNanoseconds: UInt64 = 8_000_000_000
+
+    private(set) var status: Status = .idle
+    private(set) var requestID: UUID?
+    private(set) var submittedName: String?
+
+    var isSaving: Bool { status == .saving }
+    var isAwaitingCompletion: Bool { status == .saving || status == .awaitingConfirmation }
+
+    mutating func begin(name: String) -> UUID? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !isAwaitingCompletion, status != .succeeded else { return nil }
+        let id = UUID()
+        requestID = id
+        submittedName = name
+        status = .saving
+        return id
+    }
+
+    mutating func timeOut(requestID: UUID) {
+        guard self.requestID == requestID, isSaving else { return }
+        // Firebase の書き込みは継続中。重複送信せず、画面を閉じて学習を続けられる。
+        status = .awaitingConfirmation
+    }
+
+    @discardableResult
+    mutating func finish(requestID: UUID, success: Bool) -> Bool {
+        guard self.requestID == requestID, isAwaitingCompletion else { return false }
+        self.requestID = nil
+        status = success ? .succeeded : .failed
+        return true
+    }
+
+    mutating func invalidate() {
+        self = Self()
+    }
+}

@@ -28,8 +28,8 @@ struct WeaknessRecoveryGuideSheet: View {
                                   .init(title: "翌日：おさらい 2問", detail: "別の問題で、覚えているか確かめます"),
                                   .init(title: "全問正解から3日後：もう一度おさらい"),
                                   .init(title: "マスター！", detail: "克服図鑑の「マスターしたテーマ」に記録", isGoal: true)],
-                          free: "最初に始めた1テーマを、おさらい・再練習まで。解き直しの\(ReviewAccessPolicy.dailyFreeLimit)問とは別です",
-                          premium: "全10テーマ")
+                          free: "最初に説明を開いた1テーマを、説明・練習・おさらい・再練習まで。解き直しの\(ReviewAccessPolicy.dailyFreeLimit)問とは別です",
+                          premium: "全10テーマの説明・練習・おさらい")
                     RecoveryCard {
                         blockTitle(icon: "scope", tint: .premium, title: "分野を選んで集中特訓")
                         Text("正解率の低い分野を選ぶと、今日解き直せる問題のうち、その分野の問題だけをまとめて出題します。")

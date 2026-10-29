@@ -30,6 +30,13 @@ final class InterstitialOpportunityCoordinator {
 final class AppState { var shouldShowAds = true }
 final class Interstitial { func preloadIfNeeded() {} }
 final class Progress {
+    var hasDefeatShield: Bool { false }
+    func settleDungeonBattle(id: String, expectedPosition: Int, victory: Bool, isRival: Bool,
+                            useDefeatShield: Bool, completion: (Result<Void, Error>) -> Void) {
+        if victory { if isRival { incrementUserPosition() } else { incrementPosition() } }
+        else { decreaseStamina(by: 10) }
+        completion(.success(()))
+    }
     var position = 2
     var userPosition = 2
     var stamina = 100
@@ -43,6 +50,8 @@ final class Progress {
 tests = []
 for name in ("StoryQuizView", "StoryUserQuizView"):
     source = (ROOT / f"Quiz/{name}.swift").read_text()
+    completion = block(source, ".onChange(of: showCompletionMessage)")
+    delayed_result = block(completion, "DispatchQueue.main.asyncAfter(deadline: .now() + 2.0)")
     appearance = block(source, ".onAppear {\n            isBattleVisible = true")
     # Run the production guard before the asynchronous user-info initialization.
     gate = appearance[:appearance.index("hasInitializedBattle = true")]
@@ -60,6 +69,7 @@ final class {name}Probe {{
     var showExplanationModal = false
     var showHomeModal = false
     var showSubFlag = false
+    var showModal = false
     var tutorialNum = 0
     var monsterHP = 0
     var playerHP = 0
@@ -70,6 +80,7 @@ final class {name}Probe {{
     let appState = AppState()
     let interstitial = Interstitial()
     func resumeTimer() {{ timerResumeCount += 1 }}
+    func presentResultAfterDelay() {{ {delayed_result} }}
     func appear() {{
         {gate}
         initializationCount += 1
@@ -109,7 +120,21 @@ do {{
     battle.isPresenting = false
     battle.navigateToQuizResultView = false
     battle.appear()
+    battle.presentResultAfterDelay()
     assert(!battle.navigateToQuizResultView && battle.monsterHP == 0)
+    // A pending result callback only advances a still-presented finished battle.
+    let pending = {name}Probe()
+    pending.presentResultAfterDelay()
+    assert(!pending.navigateToQuizResultView)
+    pending.showCompletionMessage = true
+    pending.presentResultAfterDelay()
+    assert(pending.navigateToQuizResultView)
+    // Repeated ad dismissals never route back or initialize a new battle.
+    for _ in 0..<3 {{
+        pending.appear()
+        pending.presentResultAfterDelay()
+        assert(pending.navigateToQuizResultView && pending.initializationCount == 0)
+    }}
     // Defeat also remains a completed battle after an ad dismissal.
     let defeat = {name}Probe()
     defeat.appear()
@@ -119,14 +144,25 @@ do {{
     defeat.appear()
     assert(defeat.playerHP == 0 && defeat.monsterHP == 56)
     assert(defeat.navigateToQuizResultView && defeat.timerResumeCount == 0)
-    print("PASS {name}: reappearance, completed ad return, explicit exit, defeat")
+    print("PASS {name}: reappearance, completed ad return, delayed result after exit, defeat")
 }}
 """)
 
 result = (ROOT / "Quiz/StoryQuizResultView.swift").read_text()
 settlement = block(result, "private func settleBattleIfNeeded()")
 stand_ins += f"""
+final class ResultAuth {{ let currentUserId: String? = "player" }}
+final class Connectivity {{ var isConnected = true }}
 final class ResultProbe {{
+    var isSettlingBattle = false
+    var isHandlingResultExit = false
+    var isPresenting = true
+    var settlementError: String?
+    var settlementID = UUID().uuidString
+    var battleStartPosition = 2
+    let battleUserID: String? = "player"
+    let authManager = ResultAuth()
+    let connectivity = Connectivity()
     var hasSettledBattle = false
     var victoryFlag = true
     var isUserStoryFlag = false

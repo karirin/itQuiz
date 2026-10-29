@@ -1,0 +1,31 @@
+flowchart TD
+    HOME["ホームまたは設定"] --> GACHA["ガチャ6種類の一覧"]
+    GACHA --> DRAW["支払手段と内容を確認"]
+    DRAW --> COMMIT["消費と付与の確定"]
+    COMMIT --> ANIM["召喚演出と結果"]
+    ANIM --> GACHA
+    COMP["おともタブ"] --> DETAIL["おとも詳細と代表選択"]
+    COMP --> INVENTORY["持ち物"]
+    INVENTORY -->|チケット| DRAW
+    HOME --> FRIEND["フレンド一覧 申請 追加"]
+    FRIEND --> ACTION["申請操作 あいさつ 応援 助っ人 共有"]
+    ACTION --> FRIEND
+    HOME --> LEAGUE["週間リーグ"]
+    LEAGUE --> PREP["参加者を選んで対戦準備"]
+    LEAGUE --> INVITE["対戦招待と履歴"]
+    PREP --> BATTLE["対戦"]
+    INVITE -->|承諾| BATTLE
+    BATTLE --> RESULT["結果とポイント"]
+    RESULT --> LEAGUE
+    HOME --> GUILDENTRY{"ギルド所属"}
+    GUILDENTRY -->|未所属| FIND["検索 作成 招待コード加入"]
+    FIND --> GUILD["ギルドホーム"]
+    GUILDENTRY -->|所属済み| GUILD
+    GUILD --> GUILDSUB["メンバー ミッション 成長 履歴"]
+    GUILD --> MANAGE["権限に応じたギルド管理"]
+    GUILD --> GRAID["ギルドボス戦"]
+    GRAID --> GUILD
+    LEARN["学習モード"] -->|出現中| RAID["ゲリラボスのロビー"]
+    RAID --> RBATTLE["ゲリラ戦闘"]
+    RBATTLE --> RRESULT["ゲリラ結果"]
+    RRESULT --> LEARN

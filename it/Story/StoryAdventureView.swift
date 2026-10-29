@@ -23,6 +23,7 @@ struct StoryAdventureView: View {
     @State private var pendingBattleFullscreen = false
     @State private var isChapterTwoPresented = false
     @State private var pendingChapterTwo = false
+    @State private var selectedChapterNumber = 2
 
     init(accountID: String, isPreview: Bool = false, defaults: UserDefaults = .standard,
          mapStyle: AdventureMapStyle = .illustrated) {
@@ -41,7 +42,10 @@ struct StoryAdventureView: View {
                                     companionAttack: selectedCompanion?.attack ?? 0)
     }
     private var avatarName: String { store.progress.playerStats?.companionName ?? "ネッキー" }
-    private var coinBalance: Int { store.isPreview ? store.progress.earnedCoins : authManager.money }
+    private var coinBalance: Int { store.isPreview ? store.progress.earnedCoins : authManager.availableMoney }
+    private var coinBalanceLabel: String {
+        store.isPreview ? coinBalance.formatted() : AuthManager.coinBalanceText(coinBalance)
+    }
     private var usesTransparentHUD: Bool { mapStyle == .storybook && store.loadError == nil }
     private var backgroundVariant: AdventureMapBackgroundVariant {
 #if DEBUG
@@ -80,12 +84,14 @@ struct StoryAdventureView: View {
         }
         .preferredColorScheme(usesTransparentHUD ? .dark : nil)
         .navigationBarHidden(true)
+        .interactiveSwipeBackEnabled(onBack: { store.cancelMovement(); dismiss() })
         .sheet(item: eventSheetPresentation, onDismiss: eventSheetDidDismiss) { route in
             AdventureEventSheet(store: store, initialPresentation: route.presentation, coinBalance: coinBalance,
                                 defaults: defaults,
                                 avatarName: avatarName, mapStyle: mapStyle,
                                 onBattleStart: requestBattleFullscreen,
                                 onChapterTwoStart: requestChapterTwo,
+                                onChapterStart: requestChapter,
                                 onMapAction: { action in mapCommand = AdventureMapCommand(action: action) })
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -95,7 +101,7 @@ struct StoryAdventureView: View {
             .interactiveDismissDisabled(store.progress.battle != nil)
         }
         .fullScreenCover(isPresented: $isChapterTwoPresented) {
-            ChapterTwoAdventureView(accountID: store.accountID, avatarName: avatarName, isPreview: store.isPreview, defaults: defaults)
+            LaterChapterJourneyView(number: selectedChapterNumber, accountID: store.accountID, avatarName: avatarName, isPreview: store.isPreview, defaults: defaults)
         }
         .fullScreenCover(item: $store.storyPlayback, onDismiss: store.storyDidDismiss) { playback in
             AdventureDialogueView(
@@ -156,8 +162,13 @@ struct StoryAdventureView: View {
         pendingBattleFullscreen = true
     }
 
-    private func requestChapterTwo() {
-        guard store.progress.isChapterComplete, store.progress.battle == nil else { return }
+    private func requestChapterTwo() { requestChapter(2) }
+
+    private func requestChapter(_ number: Int) {
+        guard store.progress.battle == nil,
+              ChapterJourneyAccess.isUnlocked(number, forestComplete: store.progress.isChapterComplete,
+                                              defaults: defaults, accountID: store.accountID) else { return }
+        selectedChapterNumber = number
         pendingChapterTwo = true
         store.presentation = nil
     }
@@ -247,9 +258,9 @@ struct StoryAdventureView: View {
             Spacer(minLength: 4)
             HStack(spacing: 4) {
                 Image(systemName: "circle.fill").foregroundColor(AdventurePalette.gold).overlay(Text("G").font(.system(size: 9, weight: .bold)).foregroundColor(Color(hex: "775324")))
-                Text(coinBalance.formatted()).font(.system(size: 12, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                Text(coinBalanceLabel).font(.system(size: 12, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             }
-            .accessibilityLabel("所持コイン \(coinBalance)")
+            .accessibilityLabel("所持コイン \(coinBalanceLabel)")
             Button { store.presentation = .world } label: { Image(systemName: "globe.asia.australia").font(.system(size: 20)).frame(width: 36, height: 44) }
                 .disabled(store.isMoving).accessibilityLabel("世界地図を開く").accessibilityIdentifier("adventure.world")
             Button { store.presentation = .journal } label: { Image(systemName: "book.closed").font(.system(size: 19)).frame(width: 36, height: 44) }
@@ -276,7 +287,7 @@ struct StoryAdventureView: View {
             .disabled((!store.canMove || !canInspectCurrentNode) && store.progress.battle == nil)
             .accessibilityIdentifier("adventure.move")
             HStack(spacing: 9) {
-                Image(avatarName).resizable().scaledToFit().frame(width: 33, height: 33)
+                Image(otomo: avatarName).resizable().scaledToFit().frame(width: 33, height: 33)
                 VStack(spacing: 4) {
                     HStack {
                         Text("Lv.\(store.progress.playerStats?.level ?? 1) · \(avatarName) · 攻撃\(store.progress.playerAttack)").font(.system(size: 10, weight: .semibold))

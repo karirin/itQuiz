@@ -31,7 +31,7 @@ struct ModalExplanationView: View {
         var onHideExplanation: (() -> Void)? = nil
         /// 渡すと「正解/不正解」の横にブックマークボタンを出す。
         var bookmarkQuestion: QuizQuestion? = nil
-        @ObservedObject private var bookmarkStore = QuestionBookmarkStore.shared
+        @ObservedObject var bookmarkStore = QuestionBookmarkStore.shared
         
         var body: some View {
             ZStack {
@@ -255,18 +255,8 @@ struct ModalExplanationView: View {
         }
 
         private func bookmarkButton(for question: QuizQuestion) -> some View {
-            let isBookmarked = bookmarkStore.isBookmarked(question)
-            return Button(action: {
-                generateHapticFeedback()
-                bookmarkStore.toggle(question)
-            }) {
-                Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundColor(isBookmarked ? .orange : Color("fontGray"))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(isBookmarked ? "ブックマークを外す" : "ブックマークする")
+            QuestionBookmarkButton(question: question, store: bookmarkStore,
+                                   unselectedColor: Color("fontGray"))
             .accessibilityIdentifier("quiz.explanation.bookmark")
         }
     }

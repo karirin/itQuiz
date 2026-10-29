@@ -20,15 +20,10 @@ struct ManagerListPositionKey: PreferenceKey {
 
 struct ManagerListView: View {
     // MARK: - Properties
-    private var showsReviewMode: Bool {
-#if DEBUG
-        return true
-#else
-        return false
-#endif
-    }
+    private let showsReviewMode = true
 
     @ObservedObject private var learningTour = InitialLearningTour.shared
+    @ObservedObject private var appState = AppState.shared
     @ObservedObject var authManager = AuthManager.shared
     @ObservedObject var audioManager = AudioManager.shared
     @Environment(\.presentationMode) var presentationMode
@@ -94,7 +89,7 @@ struct ManagerListView: View {
                 }
             }
 
-            if connectivity.isConnected {
+            if connectivity.isConnected && !isRecordingAppPreview {
                 floatingRewardButton
             }
 
@@ -109,6 +104,13 @@ struct ManagerListView: View {
             // 👇 ここに追加（レイアウトに影響させない）
             navigationLinks
         }
+        // 一覧とフローティングボタンの下に広告領域を確保し、操作部分と重ねない。
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if connectivity.isConnected && appState.shouldShowAds {
+                BannerAdView()
+            }
+        }
+        .interactiveSwipeBackEnabled(showsBackButton)
         .onAppear(perform: setupView)
         .task(id: accuracyRefreshID) {
             await refreshAccuracy()
@@ -347,6 +349,14 @@ struct ManagerListView: View {
     }
     
     // MARK: - Floating Reward Button
+    private var isRecordingAppPreview: Bool {
+#if DEBUG
+        DebugQuestionNavigation.isHiddenForRecording
+#else
+        false
+#endif
+    }
+
     private var floatingRewardButton: some View {
         VStack {
             Spacer()

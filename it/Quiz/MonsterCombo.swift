@@ -1,10 +1,28 @@
 import SwiftUI
 import UIKit
 
-enum QuizAttackStyle: CaseIterable {
+enum QuizAttackStyle: Int, CaseIterable {
     case slash
     case crossSlash
     case shockwave
+    case lightning
+    case flame
+    case frost
+
+    var effectStyle: QuizBattleEffectStyle {
+        QuizBattleEffectStyle(rawValue: rawValue) ?? .slash
+    }
+
+    var finisherTitle: String {
+        switch self {
+        case .slash: return "閃光斬"
+        case .crossSlash: return "双刃乱舞"
+        case .shockwave: return "轟天波"
+        case .lightning: return "雷鳴一閃"
+        case .flame: return "紅蓮爆破"
+        case .frost: return "氷華乱舞"
+        }
+    }
 }
 
 // One event per hit keeps repeated attacks with the same damage animated.
@@ -16,104 +34,22 @@ struct QuizAttackImpact: Identifiable {
     let isBoosted: Bool
     let style: QuizAttackStyle
     let comboStrength: Int
+    let comboCount: Int
+
+    var isFinisher: Bool { comboStrength >= 4 }
+    var hitDelay: Double { QuizFinisherChoreography.windUp(strength: comboStrength) }
 
     init(damage: Int?, isBoosted: Bool, sequence: Int, comboCount: Int = 0) {
         self.damage = damage
         self.isBoosted = isBoosted
         self.style = QuizAttackStyle.allCases[(max(sequence, 1) - 1) % QuizAttackStyle.allCases.count]
-        self.comboStrength = comboCount >= 8 ? 3 : (comboCount >= 5 ? 2 : 1)
+        self.comboStrength = QuizComboPresentation.strength(for: comboCount)
+        self.comboCount = max(0, comboCount)
     }
 
     func playHaptic() {
         UIImpactFeedbackGenerator(style: .rigid)
-            .impactOccurred(intensity: isBoosted ? 1.0 : 0.8)
-    }
-}
-
-private struct QuizAttackEffectView: View {
-    let impact: QuizAttackImpact
-    let width: CGFloat
-    let isVisible: Bool
-    let reduceMotion: Bool
-
-    var body: some View {
-        ZStack {
-            if impact.comboStrength > 1 {
-                Circle()
-                    .stroke(impact.comboStrength == 3 ? Color.orange : Color.cyan, lineWidth: impact.comboStrength == 3 ? 5 : 3)
-                    .frame(width: width * 0.95, height: width * 0.95)
-                    .scaleEffect(reduceMotion ? 1 : (isVisible ? 1.2 : 0.45))
-                    .opacity(isVisible ? 0.75 : 0)
-            }
-
-            switch impact.style {
-            case .slash:
-                Image("attack1")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: width * 1.25)
-                    .rotationEffect(.degrees(-12))
-            case .crossSlash:
-                ZStack {
-                    Image("attack1")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: width * 1.1)
-                        .rotationEffect(.degrees(-20))
-                        .offset(x: -width * 0.06, y: -width * 0.04)
-                    Image("attack1")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: width * 1.1)
-                        .rotationEffect(.degrees(78))
-                        .offset(x: width * 0.06, y: width * 0.04)
-                }
-            case .shockwave:
-                ZStack {
-                    QuizImpactBurstShape()
-                        .fill(
-                            RadialGradient(
-                                colors: [.white, impact.comboStrength == 3 ? .orange : .cyan, .clear],
-                                center: .center,
-                                startRadius: 2,
-                                endRadius: width * 0.6
-                            )
-                        )
-                        .frame(width: width * 1.1, height: width * 1.1)
-                    Circle()
-                        .stroke(.white.opacity(0.9), lineWidth: 3)
-                        .frame(width: width * 0.64, height: width * 0.64)
-                }
-            }
-        }
-        .frame(width: width * 1.35, height: width * 1.2)
-        .scaleEffect(reduceMotion ? 1 : (isVisible ? 1.08 : 0.65))
-        .opacity(isVisible ? 1 : 0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct QuizImpactBurstShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let outerRadius = min(rect.width, rect.height) * 0.5
-        let innerRadius = outerRadius * 0.37
-        let pointCount = 24
-        var path = Path()
-
-        for point in 0..<pointCount {
-            let angle = Double(point) * .pi * 2 / Double(pointCount) - .pi / 2
-            let radius = point.isMultiple(of: 2) ? outerRadius : innerRadius
-            let position = CGPoint(
-                x: center.x + CGFloat(cos(angle)) * radius,
-                y: center.y + CGFloat(sin(angle)) * radius
-            )
-            if point == 0 { path.move(to: position) }
-            else { path.addLine(to: position) }
-        }
-        path.closeSubpath()
-        return path
+            .impactOccurred(intensity: min(1, 0.65 + Double(comboStrength) * 0.07 + (isBoosted ? 0.1 : 0)))
     }
 }
 
@@ -121,33 +57,60 @@ struct QuizMonsterImpactView: View {
     let imageName: String
     let width: CGFloat
     let impact: QuizAttackImpact?
+    var isIdleEnabled: Bool = true
+    var motionStyle: QuizMonsterMotionStyle = .breathing
+    var allowsHopping: Bool = false
+    var lungeID: UUID? = nil
+    var isMotionEnabled: Bool = true
+    var usesPoseArtwork: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var consumedImpactID: UUID?
     @State private var isRecoiling = false
     @State private var isFlashing = false
-    @State private var showsStrike = false
     @State private var showsDamage = false
     @State private var damageHasRisen = false
+    @State private var showsDamagePose = false
+
+    private struct ImpactKey: Equatable {
+        let imageName: String
+        let id: UUID?
+        let enabled: Bool
+        let reduceMotion: Bool
+    }
+
+    private var impactKey: ImpactKey {
+        .init(imageName: imageName, id: impact?.id,
+              enabled: isMotionEnabled && scenePhase == .active, reduceMotion: reduceMotion)
+    }
+
+    private var recoilStrength: CGFloat { CGFloat(impact?.comboStrength ?? 1) }
 
     var body: some View {
-        Image(imageName)
-            .resizable()
-            .scaledToFit()
-            .frame(width: width)
+        QuizMonsterMotionImage(
+            imageName: imageName, width: width, style: motionStyle,
+            isIdleEnabled: isIdleEnabled, allowsHopping: allowsHopping,
+            lungeID: lungeID, isMotionEnabled: isMotionEnabled,
+            usesPoseArtwork: usesPoseArtwork, isDamaged: showsDamagePose
+        )
+            .id(imageName)
             .shadow(radius: 10)
             .brightness(isFlashing ? 0.5 : 0)
-            .scaleEffect(reduceMotion || !isRecoiling ? 1 : 0.94)
-            .rotationEffect(.degrees(reduceMotion || !isRecoiling ? 0 : -7))
-            .offset(x: reduceMotion || !isRecoiling ? 0 : 12,
-                    y: reduceMotion || !isRecoiling ? 0 : -6)
+            .scaleEffect(reduceMotion || !isRecoiling ? 1 : 1 - 0.025 * recoilStrength)
+            .rotationEffect(.degrees(reduceMotion || !isRecoiling ? 0 : -Double(3 + recoilStrength * 2)))
+            .offset(x: reduceMotion || !isRecoiling ? 0 : 5 + recoilStrength * 3,
+                    y: reduceMotion || !isRecoiling ? 0 : -3 - recoilStrength)
             // Overlays keep the question and answer layout still during impact.
             .overlay {
                 if let impact {
-                    QuizAttackEffectView(
-                        impact: impact,
+                    QuizAnimatedBattleEffect(
+                        eventID: impact.id.uuidString,
+                        style: impact.style.effectStyle,
+                        strength: impact.comboStrength,
                         width: width,
-                        isVisible: showsStrike,
-                        reduceMotion: reduceMotion
+                        startDelay: impact.hitDelay,
+                        isMotionEnabled: isMotionEnabled
                     )
                 }
             }
@@ -156,7 +119,7 @@ struct QuizMonsterImpactView: View {
                     Text("−\(damage)")
                         .font(.system(size: width < 120 ? 32 : 42, weight: .black, design: .rounded))
                         .monospacedDigit()
-                        .foregroundColor(impact.isBoosted ? .yellow : .white)
+                        .foregroundColor(impact.isBoosted || impact.comboStrength >= 3 ? .yellow : .white)
                         .shadow(color: .black.opacity(0.9), radius: 2, x: 0, y: 2)
                         .shadow(color: impact.isBoosted ? .orange : .black.opacity(0.5), radius: 7)
                         .fixedSize()
@@ -167,18 +130,21 @@ struct QuizMonsterImpactView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .task(id: impact?.id) {
+            .task(id: impactKey) {
                 resetImpact()
-                guard impact != nil else { return }
-
-                isFlashing = !reduceMotion
-                withAnimation(reduceMotion ? nil : .spring(response: 0.18, dampingFraction: 0.55)) {
-                    isRecoiling = true
-                    showsStrike = true
-                    showsDamage = true
-                }
+                guard let impact, consumedImpactID != impact.id else { return }
+                consumedImpactID = impact.id
+                guard impactKey.enabled else { return }
 
                 do {
+                    try await Task.sleep(nanoseconds: UInt64(impact.hitDelay * 1_000_000_000))
+                    try Task.checkCancellation()
+                    showsDamagePose = true
+                    isFlashing = !reduceMotion
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.18, dampingFraction: 0.55)) {
+                        isRecoiling = true
+                        showsDamage = true
+                    }
                     try await Task.sleep(nanoseconds: 80_000_000)
                     withAnimation(.easeOut(duration: 0.1)) { isFlashing = false }
                     withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.55)) {
@@ -187,9 +153,10 @@ struct QuizMonsterImpactView: View {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.55)) {
                         damageHasRisen = true
                     }
-                    try await Task.sleep(nanoseconds: 120_000_000)
-                    withAnimation(.easeOut(duration: 0.16)) { showsStrike = false }
-                    try await Task.sleep(nanoseconds: 450_000_000)
+                    try await Task.sleep(nanoseconds: 240_000_000)
+                    try Task.checkCancellation()
+                    showsDamagePose = false
+                    try await Task.sleep(nanoseconds: 330_000_000)
                     withAnimation(.easeOut(duration: 0.18)) { showsDamage = false }
                 } catch {
                     // SwiftUI cancels the sequence when the hit changes or the view disappears.
@@ -203,9 +170,9 @@ struct QuizMonsterImpactView: View {
         withTransaction(transaction) {
             isRecoiling = false
             isFlashing = false
-            showsStrike = false
             showsDamage = false
             damageHasRisen = false
+            showsDamagePose = false
         }
     }
 }
@@ -251,7 +218,7 @@ struct MonsterComboBadgeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(tier?.title ?? "COMBO")
+            Text(comboCount >= 12 ? "極限連撃" : (tier?.title ?? "COMBO"))
                 .font(.system(size: 10, weight: .heavy, design: .rounded))
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -270,6 +237,7 @@ struct MonsterComboBadgeView: View {
         .fixedSize()
         .shadow(color: .black.opacity(0.9), radius: 2, x: 0, y: 2)
         .shadow(color: .black.opacity(0.55), radius: 7, x: 0, y: 2)
+        .shadow(color: (tier?.colors.first ?? .clear).opacity(comboCount >= 5 ? 0.85 : 0), radius: 10)
         .scaleEffect(reduceMotion || !isPulsing ? 1 : 1.14)
         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.58), value: isPulsing)
         .accessibilityElement(children: .ignore)
@@ -300,6 +268,32 @@ struct MonsterComboBurstView: View {
                 .foregroundColor(.white)
         }
         .padding(.horizontal, 16)
+        .background {
+            if title != "COMBO BREAK", !reduceMotion {
+                ZStack {
+                    Circle()
+                        .stroke(LinearGradient(colors: colors + [.white], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3)
+                        .frame(width: 130, height: 130)
+                    Circle()
+                        .trim(from: 0.05, to: 0.75)
+                        .stroke((colors.first ?? .orange).opacity(0.7), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .frame(width: 155, height: 155)
+                        .rotationEffect(.degrees(isVisible ? 75 : -45))
+                    ForEach(0..<10) { index in
+                        Capsule()
+                            .fill((colors.last ?? .yellow).opacity(0.8))
+                            .frame(width: 3, height: 14)
+                            .offset(y: isVisible ? -92 : -40)
+                            .rotationEffect(.degrees(Double(index) * 36))
+                    }
+                }
+                .scaleEffect(isVisible ? 1.1 : 0.45)
+                .opacity(isVisible ? 0.8 : 0)
+                .animation(.easeOut(duration: 0.6), value: isVisible)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .shadow(color: .black.opacity(0.9), radius: 3, x: 0, y: 2)
         .shadow(color: .black.opacity(0.6), radius: 9, x: 0, y: 3)
         .scaleEffect(reduceMotion || isVisible ? 1 : 1.13)

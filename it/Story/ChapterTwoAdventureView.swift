@@ -34,6 +34,9 @@ final class ChapterTwoStore: ObservableObject {
     func previousPage() { if progress.previousPage() { save() } }
     func skipScene() { if progress.skipScene() { save() } }
     func rest() { if progress.rest() { save() } }
+#if DEBUG
+    func moveToStageForDebug(_ index: Int) { if progress.moveToStageForDebug(index) { save() } }
+#endif
 
     func startBattle() {
         let questions = isPreview ? AdventureQuizBank.preview : AdventureQuizBank.questions(for: .itPassport).shuffled()
@@ -42,7 +45,12 @@ final class ChapterTwoStore: ObservableObject {
 
     func answer(_ index: Int) {
         let question = progress.battle?.currentQuestion
-        guard let correct = progress.answer(index) else { return }
+#if DEBUG
+        let result = progress.answerForDebug(index)
+#else
+        let result = progress.answer(index)
+#endif
+        guard let correct = result else { return }
         save()
         if correct { AudioManager.shared.playCorrectSound() }
         else { AudioManager.shared.playUnCorrectSound() }
@@ -73,6 +81,7 @@ struct ChapterTwoAdventureView: View {
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
     private let adPresenter = AdViewControllerRepresentable()
     let avatarName: String
+    var onNextChapter: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var isJournalPresented = false
     @State private var replayScene: ChapterTwoScene?
@@ -83,7 +92,8 @@ struct ChapterTwoAdventureView: View {
     private let sea = Color(red: 0.11, green: 0.39, blue: 0.48)
     private let cream = Color(red: 0.98, green: 0.96, blue: 0.88)
 
-    init(accountID: String, avatarName: String, isPreview: Bool = false, defaults: UserDefaults = .standard) {
+    init(accountID: String, avatarName: String, isPreview: Bool = false, defaults: UserDefaults = .standard, onNextChapter: @escaping () -> Void = {}) {
+        self.onNextChapter = onNextChapter
         _store = StateObject(wrappedValue: ChapterTwoStore(accountID: accountID, defaults: defaults, isPreview: isPreview))
         self.avatarName = avatarName
     }
@@ -108,10 +118,15 @@ struct ChapterTwoAdventureView: View {
             }
         }
         .background {
-            LinearGradient(colors: [deepSea, sea, deepSea], startPoint: .topLeading, endPoint: .bottomTrailing)
-                .ignoresSafeArea()
+            GeometryReader { geometry in
+                Image("StoryChapter2Background").resizable().scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                    .overlay(LinearGradient(colors: [deepSea.opacity(0.65), deepSea.opacity(0.18), deepSea.opacity(0.75)],
+                                            startPoint: .top, endPoint: .bottom))
+            }.ignoresSafeArea().accessibilityHidden(true)
         }
         .preferredColorScheme(.dark)
+        .interactiveSwipeBackEnabled(onBack: { dismiss() })
         .sheet(isPresented: $isJournalPresented) { journal }
         .disabled(isFinishingBattle)
         .background { adPresenter.frame(width: .zero, height: .zero) }
@@ -164,11 +179,16 @@ struct ChapterTwoAdventureView: View {
                     ZStack {
                         Ellipse().fill(Color.cyan.opacity(0.15))
                             .frame(width: 280, height: 70).blur(radius: 20).offset(y: 65)
-                        Image(systemName: scene.symbol)
-                            .resizable().scaledToFit().foregroundStyle(cream)
-                            .frame(width: 100, height: 100).offset(x: 80, y: -15)
-                            .shadow(color: .black.opacity(0.35), radius: 14)
-                        Image(avatarName).resizable().scaledToFit()
+                        if let monster = scene.monsterArtwork {
+                            Image(monster).resizable().scaledToFit()
+                                .frame(width: 220, height: 220).offset(x: 54, y: -4)
+                                .shadow(color: .black.opacity(0.28), radius: 10, y: 8)
+                        } else {
+                            Image(systemName: scene.symbol)
+                                .font(.system(size: 58)).foregroundColor(cream.opacity(0.9))
+                                .shadow(radius: 10).offset(x: 86, y: -15)
+                        }
+                        Image(otomo: avatarName).resizable().scaledToFit()
                             .frame(width: 140, height: 150).offset(x: -76, y: 28)
                             .shadow(color: .black.opacity(0.4), radius: 12)
                     }
@@ -241,11 +261,11 @@ struct ChapterTwoAdventureView: View {
             VStack(spacing: 19) {
                 Text(encounter == .guardian ? "中央灯台" : encounter == .kelp ? "貝殻の浜" : "潮の洞窟")
                     .font(.caption).foregroundColor(cream.opacity(0.75))
-                Image(systemName: encounter.symbol)
-                    .resizable().scaledToFit().foregroundStyle(cream)
-                    .frame(width: 90, height: 90).padding(26)
-                    .background(.white.opacity(0.12), in: Circle())
-                    .accessibilityHidden(true)
+                Image(encounter.artwork)
+                    .resizable().scaledToFit()
+                    .frame(height: store.progress.battle == nil ? 230 : 155)
+                    .shadow(color: .black.opacity(0.3), radius: 12, y: 8)
+                    .accessibilityLabel(encounter.title)
                 Text(encounter.title).font(.system(.title, design: .serif, weight: .bold)).foregroundColor(cream)
                 if let battle = store.progress.battle, let question = battle.currentQuestion {
                     HStack(spacing: 12) {
@@ -276,7 +296,7 @@ struct ChapterTwoAdventureView: View {
                             .accessibilityIdentifier("chapter02.answer.\(index)")
                         }
                         if let correct = battle.wasCorrect {
-                            Text(correct ? "正解！　30ダメージ" : "惜しい！　\(encounter.attack)ダメージを受けた")
+                            Text(StoryDeveloperMode.battleFeedback(correct: correct, normal: correct ? "正解！　30ダメージ" : "惜しい！　\(encounter.attack)ダメージを受けた"))
                                 .font(.subheadline.bold()).foregroundColor(correct ? .green : .red)
                             Text(question.explanation).font(.subheadline).foregroundColor(deepSea)
                             Button(store.progress.hp == 0 ? "もう一度挑戦" : battle.enemyHP == 0 ? "先へ進む" : "次の問題へ") {
@@ -339,6 +359,9 @@ struct ChapterTwoAdventureView: View {
                 .font(.system(.largeTitle, design: .serif, weight: .bold)).foregroundColor(cream)
             Text("潮風の群島に、返事の光が戻った。")
                 .foregroundColor(cream).multilineTextAlignment(.center)
+            Button("第3章 · 砂に埋もれた遺跡へ", action: onNextChapter)
+                .buttonStyle(ChapterTwoActionStyle())
+                .accessibilityIdentifier("chapter02.nextChapter")
             Button("旅の記録を読む") { isJournalPresented = true }
                 .buttonStyle(ChapterTwoActionStyle())
             Button("森の地図に戻る") { dismiss() }
@@ -354,6 +377,9 @@ struct ChapterTwoAdventureView: View {
                     Text("潮風の群島をめぐる航路")
                         .font(.system(.title2, design: .serif, weight: .bold))
                         .padding(.bottom, 8)
+#if DEBUG
+                    debugStageJump
+#endif
                     ForEach(ChapterTwoStage.all.indices, id: \.self) { index in
                         let stage = ChapterTwoStage.all[index]
                         if case .scene(let scene) = stage {
@@ -390,6 +416,44 @@ struct ChapterTwoAdventureView: View {
         }
         .preferredColorScheme(.light)
     }
+
+#if DEBUG
+    /// Developer builds can open any scene, battle, or the ending without clearing earlier stages.
+    private var debugStageJump: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("開発者モード：好きな場面へ移動")
+                .font(.caption.bold()).foregroundColor(.secondary)
+            ForEach(0...ChapterTwoStage.all.count, id: \.self) { index in
+                Button {
+                    store.moveToStageForDebug(index)
+                    replayScene = nil
+                    isJournalPresented = false
+                } label: {
+                    HStack {
+                        Text(debugStageTitle(index)).font(.subheadline)
+                        Spacer()
+                        if index == store.progress.stageIndex {
+                            Image(systemName: "mappin.circle.fill").foregroundColor(.orange)
+                        }
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 11))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chapter.debug.stage.\(index)")
+            }
+        }
+        .padding(.bottom, 12)
+    }
+
+    private func debugStageTitle(_ index: Int) -> String {
+        guard ChapterTwoStage.all.indices.contains(index) else { return "章の終わり" }
+        switch ChapterTwoStage.all[index] {
+        case .scene(let scene): return "\(index + 1). \(scene.title)"
+        case .battle(let encounter): return "\(index + 1). 戦闘：\(encounter.title)"
+        }
+    }
+#endif
 }
 
 private struct ChapterTwoActionStyle: ButtonStyle {

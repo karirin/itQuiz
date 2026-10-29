@@ -54,6 +54,7 @@ struct FocusedTrainingView: View {
         .background(RecoveryStyle.background)
         .navigationTitle("分野を選んで集中特訓")
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveSwipeBackEnabled()
     }
 
     private func accuracyRow(_ area: ReviewWeakArea) -> some View {

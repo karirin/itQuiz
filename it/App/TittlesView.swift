@@ -178,14 +178,7 @@ struct TittlesView: View {
         }
         .navigationBarBackButtonHidden(true)
         .navigationBarItems(leading: backButton)
-        .gesture(
-            DragGesture()
-                .onEnded { value in
-                    if value.translation.width > 80 {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                }
-        )
+        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .onAppear {
             fetchUserTitles()
             selectedTitle = allTitles.first

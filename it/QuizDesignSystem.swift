@@ -444,6 +444,7 @@ struct QuizNavigationBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
+        .interactiveSwipeBackEnabled(onBack: onBack)
     }
 }
 
@@ -466,70 +467,240 @@ private struct AppNavigationBackButtonModifier: ViewModifier {
                     .accessibilityLabel("戻る")
                 }
             }
+            .interactiveSwipeBackEnabled()
     }
 }
 
 // MARK: - Interactive Swipe Back
 
-/// カスタムヘッダーで標準ナビゲーションバーを隠していても、
-/// 画面左端からのスワイプで前の画面へ戻れるようにする。
-private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        weak var navigationController: UINavigationController?
+private struct InteractiveSwipeBackModifier: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.isEnabled) private var controlsEnabled
+    let isEnabled: Bool
+    let onBack: (() -> Void)?
 
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let navigationController else { return false }
-            return navigationController.viewControllers.count > 1
-                && navigationController.transitionCoordinator == nil
-        }
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeUIViewController(context: Context) -> InteractivePopGestureViewController {
-        let viewController = InteractivePopGestureViewController()
-        viewController.coordinator = context.coordinator
-        viewController.view.backgroundColor = .clear
-        viewController.view.isUserInteractionEnabled = false
-        return viewController
-    }
-
-    func updateUIViewController(
-        _ uiViewController: InteractivePopGestureViewController,
-        context: Context
-    ) {
-        uiViewController.coordinator = context.coordinator
-        DispatchQueue.main.async {
-            uiViewController.enableInteractivePopGesture()
+    func body(content: Content) -> some View {
+        content.background {
+            InteractivePopGestureEnabler(
+                isEnabled: isEnabled && controlsEnabled,
+                usesCustomAction: onBack != nil,
+                onBack: onBack ?? { dismiss() }
+            )
+            .frame(width: 0, height: 0)
         }
     }
 }
 
-private final class InteractivePopGestureViewController: UIViewController {
-    weak var coordinator: InteractivePopGestureEnabler.Coordinator?
+/// Push 遷移は標準のインタラクティブな戻り操作を使い、全画面表示や
+/// 保存・確認が必要な画面は左端スワイプで戻るボタンと同じ処理を呼ぶ。
+private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
+    let isEnabled: Bool
+    let usesCustomAction: Bool
+    let onBack: () -> Void
+
+    func makeUIViewController(context: Context) -> InteractivePopGestureViewController {
+        let controller = InteractivePopGestureViewController()
+        controller.view.backgroundColor = .clear
+        controller.view.isUserInteractionEnabled = false
+        return controller
+    }
+
+    func updateUIViewController(_ controller: InteractivePopGestureViewController, context: Context) {
+        controller.isSwipeEnabled = isEnabled
+        controller.usesCustomAction = usesCustomAction
+        controller.onBack = onBack
+        DispatchQueue.main.async { [weak controller] in
+            controller?.configureGesture()
+        }
+    }
+
+    static func dismantleUIViewController(_ controller: InteractivePopGestureViewController, coordinator: ()) {
+        controller.removeGestures()
+    }
+}
+
+private final class InteractivePopGestureViewController: UIViewController, UIGestureRecognizerDelegate {
+    var isSwipeEnabled = true
+    var usesCustomAction = false
+    var onBack: (() -> Void)?
+    private var isVisible = false
+    private weak var installedNavigationController: UINavigationController?
+    private weak var originalDelegate: UIGestureRecognizerDelegate?
+    private var originalIsEnabled = false
+    private weak var contentPopOriginalDelegate: UIGestureRecognizerDelegate?
+    private var contentPopOriginalIsEnabled = false
+    private weak var contentPopGesture: UIGestureRecognizer?
+    private var edgeGesture: UIScreenEdgePanGestureRecognizer?
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        DispatchQueue.main.async { [weak self] in
-            self?.enableInteractivePopGesture()
-        }
+        isVisible = true
+        DispatchQueue.main.async { [weak self] in self?.configureGesture() }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        enableInteractivePopGesture()
+        isVisible = true
+        configureGesture()
     }
 
-    func enableInteractivePopGesture() {
-        guard let navigationController,
-              navigationController.viewControllers.count > 1,
-              let coordinator else { return }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        isVisible = false
+        removeGestures()
+    }
 
-        coordinator.navigationController = navigationController
-        navigationController.interactivePopGestureRecognizer?.delegate = coordinator
-        navigationController.interactivePopGestureRecognizer?.isEnabled = true
+    private var screenController: UIViewController? {
+        var current = parent
+        while let container = current?.parent,
+              !(container is UINavigationController), !(container is UITabBarController) {
+            current = container
+        }
+        return current
+    }
+
+    private func hasPushedNavigation(in controller: UIViewController) -> Bool {
+        if let navigation = controller as? UINavigationController,
+           navigation.viewControllers.count > 1 { return true }
+        return controller.children.contains { hasPushedNavigation(in: $0) }
+    }
+
+    private var isTopScreen: Bool {
+        guard isVisible, view.window != nil, let screen = screenController,
+              screen.presentedViewController == nil else { return false }
+        if let navigationController {
+            return navigationController.topViewController === screen
+                && navigationController.presentedViewController == nil
+        }
+        // 修飾子が NavigationStack の外側にある場合、子の詳細画面を閉じない。
+        return !hasPushedNavigation(in: screen)
+    }
+
+    func configureGesture() {
+        // 更新の非同期コールが、隠れた画面からデリゲートを奪わないようにする。
+        guard isTopScreen else { return }
+        // 戻るボタンのない親画面は、表示中の子画面のジェスチャーを上書きしない。
+        guard isSwipeEnabled else {
+            removeGestures()
+            return
+        }
+        if let navigationController, navigationController.viewControllers.count > 1,
+           let gesture = navigationController.interactivePopGestureRecognizer {
+            if let previous = gesture.delegate as? InteractivePopGestureViewController,
+               previous !== self, previous.isTopScreen, previous.isSwipeEnabled,
+               previous.usesCustomAction, !usesCustomAction {
+                removeEdgeGesture()
+                return
+            }
+            if gesture.delegate !== self {
+                if let previous = gesture.delegate as? InteractivePopGestureViewController {
+                    originalDelegate = previous.originalDelegate
+                    originalIsEnabled = previous.originalIsEnabled
+                } else {
+                    originalDelegate = gesture.delegate
+                    originalIsEnabled = gesture.isEnabled
+                }
+                installedNavigationController = navigationController
+                gesture.delegate = self
+            }
+            gesture.isEnabled = isSwipeEnabled
+            if #available(iOS 26.0, *),
+               let contentPop = navigationController.interactiveContentPopGestureRecognizer,
+               contentPop.delegate !== self {
+                if let previous = contentPop.delegate as? InteractivePopGestureViewController {
+                    contentPopOriginalDelegate = previous.contentPopOriginalDelegate
+                    contentPopOriginalIsEnabled = previous.contentPopOriginalIsEnabled
+                } else {
+                    contentPopOriginalDelegate = contentPop.delegate
+                    contentPopOriginalIsEnabled = contentPop.isEnabled
+                }
+                contentPopGesture = contentPop
+                contentPop.delegate = self
+                // 全画面の横ドラッグには介入せず、標準の有効状態を維持する。
+            }
+            if !usesCustomAction {
+                removeEdgeGesture()
+                return
+            }
+        }
+        guard let screen = screenController else { return }
+        // 同じ画面のヘッダーとルートに付いていても、戻り処理は一度だけ実行する。
+        for gesture in screen.view.gestureRecognizers ?? [] {
+            guard gesture !== edgeGesture, gesture is UIScreenEdgePanGestureRecognizer,
+                  let owner = gesture.delegate as? InteractivePopGestureViewController,
+                  owner !== self else { continue }
+            if owner.isSwipeEnabled && owner.usesCustomAction && !usesCustomAction {
+                removeEdgeGesture()
+                return
+            }
+            owner.removeEdgeGesture()
+        }
+        if edgeGesture?.view !== screen.view {
+            removeEdgeGesture()
+            let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
+            gesture.edges = .left
+            gesture.delegate = self
+            screen.view.addGestureRecognizer(gesture)
+            edgeGesture = gesture
+        }
+        edgeGesture?.isEnabled = isSwipeEnabled
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard isSwipeEnabled, isTopScreen,
+              navigationController?.transitionCoordinator == nil else { return false }
+        if gestureRecognizer === edgeGesture {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.x > 0 && velocity.x > abs(velocity.y)
+        }
+        if gestureRecognizer === contentPopGesture {
+            guard !usesCustomAction else { return false }
+            return contentPopOriginalDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? false
+        }
+        // 独自処理がある場合は標準 pop を抑止し、保存や確認を飛ばさない。
+        return !usesCustomAction && (navigationController?.viewControllers.count ?? 0) > 1
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === edgeGesture && otherGestureRecognizer is UIPanGestureRecognizer
+    }
+
+    @objc private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard gesture.state == .ended, isSwipeEnabled, isTopScreen else { return }
+        let distance = gesture.translation(in: gesture.view)
+        let velocity = gesture.velocity(in: gesture.view)
+        guard distance.x > abs(distance.y),
+              distance.x >= 80 || (distance.x >= 24 && velocity.x >= 600) else { return }
+        onBack?()
+    }
+
+    private func removeEdgeGesture() {
+        if let edgeGesture { edgeGesture.view?.removeGestureRecognizer(edgeGesture) }
+        edgeGesture = nil
+    }
+
+    func removeGestures() {
+        removeEdgeGesture()
+        if let gesture = installedNavigationController?.interactivePopGestureRecognizer,
+           gesture.delegate === self {
+            gesture.delegate = originalDelegate
+            // 進行中のインタラクティブ遷移を isEnabled の変更でキャンセルしない。
+            if gesture.state != .began && gesture.state != .changed {
+                gesture.isEnabled = originalIsEnabled
+            }
+        }
+        if let contentPopGesture, contentPopGesture.delegate === self {
+            contentPopGesture.delegate = contentPopOriginalDelegate
+            if contentPopGesture.state != .began && contentPopGesture.state != .changed {
+                contentPopGesture.isEnabled = contentPopOriginalIsEnabled
+            }
+        }
+        contentPopGesture = nil
+        contentPopOriginalDelegate = nil
+        installedNavigationController = nil
+        originalDelegate = nil
     }
 }
 
@@ -539,12 +710,9 @@ extension View {
         modifier(AppNavigationBackButtonModifier())
     }
 
-    /// 画面左端から右へスワイプしたとき、ナビゲーションスタックを1つ戻す。
-    func interactiveSwipeBackEnabled() -> some View {
-        background(
-            InteractivePopGestureEnabler()
-                .frame(width: 0, height: 0)
-        )
+    /// 左端から右へスワイプして戻る。独自処理は戻るボタンと同じ action を渡す。
+    func interactiveSwipeBackEnabled(_ isEnabled: Bool = true, onBack: (() -> Void)? = nil) -> some View {
+        modifier(InteractiveSwipeBackModifier(isEnabled: isEnabled, onBack: onBack))
     }
 }
 

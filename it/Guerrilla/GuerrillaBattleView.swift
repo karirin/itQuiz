@@ -31,6 +31,7 @@ struct GuerrillaBattleView: View {
 
     // エフェクト
     @State private var showAttackImage: Bool = false
+    @State private var attackImpact: QuizAttackImpact?
     @State private var showMonsterDownImage: Bool = false
     @State private var showIncorrectBackground: Bool = false
 
@@ -101,10 +102,15 @@ struct GuerrillaBattleView: View {
                                 if let selected = selectedAnswerIndex {
                                     if selected == quiz.correctAnswerIndex {
                                         if showAttackImage {
-                                            Image("attack1")
-                                                .resizable()
-                                                .scaledToFit()
-                                                .frame(height: isSmallDevice() ? 80 : 130)
+                                            if let attackImpact {
+                                                QuizAnimatedBattleEffect(eventID: attackImpact.id.uuidString,
+                                                                         style: attackImpact.style.effectStyle,
+                                                                         strength: attackImpact.comboStrength,
+                                                                         width: isSmallDevice() ? 100 : 160,
+                                                                         startDelay: attackImpact.hitDelay,
+                                                                         isMotionEnabled: !showHomeModal)
+                                                    .frame(width: 0, height: 0)
+                                            }
                                         }
                                     }
                                 }
@@ -151,7 +157,7 @@ struct GuerrillaBattleView: View {
                                             ProgressView()
                                                 .frame(width: 30, height: 30)
                                         } else if let avatarName = authManager.usedAvatars.first?.name {
-                                            Image(avatarName)
+                                            Image(otomo: avatarName)
                                                 .resizable()
                                                 .frame(width: 30, height: 30)
                                         } else {
@@ -179,11 +185,9 @@ struct GuerrillaBattleView: View {
                                 // 不正解時のモンスター攻撃エフェクト
                                 if let selected = selectedAnswerIndex, selected != quiz.correctAnswerIndex {
                                     if showAttackImage {
-                                        Image("beginnerMonsterAttack1")
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(height: 90)
-                                            .padding(.bottom, -30)
+                                        QuizPlayerDamageEffectView(sequence: currentQuizIndex, damage: guerrillaManager.bossAttack,
+                                                                   isMotionEnabled: !showHomeModal)
+                                            .offset(y: 15)
                                     }
                                 }
                             }
@@ -242,6 +246,8 @@ struct GuerrillaBattleView: View {
                 )
             }
         }
+        .quizFinisherPresentation(impact: attackImpact, avatarName: authManager.usedAvatars.first?.name ?? "defaultIcon",
+                                  isEnabled: !showHomeModal && !navigateToResult)
         .navigationBarHidden(true)
         .onAppear {
             setupBattle()
@@ -280,7 +286,7 @@ struct GuerrillaBattleView: View {
                                             .foregroundColor(.white.opacity(0.5))
                                     )
                             } else {
-                                Image(displayAvatarName)
+                                Image(otomo: displayAvatarName)
                                     .resizable()
                                     .scaledToFit()
                                     .frame(width: 22, height: 22)
@@ -360,9 +366,13 @@ struct GuerrillaBattleView: View {
             let damage = comboAdjustedDamage()
 
             comboCount += 1
+            let feedbackDelay = QuizFinisherChoreography.windUp(strength: QuizComboPresentation.strength(for: comboCount))
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 audioManager.playAttackSound()
+                attackImpact = QuizAttackImpact(damage: damage, isBoosted: damage > userAttack,
+                                                sequence: currentQuizIndex + 1, comboCount: comboCount)
+                attackImpact?.playHaptic()
                 showAttackImage = true
                 registerSuccessfulCombo()
                 guerrillaManager.attackBoss(damage: damage) { _ in }
@@ -376,7 +386,7 @@ struct GuerrillaBattleView: View {
                 isCorrect: true
             ))
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + feedbackDelay) {
                 guerrillaManager.incrementTotalCount()
                 if playerHP <= 0 {
                     navigateToResult = true
@@ -424,6 +434,7 @@ struct GuerrillaBattleView: View {
             selectedAnswerIndex = nil
             hasAnswered = false
             showAttackImage = false
+            attackImpact = nil
             showIncorrectBackground = false
         } else {
             navigateToResult = true

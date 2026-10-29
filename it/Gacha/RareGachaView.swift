@@ -10,6 +10,8 @@ import Firebase
 
 struct RareGachaView: View {
     @StateObject private var authManager = AuthManager.shared
+    @State private var coinReadRequestID = UUID()
+    @State private var coinReadError: String?
     @State private var gachaManager = GachaManager(mode: .rare)
     
     @State private var userMoney: Int = 0
@@ -109,6 +111,7 @@ struct RareGachaView: View {
                 }
             }
         }
+        .modifier(CoinBalanceStatusModifier(error: $coinReadError, reload: refreshPlayerResources))
         .onAppear {
             refreshPlayerResources()
             reward.LoadReward()
@@ -198,6 +201,11 @@ struct RareGachaView: View {
                 if reward.rewardLoaded {
                     reward.ShowReward()
                 }
+            },
+            batchManager: gachaManager,
+            onBatchCompleted: {
+                refreshPlayerResources()
+                authManager.fetchAvatars { checkAvatarCount() }
             }
         )
     }
@@ -280,13 +288,19 @@ struct RareGachaView: View {
     }
 
     private func fetchUserMoney() {
-        authManager.getUserMoney { money in
-            self.userMoney = money
-            // ボタンの有効/無効を更新
-            if money < 600 {
+        let requestID = UUID()
+        coinReadRequestID = requestID
+        authManager.fetchCoinBalance { result in
+            guard requestID == coinReadRequestID else { return }
+            switch result {
+            case .success(let money):
+                userMoney = money
+                coinReadError = nil
+                isGachaButtonDisabled = money >= gachaManager.gachaCost
+            case .failure:
+                userMoney = 0
                 isGachaButtonDisabled = false
-            } else {
-                isGachaButtonDisabled = true
+                coinReadError = "通信状態を確認して、再読み込みしてください。"
             }
         }
     }

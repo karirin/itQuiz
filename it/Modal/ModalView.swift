@@ -16,7 +16,6 @@ struct ModalView: View {
     @ObservedObject var authManager = AuthManager.shared
     @Binding var showHomeModal: Bool
     @Binding var tutorialNum: Int
-    @State private var isContentView: Bool = false
     @State private var isDaily: Bool = false
     var pauseTimer: () -> Void
     var resumeTimer: () -> Void
@@ -80,8 +79,6 @@ struct ModalView: View {
                     )
                     .scaleEffect(buttonScale[0] ? 1 : 0.8)
                     .opacity(buttonScale[0] ? 1 : 0)
-                    
-                    NavigationLink("", destination: TopView().navigationBarBackButtonHidden(true), isActive: $isContentView)
                     
                     // 解説画面表示/非表示ボタン
                     MenuButton(

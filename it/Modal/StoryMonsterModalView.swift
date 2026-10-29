@@ -320,7 +320,7 @@ struct DungeonHelperReadyView: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(helper.avatarName)
+            Image(otomo: helper.avatarName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 34, height: 34)

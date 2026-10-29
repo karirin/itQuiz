@@ -57,6 +57,12 @@ support += declaration(catalog, "enum DungeonExpansion {") + "\n"
 for name in re.findall(r"private static let \w+ = (\w+)\(isPresenting:", catalog):
     bank = (ROOT / "Quiz/QuizList" / f"{name}.swift").read_text()
     match = re.search(r"^    let quizBeginnerList: \[QuizQuestion\] = \[", bank, re.M)
+    if not match:
+        shared = re.search(r"let quizBeginnerList: \[QuizQuestion\] = (\w+QuestionBank)\.(\w+)", bank)
+        assert shared, name
+        bank = (ROOT / "Quiz" / f"{shared[1]}{shared[2].capitalize()}.swift").read_text()
+        bank = bank.replace(f"static let {shared[2]}:", "let quizBeginnerList:", 1)
+        match = re.search(r"^    let quizBeginnerList: \[QuizQuestion\] = \[", bank, re.M)
     assert match, name
     end = re.search(r"^    \]", bank[match.end():], re.M)
     assert end, name

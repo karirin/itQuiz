@@ -41,7 +41,7 @@ struct InitialLearningPreview: View {
                     phase = 3
                 }, recordsAnalytics: false)
             case 1:
-                ReviewGardenBackground()
+                ReviewGardenBackground(isMotionEnabled: !showsExplanation)
                 InitialPracticeQuestionView(
                     question: InitialPracticeContent.questions[index], questionIndex: index,
                     questionCount: 3, selectedAnswerIndex: selected, hasAnswered: showsExplanation,

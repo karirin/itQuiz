@@ -97,7 +97,7 @@ struct ESManagerListView: View {
                 isIncorrectAnswersEmpty = true
             }
         }
-        .gesture(swipeBackGesture)
+        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .fullScreenCover(isPresented: $preFlag) {
             PreView(
                 audioManager: audioManager,
@@ -471,15 +471,6 @@ struct ESManagerListView: View {
             tutorialNum = 0
             authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 3) { _ in }
         }
-    }
-
-    private var swipeBackGesture: some Gesture {
-        DragGesture()
-            .onEnded { value in
-                if value.translation.width > 80 {
-                    presentationMode.wrappedValue.dismiss()
-                }
-            }
     }
 
     private func setupView() {

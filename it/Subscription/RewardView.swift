@@ -7,6 +7,7 @@
 
 import SwiftUI
 import GoogleMobileAds
+import GoogleMobileAds_Private
 import Combine
 
 enum RewardAdPlacement: Equatable {
@@ -317,7 +318,11 @@ final class Reward: NSObject, ObservableObject {
     }
 }
 
-final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, ObservableObject {
+/// 通常クイズとストーリーの結果報酬用に、SDK の1枚の在庫を共有する。
+/// 広告は表示直前まで SDK に保持させ、期限管理と再試行も SDK に任せる。
+final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, PreloadDelegate, ObservableObject {
+    static let shared = QuizResultRewardAd()
+
     @Published private(set) var isLoaded = false
     @Published private(set) var isLoading = false
     @Published private(set) var isPresenting = false
@@ -325,6 +330,14 @@ final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, ObservableO
 
     private var rewardedAd: RewardedAd?
     private var didEarnCurrentReward = false
+    private var presentationID: UUID?
+    private var preloadID: String?
+    private var activeOwners: Set<UUID> = []
+    private var isWaitingForPrivacyAuthorization = false
+
+    private override init() {
+        super.init()
+    }
 
     private var adUnitID: String {
 #if DEBUG
@@ -334,60 +347,148 @@ final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, ObservableO
 #endif
     }
 
+    /// クイズから結果画面へ移る間は、同じ SDK キャッシュを引き継ぐ。
+    @MainActor
+    func setPreloadingEnabled(_ enabled: Bool, ownerID: UUID) {
+        if enabled {
+            activeOwners.insert(ownerID)
+            preloadIfNeeded()
+        } else {
+            activeOwners.remove(ownerID)
+            // 次の画面の onAppear に、在庫を引き継ぐ機会を与える。
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.activeOwners.isEmpty else { return }
+                self.stopPreloading()
+            }
+        }
+    }
+
+    @MainActor
     func preloadIfNeeded() {
+        guard !activeOwners.isEmpty,
+              AppState.shared.shouldShowAds,
+              !AppState.shared.isSubscribed,
+              ConnectivityMonitor.shared.isConnected else {
+            stopPreloading()
+            return
+        }
+
         guard AdvertisingPrivacyCoordinator.shared.isReady else {
+            guard !isWaitingForPrivacyAuthorization else { return }
+            isWaitingForPrivacyAuthorization = true
             AdvertisingPrivacyCoordinator.shared.performWhenReady { [weak self] in
+                self?.isWaitingForPrivacyAuthorization = false
                 self?.preloadIfNeeded()
             }
             return
         }
 
-        guard rewardedAd == nil, !isLoading, !isPresenting else { return }
+        guard preloadID == nil else {
+            refreshAvailability()
+            return
+        }
 
+        let preloadID = "quiz_result_reward.\(UUID().uuidString)"
+        self.preloadID = preloadID
         isLoading = true
         loadFailed = false
+        let configuration = PreloadConfigurationV2(adUnitID: adUnitID, request: Request())
+        configuration.bufferSize = 1
+        if !RewardedAdPreloader.shared.preload(
+            for: preloadID, configuration: configuration, delegate: self
+        ) {
+            self.preloadID = nil
+            isLoading = false
+            loadFailed = true
+        }
+    }
 
-        RewardedAd.load(with: adUnitID, request: Request()) { [weak self] ad, error in
-            guard let self else { return }
+    @MainActor
+    func retryPreloading() {
+        guard !isPresenting else { return }
+        stopPreloading()
+        preloadIfNeeded()
+    }
 
-            self.isLoading = false
+    private func stopPreloading() {
+        if let preloadID {
+            self.preloadID = nil
+            RewardedAdPreloader.shared.stopPreloadingAndRemoveAds(for: preloadID)
+        }
+        isLoaded = false
+        isLoading = false
+        loadFailed = false
+        // 表示中の広告は、閉じられるまで強参照を維持する。
+    }
 
-            if let error {
-                print("QuizResultRewardAd 😭: 読み込みに失敗しました: \(error.localizedDescription)")
-                self.isLoaded = false
-                self.loadFailed = true
-                return
-            }
+    private func refreshAvailability() {
+        guard let preloadID else { return }
+        let isAvailable = RewardedAdPreloader.shared.isAdAvailable(with: preloadID)
+        isLoaded = isAvailable && !isPresenting
+        if isAvailable {
+            isLoading = false
+            loadFailed = false
+        } else {
+            isLoading = !isPresenting && !loadFailed
+        }
+    }
 
-            guard let ad else {
-                self.isLoaded = false
-                self.loadFailed = true
-                return
-            }
+    func adAvailable(forPreloadID preloadID: String, responseInfo: ResponseInfo) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.preloadID == preloadID else { return }
+            self.refreshAvailability()
+        }
+    }
 
-            print("QuizResultRewardAd 😍: 読み込みに成功しました")
-            self.rewardedAd = ad
-            self.rewardedAd?.fullScreenContentDelegate = self
-            self.isLoaded = true
+    func adsExhausted(forPreloadID preloadID: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.preloadID == preloadID else { return }
+            self.refreshAvailability()
+        }
+    }
+
+    func adFailedToPreload(forPreloadID preloadID: String, error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.preloadID == preloadID else { return }
+            print("QuizResultRewardAd: 先読みに失敗しました: \(error.localizedDescription)")
+            self.loadFailed = true
+            self.refreshAvailability()
+            // SDK が自動再試行するため、ここから preload を呼び直さない。
         }
     }
 
     @discardableResult
+    @MainActor
     func present(from viewController: UIViewController, onReward: @escaping () -> Void) -> Bool {
-        guard !isPresenting, let rewardedAd else {
+        guard !isPresenting, !activeOwners.isEmpty,
+              AppState.shared.shouldShowAds, !AppState.shared.isSubscribed,
+              AdvertisingPrivacyCoordinator.shared.isReady,
+              ConnectivityMonitor.shared.isConnected,
+              let preloadID,
+              RewardedAdPreloader.shared.isAdAvailable(with: preloadID) else {
             preloadIfNeeded()
             return false
         }
         guard let presenter = AdPresenterResolver.resolve(preferred: viewController) else {
             return false
         }
+        guard let rewardedAd = RewardedAdPreloader.shared.ad(with: preloadID) else {
+            refreshAvailability()
+            return false
+        }
 
+        self.rewardedAd = rewardedAd
+        rewardedAd.fullScreenContentDelegate = self
         isPresenting = true
         isLoaded = false
+        isLoading = false
         didEarnCurrentReward = false
+        let presentationID = UUID()
+        self.presentationID = presentationID
 
         rewardedAd.present(from: presenter) { [weak self] in
-            guard let self, !self.didEarnCurrentReward else { return }
+            guard let self, self.presentationID == presentationID,
+                  !self.didEarnCurrentReward else { return }
 
             self.didEarnCurrentReward = true
             onReward()
@@ -397,22 +498,56 @@ final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, ObservableO
     }
 
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        guard let rewardedAd, ad === rewardedAd else { return }
         print("QuizResultRewardAd 😭: 表示に失敗しました: \(error.localizedDescription)")
+        presentationID = nil
         isPresenting = false
         isLoaded = false
-        rewardedAd = nil
-        preloadIfNeeded()
+        self.rewardedAd = nil
+        refreshAvailability()
     }
 
     func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
-        let shouldReload = !didEarnCurrentReward
+        guard let rewardedAd, ad === rewardedAd else { return }
         isPresenting = false
         isLoaded = false
-        rewardedAd = nil
+        self.rewardedAd = nil
+        refreshAvailability()
+    }
+}
 
-        if shouldReload {
-            preloadIfNeeded()
-        }
+/// 画面が有効な間だけ先読みする。画面の再生成や広告からの復帰では重複開始しない。
+@MainActor
+private struct QuizResultRewardPreloadingModifier: ViewModifier {
+    let isEnabled: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var ownerID = UUID()
+    @State private var isVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                isVisible = true
+                updatePreloading()
+            }
+            .onChange(of: isEnabled) { _ in updatePreloading() }
+            .onChange(of: scenePhase) { _ in updatePreloading() }
+            .onDisappear {
+                isVisible = false
+                updatePreloading()
+            }
+    }
+
+    private func updatePreloading() {
+        QuizResultRewardAd.shared.setPreloadingEnabled(
+            isVisible && isEnabled && scenePhase == .active, ownerID: ownerID
+        )
+    }
+}
+
+extension View {
+    func quizResultRewardPreloading(isEnabled: Bool) -> some View {
+        modifier(QuizResultRewardPreloadingModifier(isEnabled: isEnabled))
     }
 }
 

@@ -10,14 +10,79 @@ struct AppUpdate: Identifiable {
     }
 
     let id: String
-    let version: String
+    let version: String?
     let title: String
     let introduction: String
     let features: [Feature]
 
+    var categoryLabel: String {
+        version.map { "バージョン \($0)" } ?? "期間限定イベント"
+    }
+
+    /// 開催開始日時をIDに含め、翌月・翌年の再開催は新しいお知らせにする。
+    static func eventUpdates(at date: Date) -> [AppUpdate] {
+        LimitedGachaEvent.active(at: date).map { event in
+            let start = event.interval(containingYearOrMonthOf: date).start
+            return AppUpdate(
+                id: "limited-gacha-\(event.id)-\(Int64(start.timeIntervalSince1970))",
+                version: nil,
+                title: "「\(event.title)」開催中！",
+                introduction: "期間限定のイベントガチャが登場しました。ガチャ画面から参加できます。",
+                features: [
+                    Feature(id: event.id, symbol: event.symbol, title: event.title,
+                            message: event.subtitle),
+                    Feature(id: "period", symbol: "calendar", title: "開催期間",
+                            message: event.periodText(at: date)),
+                    Feature(id: "cost", symbol: "sparkles", title: "ガチャ画面でチェック！",
+                            message: "1回\(event.coinCost)コインで挑戦できます。ガチャ一覧のイベントバナーから、登場するおともや排出率を確認できます。")
+                ]
+            )
+        }
+    }
+
+    static func homeUpdates(at date: Date) -> [AppUpdate] {
+        eventUpdates(at: date) + [latest]
+    }
+
+    static func history(at date: Date) -> [AppUpdate] {
+        eventUpdates(at: date) + history
+    }
+
     // 公開済みのお知らせは残し、新しい更新を先頭に追加する。
     // 公開日が決まるまでは、案内に日付を表示しない。
     static let history: [AppUpdate] = [
+        AppUpdate(
+            id: "10.17-home-story-learning-library",
+            version: "10.17",
+            title: "新しいホームと、広がる冒険！",
+            introduction: "いつも遊んでいただきありがとうございます。おともと過ごすホームが新しくなり、冒険の続きや毎日の学習に役立つ機能が加わりました。",
+            features: [
+                Feature(
+                    id: "home", symbol: "house.fill", title: "ホーム画面をリニューアル！",
+                    message: "おともが今日の学習を案内してくれる、新しいホームになりました。ダンジョン・学習・ストーリー・ガチャへ進みやすくなり、季節や時間帯に合わせて背景も変化します。"
+                ),
+                Feature(
+                    id: "story-chapters", symbol: "map.fill", title: "ストーリーを第5章まで追加！",
+                    message: "第2章「潮風の群島」から第5章「商人たちの王都」まで、新しい物語・背景・モンスターが登場！前の章をクリアして、おともと次の冒険へ出かけましょう。"
+                ),
+                Feature(
+                    id: "glossary", symbol: "character.book.closed.fill", title: "IT用語集を追加！",
+                    message: "ストラテジ・マネジメント・テクノロジの用語を、検索やカテゴリから調べられます。覚えておきたい用語はブックマークして読み返せます。無料で50語を読め、プレミアムではすべての用語を利用できます。"
+                ),
+                Feature(
+                    id: "bookmarks", symbol: "bookmark.fill", title: "気になる問題をブックマーク！",
+                    message: "あとで解き直したい問題を保存し、ブックマークした問題からまとめて復習できます。問題と用語のブックマークは、それぞれ無料で10件まで、プレミアムでは件数制限なく利用できます。"
+                ),
+                Feature(
+                    id: "analysis", symbol: "chart.bar.fill", title: "学習分析が見やすく！",
+                    message: "学習分析画面のデザインを見直しました。学習の記録や分野ごとの成績を確認して、次の学習に役立てましょう。"
+                ),
+                Feature(
+                    id: "improvements", symbol: "checkmark.seal.fill", title: "クイズや画面操作を改善",
+                    message: "問題文・解説を見直し、クイズ戦闘の表示や演出、画面を戻る操作などを改善しました。"
+                )
+            ]
+        ),
         AppUpdate(
             id: "10.12-adventure-dungeon-gacha-recovery",
             version: "10.12",
@@ -52,6 +117,16 @@ struct AppUpdate: Identifiable {
 enum AppUpdateReadState {
     static let storageKey = "appUpdates.readIDs.v1"
     static let automaticPresentationKey = "appUpdates.lastAutomaticallyPresentedID.v1"
+    static let automaticPresentationIDsKey = "appUpdates.automaticallyPresentedIDs.v1"
+
+    static func nextAutomaticUpdate(at date: Date, readIDs: Data, presentedIDs: Data,
+                                    legacyPresentedID: String) -> AppUpdate? {
+        AppUpdate.homeUpdates(at: date).first {
+            $0.id != legacyPresentedID
+                && !contains($0.id, in: readIDs)
+                && !contains($0.id, in: presentedIDs)
+        }
+    }
 
     static func contains(_ id: String, in data: Data) -> Bool {
         ids(in: data).contains(id)

@@ -360,6 +360,7 @@ struct SocialCompactHeader<Trailing: View>: View {
                 .frame(height: 0.5)
         }
         .accessibilityElement(children: .contain)
+        .interactiveSwipeBackEnabled(showsBackButton)
     }
 }
 
@@ -859,8 +860,8 @@ struct SocialAvatarThumb: View {
             Circle()
                 .fill(theme.softFill)
                 .frame(width: size, height: size)
-            if let imageName, !imageName.isEmpty, UIImage(named: imageName) != nil {
-                Image(imageName)
+            if let imageName, !imageName.isEmpty, UIImage(named: OtomoArtwork.imageName(for: imageName)) != nil {
+                Image(otomo: imageName)
                     .resizable()
                     .scaledToFit()
                     .frame(width: size * 0.78, height: size * 0.78)

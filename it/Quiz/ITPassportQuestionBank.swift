@@ -89,12 +89,13 @@ enum CourseQuestionIndex {
 
     static func source(prompt: String, choices: [String], correctIndex: Int, explanation: String)
         -> (topicID: String, question: CourseQuestion)? {
-        let key = CourseQuestionKey(prompt: prompt, choices: choices, correctIndex: correctIndex)
+        let revised = ReviewQuestionContent.updated(QuizQuestion(question: prompt, choices: choices,
+            correctAnswerIndex: correctIndex, explanation: explanation), exam: "it")
+        let key = CourseQuestionKey(prompt: revised.question, choices: revised.choices, correctIndex: revised.correctAnswerIndex)
         guard let id = storage.byContent[key], let topic = tags[id],
               let question = storage.byID[id], question.isValid else { return nil }
-        // Use the explanation attached to the actual mistake, including older saved editions.
-        return (topic, CourseQuestion(id: id, prompt: prompt, choices: choices,
-                                      correctIndex: correctIndex, explanation: explanation))
+        return (topic, CourseQuestion(id: id, prompt: revised.question, choices: revised.choices,
+                                      correctIndex: revised.correctAnswerIndex, explanation: revised.explanation))
     }
 
     static func select(topic: WeaknessCourseTopic, kind: CourseSessionKind,

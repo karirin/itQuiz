@@ -5,6 +5,7 @@ COURSE_TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/weakness-course-tests.XXXXXX")
 trap 'rm -rf "$COURSE_TEST_DIR"' EXIT HUP INT TERM
 xcrun swiftc -O \
   "$COURSE_APP_ROOT/Quiz/QuizQuestion.swift" \
+  "$COURSE_APP_ROOT/Quiz/ReviewQuestionContent.swift" \
   "$COURSE_APP_ROOT/Quiz/ITPassportQuestionBank.swift" \
   "$COURSE_APP_ROOT/Quiz/ITPassportQuestionBankBasic.swift" \
   "$COURSE_APP_ROOT/Quiz/ITPassportQuestionBankTechnology.swift" \
@@ -37,10 +38,19 @@ for name, bank in banks.items():
     original = [[q['question'], q['choices'], q['correctAnswerIndex'], q['explanation']] for q in bank]
     digest = hashlib.sha256(json.dumps(original, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
     assert len(bank) == fixtures[name]['count'] and digest == fixtures[name]['sha256'], f'Content changed: {name}'
+    preserved_ids = fixtures[name].get('preservedEditorialIDs', {})
+    used_preserved_ids = set()
     for q in bank:
         identity = [q['question'], q['choices'], q['correctAnswerIndex']]
         digest = hashlib.sha256(json.dumps(identity, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()[:24]
-        assert q['id'] == 'it.' + digest, f'Unstable question ID: {q["id"]}'
+        content_id = 'it.' + digest
+        # Editorial corrections retain the original published identity so that
+        # course references do not silently change when wording/answers change.
+        expected_id = preserved_ids.get(content_id, content_id)
+        if content_id in preserved_ids:
+            used_preserved_ids.add(content_id)
+        assert q['id'] == expected_id, f'Unstable question ID: {q["id"]}'
+    assert used_preserved_ids == set(preserved_ids), f'Stale editorial ID aliases: {name}'
 print('All 844 question prompts, choices, answers, explanations, order, and stable IDs verified')
 PY
 if [ "${1:-}" = "--benchmark" ]; then

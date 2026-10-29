@@ -32,8 +32,6 @@ struct SettingView: View {
     @Environment(\.presentationMode) var presentationMode
     @State private var isSoundOn: Bool = true
     @ObservedObject var authManager = AuthManager.shared
-    @ObservedObject var friendManager = FriendManager.shared
-    @ObservedObject var battleManager = BattleManager.shared
     @State private var showingDeleteAlert = false
     @State private var deleteAccountErrorMessage: String?
     @Environment(\.colorScheme) private var colorScheme
@@ -78,46 +76,18 @@ struct SettingView: View {
                             .buttonStyle(PlainButtonStyle())
                             Divider().padding(.leading, 56)
 
+                            NavigationLink(destination: LocalCloudBackupView().appNavigationBackButton()) {
+                                settingRow(icon: "icloud.fill", iconColor: .blue, title: "クラウド保存・復元")
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                            .accessibilityIdentifier("backup.settings.entry")
+                            Divider().padding(.leading, 56)
+
                             NavigationLink(destination: InventoryView().appNavigationBackButton()) {
                                 settingRow(icon: "shippingbox.fill", iconColor: .teal, title: "持ち物")
                             }
                             .buttonStyle(PlainButtonStyle())
                             Divider().padding(.leading, 56)
-
-                            NavigationLink(destination: FriendListView().appNavigationBackButton()) {
-                                settingRow(
-                                    icon: "person.2.fill",
-                                    iconColor: .pink,
-                                    title: "フレンド",
-                                    badge: friendManager.incomingRequests.count
-                                )
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                            .onAppear {
-                                friendManager.observeIncomingRequests()
-                            }
-                            Divider().padding(.leading, 56)
-
-                            NavigationLink(destination: GuildEntryView().appNavigationBackButton()) {
-                                settingRow(icon: "person.3.fill", iconColor: .green, title: "ギルド")
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                            Divider().padding(.leading, 56)
-
-                            NavigationLink(destination: WeeklyLeagueView().appNavigationBackButton()) {
-                                settingRow(
-                                    icon: "flag.checkered",
-                                    iconColor: .blue,
-                                    title: "週間リーグ",
-                                    badge: battleManager.incomingBattles.count
-                                )
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                            .onAppear {
-                                battleManager.fetchMyBattles()
-                            }
-                            Divider().padding(.leading, 56)
-
 
                             NavigationLink(destination: TermsOfServiceView()) {
                                 settingRow(icon: "doc.text", iconColor: .blue, title: "利用規約")
@@ -190,14 +160,7 @@ struct SettingView: View {
             .background(backgroundColor.ignoresSafeArea())
             .navigationBarTitle("", displayMode: .inline)
         }
-        .gesture(
-            DragGesture()
-                .onEnded { value in
-                    if value.translation.width > 80 {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                }
-        )
+        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .onAppear {
             AuthManager.shared.fetchCurrentUserAdminFlag()
             isSoundOn = !audioManager.isMuted
@@ -408,6 +371,26 @@ private struct DebugDungeonPositionSettings: View {
 
             DebugInitialLearningSettings()
 
+            DebugPremiumPlanSettings()
+
+            Label("コイン無限", systemImage: "infinity.circle.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .padding(.horizontal, 20)
+
+            Text("開発者モードではコイン残高を∞と表示し、ガチャでコインを消費しません。実際のコイン残高は変更されません。")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 20)
+
+            Label("ストーリーモード", systemImage: "book.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .padding(.horizontal, 20)
+
+            Text("全コマへ移動でき、HPは減らず、正解すると一撃で敵を倒せます。第2〜5章はすべて開放され、旅の記録から好きな場面・戦闘へ移動できます。")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 20)
+
             VStack(alignment: .leading, spacing: 16) {
                 Label("ダンジョンの現在地", systemImage: "map.fill")
                     .font(.system(size: 16, weight: .semibold))
@@ -494,6 +477,38 @@ private struct DebugDungeonPositionSettings: View {
                 resultMessage = "保存できませんでした：\(error.localizedDescription)"
             }
         }
+    }
+}
+
+private struct DebugPremiumPlanSettings: View {
+    @ObservedObject private var appState = AppState.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(isOn: Binding(
+                get: { appState.isSubscribed },
+                set: { appState.setDebugSubscriptionOverride($0) }
+            )) {
+                Label("プレミアムプランモード", systemImage: "crown.fill")
+                    .font(.system(size: 16, weight: .semibold))
+            }
+            .accessibilityIdentifier("settings.debug.premiumPlan")
+
+            Text("オンでプレミアム、オフで無料プランの機能を確認できます。設定は再起動後も保持され、実際の購入状態は変更されません。")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            if appState.debugSubscriptionOverride != nil {
+                Button("実際の購入状態に戻す") {
+                    appState.setDebugSubscriptionOverride(nil)
+                }
+                .font(.subheadline)
+                .accessibilityIdentifier("settings.debug.resetPremiumPlan")
+            }
+        }
+        .padding(20)
+        .background(Color(.secondarySystemGroupedBackground))
+        .cornerRadius(12)
     }
 }
 #endif

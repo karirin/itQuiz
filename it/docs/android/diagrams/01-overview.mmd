@@ -1,0 +1,24 @@
+flowchart TD
+    BOOT["起動と認証確認"] --> FIRST{"初回案内が必要"}
+    FIRST -->|必要| ONBOARD["初回体験"]
+    FIRST -->|完了済み| HOME["ホーム"]
+    ONBOARD --> HOME
+    HOME --- TABS["5タブの切替"]
+    TABS --- LEARN["学習モード"]
+    TABS --- COMP["おとも一覧と持ち物"]
+    TABS --- ANALYSIS["分析"]
+    TABS --- SETTINGS["設定"]
+    HOME --> DAILY["今日の復習 または 今日の3問"]
+    HOME --> LEARN
+    HOME --> DUNGEON["ダンジョン"]
+    HOME --> STORY["ストーリーモード"]
+    HOME --> GACHA["ガチャ一覧"]
+    HOME --> COLLECT["図鑑 と 称号"]
+    HOME --> MISSION["ミッション"]
+    HOME --> SOCIAL["フレンド と ギルド"]
+    HOME --> RANK["ランキング と 週間リーグ"]
+    SETTINGS --> SOCIAL
+    SETTINGS --> RANK
+    SETTINGS --> ACCOUNT["アカウントと引き継ぎ"]
+    SETTINGS --> PREF["通知 音 更新情報 規約 問い合わせ"]
+    SETTINGS --> PREMIUM["プレミアム"]

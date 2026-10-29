@@ -1,0 +1,24 @@
+flowchart TD
+    ORIGIN["分析 復習 結果 設定"] --> PAYWALL["プレミアム案内"]
+    PAYWALL --> PLAY["Google Playの購入画面"]
+    PLAY --> STATUS{"購入結果"}
+    STATUS -->|購入済み| VERIFY["サーバー検証と購入確認"]
+    STATUS -->|保留| PENDING["保留を表示して待つ"]
+    PENDING -->|後日成立| VERIFY
+    STATUS -->|取消または失敗| PAYWALL
+    VERIFY --> ENTITLEMENT["権利を再取得"]
+    ENTITLEMENT --> ORIGIN
+    PAYWALL -->|購入の復元| VERIFY
+    SETTINGS["設定"] --> ACCOUNT["アカウントと引き継ぎ"]
+    ACCOUNT --> LINK["Apple認証とUID確認"]
+    ACCOUNT -->|連携済みで保存| BACKUP
+    ACCOUNT -->|ログイン済みで復元| FETCH
+    LINK -->|現在の匿名UIDへ連携成功| BACKUP["引き継ぎデータを保存"]
+    LINK -->|既存別UIDを発見| CHOOSE["既存データへ切り替えるか確認"]
+    CHOOSE -->|切り替える| FETCH["既存UIDのデータを取得"]
+    CHOOSE -->|やめる| ACCOUNT
+    FETCH --> CHECK["引き継ぎ対象と日時を確認"]
+    CHECK -->|適用| IMPORT["端末へ一括保存"]
+    IMPORT --> DONE["完了と引き継げない項目を表示"]
+    BACKUP --> DONE
+    DONE --> ACCOUNT

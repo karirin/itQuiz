@@ -101,14 +101,12 @@ struct QuizResultView: View {
     @Binding var navigateToQuizResultView: Bool
     @State private var isHidden = false
     @ObservedObject var interstitial: Interstitial
-    @StateObject private var quizResultRewardAd = QuizResultRewardAd()
+    @ObservedObject private var quizResultRewardAd = QuizResultRewardAd.shared
     @State private var hasClaimedRewardedCoinBonus = false
     @State private var showRewardedCoinAlert = false
     @State private var shouldRequestReviewAfterCelebration = false
     @State private var hasRecordedReviewCompletion = false
     @State private var hasShownExperienceModal = false
-    @State private var isReviewRequestScheduled = false
-    @Environment(\.requestReview) private var requestReview
     @Environment(\.presentationMode) var presentationMode
     private let adViewControllerRepresentable = AdViewControllerRepresentable()
     @State private var restart = false
@@ -198,14 +196,7 @@ struct QuizResultView: View {
                 normalResultScreen
             }
             }
-            .gesture(
-                DragGesture()
-                    .onEnded { value in
-                        if value.translation.width > 80 {
-                            handleResultExit(action: "swipe_back")
-                        }
-                    }
-            )
+            .interactiveSwipeBackEnabled(onBack: { handleResultExit(action: "swipe_back") })
             .background {
                 if !isInitialDiagnostic && appState.shouldShowAds {
                     adViewControllerRepresentable
@@ -251,17 +242,11 @@ struct QuizResultView: View {
                 )
             }
         }
-        .onChange(of: authManager.didLevelUp) { newValue in
-            if newValue && !isInitialDiagnostic {
-                // 経験値の加算が終わる前に通知されるので、ここでの level は上がる前の値
-                levelBeforeLevelUp = authManager.level
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                    showLevelUpModal = true
-                    audioManager.playLevelUpSound()
-                }
-            }
+        .onChange(of: authManager.levelUpEvent) { _ in
+            presentPendingLevelUp()
         }
         .onAppear {
+            presentPendingLevelUp()
             if let reviewResultContext, reviewResult == nil {
                 reviewResult = reviewResultContext.load()
             }
@@ -272,13 +257,9 @@ struct QuizResultView: View {
             if connectivity.isConnected {
                 setupOnAppear()
             }
-            if !isInitialDiagnostic && connectivity.isConnected && appState.shouldShowAds {
-                quizResultRewardAd.preloadIfNeeded()
-            }
             if reviewResultContext != nil || isInitialDiagnostic {
                 // 専用の結果画面では獲得モーダルを出さない。レビュー依頼はそのまま判定する。
                 hasShownExperienceModal = true
-                scheduleReviewRequestIfNeeded()
             } else {
                 // モーダルを少し遅れて表示
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -286,18 +267,18 @@ struct QuizResultView: View {
                 }
             }
         }
+        .quizResultRewardPreloading(isEnabled:
+            !isInitialDiagnostic && !hasClaimedRewardedCoinBonus && !isHandlingResultExit
+                && connectivity.isConnected && appState.shouldShowAds
+        )
         .onChange(of: showModal) { isShowing in
-            if isShowing {
-                hasShownExperienceModal = true
-            } else if hasShownExperienceModal {
-                scheduleReviewRequestIfNeeded()
-            }
+            if isShowing { hasShownExperienceModal = true }
         }
-        .onChange(of: canPresentReviewRequest) { canPresent in
-            if canPresent && hasShownExperienceModal {
-                scheduleReviewRequestIfNeeded()
-            }
-        }
+        .achievementReviewRequest(
+            isEligible: $shouldRequestReviewAfterCelebration,
+            canPresent: hasShownExperienceModal && canPresentReviewRequest,
+            source: .normalClear
+        )
         .alert("コイン獲得！", isPresented: $showRewardedCoinAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -365,43 +346,12 @@ struct QuizResultView: View {
     }
 
     private var resultNavigationBar: some View {
-        ZStack {
-            Text("\(quizLevel.reviewDisplayName)・結果")
-                .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundColor(ResultPalette.primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .padding(.horizontal, 52)
-                .accessibilityAddTraits(.isHeader)
-
-            HStack {
-                Button {
-                    generateHapticFeedback()
-                    handleResultExit(action: "back_button")
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(ResultPalette.primaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("戻る")
-
-                Spacer()
-
-                ShareLink(item: "ITクエストで\(correctAnswersCount)/\(results.count)問正解！") {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundColor(ResultPalette.primaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("結果をシェア")
-            }
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        ResultNavigationBar(
+            title: "\(quizLevel.reviewDisplayName)・結果",
+            correctCount: correctAnswersCount,
+            totalCount: results.count,
+            onBack: { handleResultExit(action: "back_button") }
+        )
     }
 
     /// 復習の課金導線・コイン2倍・プレミアム。目立ちすぎないよう白カードでまとめる
@@ -428,37 +378,10 @@ struct QuizResultView: View {
     }
 
     private var premiumPlanCard: some View {
-        Button {
-            generateHapticFeedback()
+        ResultPremiumPlanCard {
             showSubFlag = true
             audioManager.playSound()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "crown.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(Color(hex: "B7791F"))
-                    .frame(width: 36, height: 36)
-                    .background(ResultPalette.coinBackground, in: RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("プレミアムプラン")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .foregroundColor(ResultPalette.primaryText)
-                    Text("広告なし・不正解の解き直しが使い放題")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(.secondary)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.secondary)
-            }
-            .padding(14)
-            .frame(minHeight: 44)
-            .background(ResultPalette.card, in: RoundedRectangle(cornerRadius: 16))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("プレミアムプランを見る")
     }
 
     // MARK: - Action Bar
@@ -782,7 +705,7 @@ struct QuizResultView: View {
         generateHapticFeedback()
 
         if quizResultRewardAd.loadFailed {
-            quizResultRewardAd.preloadIfNeeded()
+            quizResultRewardAd.retryPreloading()
             return
         }
 
@@ -1135,6 +1058,17 @@ struct QuizResultView: View {
         isPresenting = false
     }
     
+    private func presentPendingLevelUp() {
+        guard isPresenting, !isPresentingMistakeRetry, !showSubFlag else { return }
+        guard !isInitialDiagnostic, let event = authManager.consumeLevelUpEvent() else { return }
+        levelBeforeLevelUp = event.previousLevel
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            guard isPresenting, !isHandlingResultExit else { return }
+            showLevelUpModal = true
+            audioManager.playLevelUpSound()
+        }
+    }
+
     private func setupOnAppear() {
         guard connectivity.isConnected,
               authManager.currentUserId != nil else { return }
@@ -1159,37 +1093,21 @@ struct QuizResultView: View {
 
         hasRecordedReviewCompletion = true
         shouldRequestReviewAfterCelebration = ReviewRequestManager.shared.recordQuizCompletion(
-            satisfactionEvent: isCleared
+            source: .normalClear, correctCount: correctAnswersCount,
+            questionCount: results.count, didCompleteGoal: isCleared
         )
     }
 
-    private func scheduleReviewRequestIfNeeded(attempt: Int = 0) {
-        guard shouldRequestReviewAfterCelebration, !isReviewRequestScheduled else { return }
-
-        isReviewRequestScheduled = true
-
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            self.isReviewRequestScheduled = false
-
-            guard self.shouldRequestReviewAfterCelebration else { return }
-
-            if self.canPresentReviewRequest {
-                ReviewRequestManager.shared.markReviewRequested(source: .normalClear)
-                self.shouldRequestReviewAfterCelebration = false
-                self.requestReview()
-            } else if attempt < 3 {
-                self.scheduleReviewRequestIfNeeded(attempt: attempt + 1)
-            }
-        }
-    }
-
     private var canPresentReviewRequest: Bool {
-        !showModal
+        isPresenting
+        && !isHandlingResultExit
+        && !showModal
         && !showLevelUpModal
         && !showTittleModal
         && !showMemoView
         && !showSubFlag
+        && !isPresentingMistakeRetry
+        && !isPresentingRemainingITReview
         && !level3flag
         && !level5flag
         && !level10flag
@@ -1302,6 +1220,7 @@ struct ExperienceModalView: View {
     @State private var showContent = false
     let maxExperience: Double = 100
     @ObservedObject var authManager: AuthManager
+    var rewardMultiplier: Int? = nil
     @ObservedObject var audioManager = AudioManager.shared
 
     private var displaysClear: Bool {
@@ -1425,8 +1344,8 @@ struct ExperienceModalView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 showContent = true
                 withAnimation(.easeInOut(duration: 1.0).delay(0.5)) {
-                    currentExperience = Double(addedExperience) * Double(authManager.rewardFlag)
-                    currentMoney = Double(addedMoney) * Double(authManager.rewardFlag)
+                    currentExperience = Double(addedExperience) * Double(rewardMultiplier ?? authManager.rewardFlag)
+                    currentMoney = Double(addedMoney) * Double(rewardMultiplier ?? authManager.rewardFlag)
                 }
             }
             

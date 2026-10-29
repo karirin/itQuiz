@@ -8,8 +8,6 @@ struct GraphManagerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LearningAnalysisHeader()
-
             ZStack {
                 if !appState.hasResolvedSubscriptionState {
                     SlimeCardLoadingView(message: "プランを確認中")

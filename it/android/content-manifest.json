@@ -1,0 +1,19 @@
+{
+  "gitHead": "cf94cd15547101b00fa5b218145f25d9f3c763e7",
+  "contentVersion": "5bcb608314d51f9873f93d74293a66335010b034fa7bbb6bfdfef63ae81eb0ad",
+  "files": {
+    "Quiz/QuizQuestion.swift": "9eaa76e4ec73ae6dd251f2e18ec8b5393228c7b0a19b4d377bf44bef6f9cbb1a",
+    "Quiz/ITPassportQuestionBankBasic.swift": "248d8339ecf52abe8dd42d3125bb79a9373754e263d9a0e2d3253c31ffae130f",
+    "Quiz/ITPassportQuestionBankTechnology.swift": "8812cf25e31c869bb056f2fbc35178b7a384389c7dd23f2b31641ff4222f668a",
+    "Quiz/ITPassportQuestionBankStrategy.swift": "f0fb951ff5fe3e6fef485ab29920d41f3117d60c639225a654e744dd28f3b0f8",
+    "Quiz/ITPassportQuestionBankManagement.swift": "77b08315c6f5cc7c16c3aab70a0e6f39a18f0736f42ac31f4b259b6b8094180e"
+  },
+  "categoryCounts": {
+    "basic": 156,
+    "management": 217,
+    "strategy": 258,
+    "technology": 213
+  },
+  "entries": 844,
+  "uniqueQuestionIDs": 841
+}

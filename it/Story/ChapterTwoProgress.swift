@@ -97,6 +97,31 @@ struct ChapterTwoProgress: Codable, Equatable {
         return correct
     }
 
+#if DEBUG
+    /// Developer builds never take damage and defeat the enemy with one correct answer.
+    @discardableResult
+    mutating func answerForDebug(_ index: Int) -> Bool? {
+        guard var battle, battle.selectedAnswer == nil, hp > 0, battle.enemyHP > 0,
+              let question = battle.currentQuestion, question.choices.indices.contains(index) else { return nil }
+        let correct = index == question.correctAnswerIndex
+        battle.selectedAnswer = index
+        if correct { battle.enemyHP = 0 }
+        self.battle = battle
+        return correct
+    }
+
+    /// Developer builds may open any scene, battle, or the chapter ending directly.
+    @discardableResult
+    mutating func moveToStageForDebug(_ index: Int) -> Bool {
+        guard (0...ChapterTwoStage.all.count).contains(index) else { return false }
+        stageIndex = index
+        page = 0
+        hp = 100
+        battle = nil
+        return true
+    }
+#endif
+
     mutating func advanceBattle() -> ChapterTwoBattleStep {
         guard var battle, battle.selectedAnswer != nil else { return .unavailable }
         if hp == 0 {

@@ -32,9 +32,14 @@ struct StoryUserQuizView: View {
     @State private var incorrectAnswerCount: Int = 0
     @State private var correctAnswerCount: Int = 0
     @State private var leagueSessionId = UUID().uuidString
+    @State private var learningSessionUserID: String?
+    @State private var battleStartPosition: Int?
+    @State private var hasPersistedQuizStats = false
     @State private var hasLoggedLearningSetStart = false
     @State private var hasInitializedBattle = false
     @State private var isBattleReady = false
+    @State private var battleLoadFailed = false
+    @State private var battleLoadRequestID = UUID()
     @State private var isBattleVisible = false
     @State private var countdownValue: Int = 3
     @State private var showCountdown: Bool = false
@@ -84,7 +89,9 @@ struct StoryUserQuizView: View {
     @State private var navigateToQuizResult = false
     @State private var victoryFlag = false
     @ObservedObject var interstitial: Interstitial
+    @State private var battleRewardMultiplier = 1
     @State private var rewardFlag: Int = 0
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.presentationMode) var presentationMode
     var user: User
     @State private var hasHandledCompletion = false
@@ -102,7 +109,60 @@ struct StoryUserQuizView: View {
     }
     
     var body: some View {
-        NavigationStack{
+        NavigationStack {
+            // 結果は戦闘の終了状態として表示し、広告でナビゲーションが戻っても問題を再表示しない。
+            if navigateToQuizResultView {
+                battleResult
+            } else if quizzes.isEmpty {
+                VStack(spacing: 16) {
+                    Text("問題を読み込めませんでした")
+                    Button("ダンジョンに戻る") { isPresenting = false }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                battleContent
+            }
+        }
+        .navigationBarBackButtonHidden(true)
+        .onChange(of: canRunQuestionTimer) { canRun in
+            if canRun { resumeTimer() } else { pauseTimer() }
+        }
+    }
+
+    /// A question only runs while the player can interact with it.
+    private var canRunQuestionTimer: Bool {
+        isBattleVisible && isBattleReady && isPresenting && scenePhase == .active
+            && learningSessionUserID != nil && authManager.currentUserId == learningSessionUserID
+            && !showCompletionMessage && !navigateToQuizResultView && !hasAnswered
+            && !showCountdown && !showExplanationModal && !showHomeModal
+            && !showSubFlag && !showModal && !showAlert && tutorialNum == 0
+    }
+
+    private var battleResult: some View {
+        StoryQuizResultView(
+            results: quizResults,
+            authManager: authManager,
+            isPresenting: $isPresenting,
+            navigateToQuizResultView: $navigateToQuizResultView,
+            playerExperience: playerExperience,
+            playerMoney: playerMoney,
+            itemRewards: [],
+            elapsedTime: quizLevel == .timeBeginner ? self.elapsedTime ?? 0 : 0,
+            quizLevel: quizLevel,
+            victoryFlag: $victoryFlag,
+            isUserStoryFlag: .constant(true),
+            viewModel: viewModel,
+            interstitial: interstitial,
+            sourceQuestions: quizzes,
+            battleID: leagueSessionId,
+            battleUserID: learningSessionUserID,
+            battleStartPosition: battleStartPosition,
+            rewardMultiplier: battleRewardMultiplier
+        )
+        .navigationBarBackButtonHidden(true)
+    }
+
+    private var battleContent: some View {
         ZStack{
             Image("\(backgroundName)")
                  .resizable()
@@ -137,43 +197,45 @@ struct StoryUserQuizView: View {
                 }
                 .padding(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 8) {
-                    Spacer(minLength: 0)
+                QuizBattleReadingLayout(metrics: layout) {
                     // 学習モード(QuizView)と同じ問題カード。○/×マークはカード内で描画される
                     QuestionCardView(
                         question: currentQuiz.question,
                         selectedAnswerIndex: selectedAnswerIndex,
                         correctAnswerIndex: currentQuiz.correctAnswerIndex,
-                        maximumHeight: layout.questionMaximumHeight
+                        maximumHeight: .infinity
                     )
                     .background(GeometryReader { geometry in
                         Color.clear.preference(key: ViewPositionKey0.self, value: [geometry.frame(in: .global)])
                     })
                     .padding(.horizontal, 16)
-                    Spacer(minLength: 0)
-                    ZStack{
-                        VStack() {
-                            ZStack{
+                    .layoutValue(key: QuizReadingRoleKey.self, value: .question)
+                    QuizReadingMonsterView(maximumSize: layout.monsterSize) { monsterSize in
+                        ZStack{
+                            VStack() {
                                 ZStack{
-                                    QuizMonsterImpactView(
-                                        imageName: user.avatars.first?["name"] as? String ?? "",
-                                        width: layout.monsterSize,
-                                        impact: attackImpact
-                                    )
-                                    // 敵キャラを倒した
-                                    if showMonsterDownImage && monsterHP <= 0 {
-                                        Image("倒す")
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(height:80)
+                                    ZStack{
+                                        QuizMonsterImpactView(
+                                            imageName: user.avatars.first?["name"] as? String ?? "",
+                                            width: monsterSize,
+                                            impact: attackImpact,
+                                            isIdleEnabled: monsterHP > 0 && !showCompletionMessage,
+                                            isMotionEnabled: !showHomeModal && !showExplanationModal && !showCompletionMessage
+                                        )
+                                        // 敵キャラを倒した
+                                        if showMonsterDownImage && monsterHP <= 0 {
+                                            Image("倒す")
+                                                .resizable()
+                                                .scaledToFit()
+                                                .frame(height:80)
+                                        }
                                     }
+
                                 }
-                                
                             }
                         }
                     }
-                    .frame(height: layout.monsterSize)
-                    if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel != .incorrectInfoAnswer && quizLevel != .incorrectAppliedAnswer {
+if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel != .incorrectInfoAnswer && quizLevel != .incorrectAppliedAnswer {
                         ZStack{
                             VStack{
                                 HStack{
@@ -188,7 +250,7 @@ struct StoryUserQuizView: View {
                                 }
                                 .padding(.horizontal)
                                     HStack{
-                                        Image(avator.isEmpty ? "defaultIcon" : (avator.first?["name"] as? String) ?? "")
+                                        Image(otomo: avator.isEmpty ? "defaultIcon" : (avator.first?["name"] as? String) ?? "")
                                             .resizable()
                                             .scaledToFit()
                                             .frame(height:30)
@@ -204,7 +266,7 @@ struct StoryUserQuizView: View {
                                     .padding(.horizontal)
                                     if let activeHelper {
                                         HStack(spacing: 6) {
-                                            Image(activeHelper.avatarName)
+                                            Image(otomo: activeHelper.avatarName)
                                                 .resizable()
                                                 .scaledToFit()
                                                 .frame(width: 24, height: 24)
@@ -223,12 +285,9 @@ struct StoryUserQuizView: View {
                             // 味方がダメージをくらう
                             if let selected = selectedAnswerIndex, selected != currentQuiz.correctAnswerIndex {
                                 if showAttackImage{
-                                    //                                    Image("\(quizLevel)MonsterAttack\(monsterType)")
-                                    Image("beginnerMonsterAttack\(monsterType)")
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(height:90)
-                                        .padding(.bottom, -30)
+                                    QuizPlayerDamageEffectView(sequence: answerCount, damage: monsterAttack,
+                                                               isMotionEnabled: !showHomeModal && !showExplanationModal)
+                                        .offset(y: 15)
                                 }
                             }
                         }
@@ -256,7 +315,8 @@ struct StoryUserQuizView: View {
                         AnswerSelectionView(choices: currentQuiz.choices, correctAnswerIndex: hasAnswered ? currentQuiz.correctAnswerIndex : nil) { index in
                             answerSelectionAction(index: index)
                         }
-                        .disabled(!isBattleReady || showCompletionMessage)
+                        .id(currentQuizIndex)
+                        .disabled(!isBattleReady || showCompletionMessage || hasAnswered || showCountdown || showExplanationModal || (4...7).contains(tutorialNum))
         .onAppear{
             
             showTutorial = true
@@ -301,6 +361,8 @@ struct StoryUserQuizView: View {
                 self.buttonRect3 = positions.first ?? .zero
             }
             }
+            .allowsHitTesting(!showExplanationModal)
+            .accessibilityHidden(showExplanationModal)
             if showExplanationModal {
                 ZStack {
                     Color.black.opacity(0.7).edgesIgnoringSafeArea(.all)
@@ -311,6 +373,8 @@ struct StoryUserQuizView: View {
                             correctAnswer: currentQuiz.choices.indices.contains(currentQuiz.correctAnswerIndex) ? currentQuiz.choices[currentQuiz.correctAnswerIndex] : "",
                             explanation: currentQuiz.explanation, currentQuizIndex: $currentQuizIndex,
                             userFlag: $userFlag, pauseTimer:pauseTimer, startTimer: startTimer,
+                            onContinue: continueAfterExplanation,
+                            onHideExplanation: hideExplanation,
                             bookmarkQuestion: currentQuiz
                         )
                     }else{
@@ -384,6 +448,14 @@ struct StoryUserQuizView: View {
                 )
             }
            
+            if !isBattleReady && !showCompletionMessage {
+                QuizBattleLoadingView(
+                    hasFailed: battleLoadFailed,
+                    onRetry: prepareBattlePlayer,
+                    onExit: { isPresenting = false }
+                )
+            }
+
             if showCountdown {
                    ZStack {
                        // 背景
@@ -396,51 +468,8 @@ struct StoryUserQuizView: View {
                            .bold()
                    }
                }
-            NavigationLink(
-                "",
-                destination: StoryQuizResultView(
-                    results: quizResults,
-                    authManager: authManager,
-                    isPresenting: $isPresenting,
-                    navigateToQuizResultView: $navigateToQuizResultView,
-                    playerExperience: playerExperience,
-                    playerMoney: playerMoney,
-                    itemRewards: [],
-                    elapsedTime: quizLevel == .timeBeginner ? self.elapsedTime ?? 0 : 0,
-                    quizLevel: quizLevel,
-                    victoryFlag: $victoryFlag,
-                    isUserStoryFlag: .constant(true),
-                    viewModel: viewModel,
-                    interstitial: interstitial
-                )
-                .navigationBarBackButtonHidden(true),
-                isActive: $navigateToQuizResultView
-            )
 	    }
         .fontWeight(.bold)
-        .onTapGesture {
-//                audioManager.playSound()
-            if showCountdown == false {
-                if tutorialNum == 4 {
-                    tutorialNum = 5
-                    authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 5) { success in
-                    }
-                } else if tutorialNum == 5 {
-                    tutorialNum = 6
-                    authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 6) { success in
-                    }
-                } else if tutorialNum == 6 {
-                    tutorialNum = 7
-                    authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 7) { success in
-                    }
-                } else if tutorialNum == 7 {
-                    resumeTimer()
-                    tutorialNum = 0
-                    authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 0) { success in
-                    }
-                }
-            }
-        }
         .onAppear {
             isBattleVisible = true
             // 全画面広告の終了などで再表示されても、終了した戦闘は再開しない。
@@ -475,45 +504,10 @@ struct StoryUserQuizView: View {
                 return
             }
             hasInitializedBattle = true
-            startCountdown()
+            if learningSessionUserID == nil { learningSessionUserID = authManager.currentUserId }
+            if battleStartPosition == nil { battleStartPosition = viewModel.userPosition }
             self.monsterType = 1 // すぐに1に戻す
-            authManager.fetchUserInfo { (name, avatar, money, hp, attack, tutorialNum) in
-                self.userName = name ?? ""
-                self.avator = avatar ?? [[String: Any]]()
-                self.userMoney = money ?? 0
-                self.userHp = hp ?? 100
-                self.userAttack = attack ?? 20
-                self.tutorialNum = tutorialNum ?? 0
-                if let additionalAttack = self.avator.first?["attack"] as? Int {
-                    self.userAttack = self.userAttack + additionalAttack
-                }
-                if let additionalHealth = self.avator.first?["health"] as? Int {
-                    self.userMaxHp = self.userHp + additionalHealth
-                }
-                if let additionalHealth = self.avator.first?["health"] as? Int {
-                    self.playerHP = self.userHp + additionalHealth
-                } else {
-                    self.playerHP = self.userHp
-                }
-                if let helper = FriendManager.shared.consumeActiveHelperIfNeeded() {
-                    self.userAttack += helper.attackBonus
-                    self.activeHelper = helper
-                }
-                monsterHP = (user.avatars.first?["health"] as? Int ?? 0) + self.userHp
-                monsterUnderHP = monsterHP
-                monsterAttack = (user.avatars.first?["attack"] as? Int ?? 0) + self.userAttack
-                self.isBattleReady = true
-                if self.tutorialNum == 0 {
-//                        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-                        startTimer() // Viewが表示されたときにタイマーを開始
-//                        }
-                }
-                if self.tutorialNum == 2 {
-                    authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 0) { success in
-                        // データベースのアップデートが成功したかどうかをハンドリング
-                    }
-                }
-            }
+            prepareBattlePlayer()
             self.startTime = Date()
             authManager.fetchUserRewardFlag()
             
@@ -593,11 +587,20 @@ struct StoryUserQuizView: View {
             countdownTimer?.invalidate()
 
             victoryFlag = monsterHP <= 0 && playerHP > 0
+            battleRewardMultiplier = victoryFlag ? max(authManager.rewardFlag, 1) : 1
             if !victoryFlag {
                 playerExperience = 5
                 playerMoney = 5
             }
             persistQuizStatsIfPossible()
+
+            if let userID = learningSessionUserID ?? authManager.currentUserId {
+                authManager.enqueueQuizReward(
+                    sessionID: leagueSessionId, userID: userID,
+                    experience: playerExperience * battleRewardMultiplier,
+                    coins: playerMoney * battleRewardMultiplier
+                )
+            }
 
             if !victoryFlag {
                 authManager.addRankMatchPoints(for: user.id, points: 10, onSuccess: {
@@ -646,15 +649,12 @@ struct StoryUserQuizView: View {
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                guard isPresenting, showCompletionMessage else { return }
                 showModal = false
                 navigateToQuizResultView = true
             }
         }
     }
-//            .navigationViewStyle(StackNavigationViewStyle())
-        .navigationBarBackButtonHidden(true)
-
-}
 }
 struct StoryUserQuizView_Previews: PreviewProvider {
     static var previews: some View {
@@ -673,19 +673,65 @@ struct StoryUserQuizView_Previews: PreviewProvider {
 }
 
 extension StoryUserQuizView {
+    private func prepareBattlePlayer() {
+        guard isPresenting else { return }
+        let requestID = UUID()
+        battleLoadRequestID = requestID
+        battleLoadFailed = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) {
+            guard battleLoadRequestID == requestID, !isBattleReady else { return }
+            battleLoadFailed = true
+        }
+        authManager.fetchDungeonBattlePlayer { (name, avatar, money, hp, attack, tutorialNum) in
+            guard isPresenting, authManager.currentUserId == learningSessionUserID,
+                  battleLoadRequestID == requestID, !battleLoadFailed, !isBattleReady else { return }
+            guard hp != nil, attack != nil else {
+                battleLoadFailed = true
+                return
+            }
+            self.userName = name ?? ""
+            self.avator = avatar ?? [[String: Any]]()
+            self.userMoney = money ?? 0
+            self.userHp = hp ?? 100
+            self.userAttack = attack ?? 20
+            self.tutorialNum = (4...7).contains(tutorialNum ?? 0) ? (tutorialNum ?? 0) : 0
+            if let additionalAttack = self.avator.first?["attack"] as? Int {
+                self.userAttack = self.userAttack + additionalAttack
+            }
+            self.userMaxHp = self.userHp + (self.avator.first?["health"] as? Int ?? 0)
+            if let additionalHealth = self.avator.first?["health"] as? Int {
+                self.playerHP = self.userHp + additionalHealth
+            } else {
+                self.playerHP = self.userHp
+            }
+            if let helper = FriendManager.shared.consumeActiveHelperIfNeeded() {
+                self.userAttack += helper.attackBonus
+                self.activeHelper = helper
+            }
+            monsterHP = max(1, user.userHp + (user.avatars.first?["health"] as? Int ?? 0))
+            monsterUnderHP = monsterHP
+            monsterAttack = max(1, user.userAttack + (user.avatars.first?["attack"] as? Int ?? 0))
+            self.isBattleReady = true
+            if self.tutorialNum == 0 && !showCountdown {
+                startTimer()
+            }
+
+        }
+    }
+
     func pauseTimer() {
         timer?.invalidate()
     }
 
     func resumeTimer() {
-        guard isBattleVisible, isBattleReady, !showCompletionMessage else { return }
-        timer?.invalidate()
+        pauseTimer()
+        guard canRunQuestionTimer else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { timer in
-            if remainingSeconds > 0 {
-                remainingSeconds -= 1
-            } else {
+            guard canRunQuestionTimer else { timer.invalidate(); return }
+            remainingSeconds = max(0, remainingSeconds - 1)
+            if remainingSeconds == 0 {
                 timer.invalidate()
-                playerHP -= monsterAttack
+                playerHP = max(0, playerHP - monsterAttack)
                 moveToNextQuiz()
             }
         }
@@ -726,18 +772,10 @@ extension StoryUserQuizView {
     }
 
     func startTimer() {
-        guard isBattleVisible, isBattleReady, !showCompletionMessage else { return }
-        timer?.invalidate()
+        // Reset the next question even when a menu or the inactive app keeps it paused.
+        pauseTimer()
         remainingSeconds = currentQuiz.recommendedTimeLimit
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { timer in
-            if remainingSeconds > 0 {
-                remainingSeconds -= 1
-            } else {
-                timer.invalidate()
-                playerHP -= monsterAttack
-                moveToNextQuiz()
-            }
-        }
+        resumeTimer()
     }
 
     func moveToNextQuiz() {
@@ -763,8 +801,8 @@ extension StoryUserQuizView {
             if currentQuizIndex + 1 < quizzes.count {
                 currentQuizIndex += 1
                 selectedAnswerIndex = nil
-                startTimer()
                 hasAnswered = false
+                startTimer()
             } else {
                 showCompletionMessage = true
                 timer?.invalidate()
@@ -776,6 +814,7 @@ extension StoryUserQuizView {
             } else {
                 currentQuizIndex += 1
                 selectedAnswerIndex = nil
+                hasAnswered = false
                 startTimer()
             }
             hasAnswered = false
@@ -814,15 +853,40 @@ extension StoryUserQuizView {
             onSkip: {
                 generateHapticFeedback()
                 tutorialNum = 0
+                resumeTimer()
                 authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 0) { _ in }
             }
         )
+        .onTapGesture {
+            guard !showCountdown, (4...7).contains(tutorialNum) else { return }
+            tutorialNum = tutorialNum == 7 ? 0 : tutorialNum + 1
+            if tutorialNum == 0 { resumeTimer() }
+            authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: tutorialNum) { _ in }
+        }
+    }
+
+    private func continueAfterExplanation() {
+        guard showExplanationModal, isPresenting, !showCompletionMessage else { return }
+        showExplanationModal = false
+        currentQuizIndex += 1
+        selectedAnswerIndex = nil
+        hasAnswered = false
+        startTimer()
+    }
+
+    private func hideExplanation() {
+        continueAfterExplanation()
+        showAlert = true
+        pauseTimer()
     }
 
     func answerSelectionAction(index: Int) {
-        guard isBattleReady, !showCompletionMessage, !hasAnswered, quizzes.indices.contains(currentQuizIndex) else { return }
+        guard isBattleReady, !showCompletionMessage, !hasAnswered, !showExplanationModal, quizzes.indices.contains(currentQuizIndex) else { return }
 
+        guard canRunQuestionTimer, currentQuiz.choices.indices.contains(index),
+              currentQuiz.choices.indices.contains(currentQuiz.correctAnswerIndex) else { return }
         selectedAnswerIndex = index
+        hasAnswered = true
         timer?.invalidate()
 
         let isAnswerCorrect = selectedAnswerIndex == currentQuiz.correctAnswerIndex
@@ -831,6 +895,8 @@ extension StoryUserQuizView {
             let boostedAttack = max(Int((Double(userAttack) * viewModel.consumeAttackBoostMultiplier()).rounded()), userAttack)
             audioManager.playCorrectSound()
             DispatchQueue.main.asyncAfter(deadline: .now() + QuizAttackImpact.delay) {
+                guard isPresenting, !showCompletionMessage,
+                      authManager.currentUserId == learningSessionUserID else { return }
                 audioManager.playAttackSound()
                 correctAnswerCount += 1
                 incorrectCount -= 1
@@ -850,6 +916,8 @@ extension StoryUserQuizView {
                 GuildManager.shared.attackRaidBossIfPossible(damage: boostedAttack)
                 if monsterHP <= 0 {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        guard isPresenting, !showCompletionMessage,
+                              authManager.currentUserId == learningSessionUserID else { return }
                         audioManager.playDownSound()
                         showMonsterDownImage = true
                     }
@@ -883,6 +951,8 @@ extension StoryUserQuizView {
             }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                guard isPresenting, !showCompletionMessage,
+                      authManager.currentUserId == learningSessionUserID else { return }
                 moveToNextQuiz()
                 showMonsterDownImage = false
                 if monsterHP <= 0 && !showCompletionMessage {
@@ -912,11 +982,15 @@ extension StoryUserQuizView {
             answerCount += 1
             audioManager.playUnCorrectSound()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard isPresenting, !showCompletionMessage,
+                      authManager.currentUserId == learningSessionUserID else { return }
                 audioManager.playMonsterAttackSound()
                 playerHP -= monsterAttack
                 showAttackImage = true
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard isPresenting, !showCompletionMessage,
+                      authManager.currentUserId == learningSessionUserID else { return }
                 moveToNextQuiz()
             }
         }
@@ -934,7 +1008,9 @@ extension StoryUserQuizView {
     }
 
     func saveIncorrectAnswer(_ answer: IncorrectAnswer) {
-        ReviewScheduleService.saveIncorrectAnswer(answer)
+        ReviewScheduleService.syncLocalReview(QuizQuestion(question: answer.quizQuestion, choices: answer.choices,
+            correctAnswerIndex: answer.correctAnswerIndex, explanation: answer.explanation,
+            sourceQuizLevel: answer.sourceQuizLevel), userId: answer.userId, subscribed: true)
     }
 
     func saveIncorrectITAnswer(_ answer: IncorrectAnswer) {
@@ -973,9 +1049,11 @@ extension StoryUserQuizView {
     }
 
     private func persistQuizStatsIfPossible() {
-        guard let userId = authManager.currentUserId else { return }
-        RateManager.shared.updateQuizData(userId: userId, quizType: quizLevel, newCorrectAnswers: correctAnswerCount, newTotalAnswers: answerCount)
-        RateManager.shared.updateAnswerData(userId: userId, quizType: quizLevel, newTotalAnswers: answerCount)
+        guard !hasPersistedQuizStats, let userId = learningSessionUserID ?? authManager.currentUserId,
+              authManager.currentUserId == userId,
+              RateManager.shared.recordQuizSession(userId: userId, quizType: quizLevel, sessionId: leagueSessionId,
+                                                   correctAnswers: correctAnswerCount, totalAnswers: answerCount) else { return }
+        hasPersistedQuizStats = true
         WeeklyLeagueService.shared.recordQuizResult(
             userId: userId,
             context: WeeklyLeagueQuizContext(

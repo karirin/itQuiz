@@ -110,7 +110,7 @@ struct ITManagerListView: View {
         .onChange(of: isPresentingQuizTechnology) { _ in refreshIncorrectCount() }
         .onChange(of: isPresentingQuizManagement) { _ in refreshIncorrectCount() }
         .onChange(of: isPresentingQuizIncorrect) { _ in refreshIncorrectCount() }
-        .gesture(swipeBackGesture)
+        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .fullScreenCover(isPresented: $preFlag) {
             PreView(
                 audioManager: audioManager,
@@ -546,14 +546,7 @@ struct ITManagerListView: View {
     }
     
     // MARK: - Gestures
-    private var swipeBackGesture: some Gesture {
-        DragGesture()
-            .onEnded { value in
-                if value.translation.width > 80 {
-                    presentationMode.wrappedValue.dismiss()
-                }
-            }
-    }
+
     
     // MARK: - Setup
     private func finishGuidedQuizDismissal() {

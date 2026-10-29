@@ -194,29 +194,32 @@ struct LoginBonusModernView: View {
     
     // MARK: - Background
     private var backgroundLayer: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.07, green: 0.07, blue: 0.14),
-                    Color(red: 0.1, green: 0.08, blue: 0.18),
-                    Color(red: 0.06, green: 0.06, blue: 0.12)
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            ).ignoresSafeArea()
-            
-            Circle()
-                .fill(RadialGradient(colors: [Color.yellow.opacity(0.08), .clear], center: .center, startRadius: 0, endRadius: 200))
-                .frame(width: 400, height: 400).offset(x: -50, y: -200)
-                .scaleEffect(backgroundPulse ? 1.1 : 0.9)
-                .animation(.easeInOut(duration: 3).repeatForever(autoreverses: true), value: backgroundPulse)
-            
-            Circle()
-                .fill(RadialGradient(colors: [Color.orange.opacity(0.06), .clear], center: .center, startRadius: 0, endRadius: 180))
-                .frame(width: 360, height: 360).offset(x: 100, y: 300)
-                .scaleEffect(backgroundPulse ? 0.9 : 1.1)
-                .animation(.easeInOut(duration: 4).repeatForever(autoreverses: true), value: backgroundPulse)
-            
-            LoginBonusParticleView().opacity(0.6)
+        LinearGradient(
+            colors: [
+                Color(red: 0.07, green: 0.07, blue: 0.14),
+                Color(red: 0.1, green: 0.08, blue: 0.18),
+                Color(red: 0.06, green: 0.06, blue: 0.12)
+            ],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+        .ignoresSafeArea()
+        // 装飾の円は画面幅（SEは375pt）より大きいので、overlayに置いてレイアウトの幅に影響させない。
+        .overlay {
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [Color.yellow.opacity(0.08), .clear], center: .center, startRadius: 0, endRadius: 200))
+                    .frame(width: 400, height: 400).offset(x: -50, y: -200)
+                    .scaleEffect(backgroundPulse ? 1.1 : 0.9)
+                    .animation(.easeInOut(duration: 3).repeatForever(autoreverses: true), value: backgroundPulse)
+
+                Circle()
+                    .fill(RadialGradient(colors: [Color.orange.opacity(0.06), .clear], center: .center, startRadius: 0, endRadius: 180))
+                    .frame(width: 360, height: 360).offset(x: 100, y: 300)
+                    .scaleEffect(backgroundPulse ? 0.9 : 1.1)
+                    .animation(.easeInOut(duration: 4).repeatForever(autoreverses: true), value: backgroundPulse)
+
+                LoginBonusParticleView().opacity(0.6)
+            }
         }
     }
     

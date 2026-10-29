@@ -1,0 +1,32 @@
+flowchart TD
+    MENU["学習モード"] --> EXAM["資格を選ぶ"]
+    EXAM --> AREA["分野を選ぶ"]
+    AREA --> QUIZ["問題演習"]
+    DAILY["ホームの今日の学習"] --> SESSION["当日の問題集合を開始または再開"]
+    SESSION --> QUIZ
+    QUIZ --> ANSWER["回答と端末保存"]
+    ANSWER --> EXPLAIN["正誤と解説"]
+    EXPLAIN -->|問題が残る| QUIZ
+    EXPLAIN -->|終了| RESULT["結果と報酬状態"]
+    RESULT -->|閉じる| ORIGIN["開始元へ戻る"]
+    RESULT --> SHARE["Androidの共有画面"]
+    SHARE --> RESULT
+    AREA --> MISTAKES["資格別の誤答復習"]
+    MISTAKES --> ACCESS{"無料枠または加入を確認"}
+    ACCESS -->|利用可能| QUIZ
+    ACCESS -->|上限| PAY["プレミアム案内"]
+    ANALYSIS["分析タブ"] --> BASIC["試験別の基本分析"]
+    BASIC -->|加入中| DETAIL["詳細分析と苦手分野"]
+    BASIC -->|アップグレード| PAY
+    DETAIL --> FOCUS["集中特訓"]
+    FOCUS --> QUIZ
+    MENU -. 開発 .-> REVIEW["共通の苦手克服ホーム"]
+    RESULT -. 開発かつ対象誤答 .-> REVIEW
+    REVIEW --> DUE["予定の復習と克服図鑑"]
+    DUE --> ACCESS
+    REVIEW --> TOPIC["テーマ説明"]
+    TOPIC --> PRACTICE["類題の練習または後日の確認"]
+    PRACTICE --> TOPICRESULT["テーマ結果"]
+    TOPICRESULT --> REVIEW
+    TOPIC -->|利用範囲外| PAY
+    PAY -->|購入または閉じる| ORIGIN

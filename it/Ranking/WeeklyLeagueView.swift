@@ -1059,8 +1059,8 @@ struct WeeklyLeagueMemberRow: View {
 
     private var avatar: some View {
         Group {
-            if UIImage(named: member.avatarName) != nil {
-                Image(member.avatarName)
+            if UIImage(named: OtomoArtwork.imageName(for: member.avatarName)) != nil {
+                Image(otomo: member.avatarName)
                     .resizable()
                     .scaledToFit()
             } else {
@@ -2291,8 +2291,8 @@ private struct WeeklyLeagueChallengePreparationSheet: View {
 
     private func avatar(_ imageName: String?) -> some View {
         Group {
-            if let imageName, UIImage(named: imageName) != nil {
-                Image(imageName)
+            if let imageName, UIImage(named: OtomoArtwork.imageName(for: imageName)) != nil {
+                Image(otomo: imageName)
                     .resizable()
                     .scaledToFit()
             } else {

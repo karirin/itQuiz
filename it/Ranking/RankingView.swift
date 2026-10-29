@@ -447,7 +447,7 @@ struct RankingCard: View {
         HStack(spacing: 14) {
             rankBadge
             
-            Image(avatarName)
+            Image(otomo: avatarName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 46, height: 46)
@@ -731,7 +731,7 @@ struct RankingView: View {
         }).buttonStyle(.plain)
         .navigationTitle("ランキング")
         .navigationBarTitleDisplayMode(.inline)
-        .gesture(DragGesture().onEnded { value in if value.translation.width > 80 { presentationMode.wrappedValue.dismiss() } })
+        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .onAppear { viewModel.loadBaseRankingsIfNeeded() }
     }
 }

@@ -134,11 +134,13 @@ enum Glossary {
     }
 
     /// 用語名・読み・定義から探す。カタカナで入力しても読みに当たる。
-    static func search(_ query: String) -> [GlossaryTerm] {
+    static func search(_ query: String, subscribed: Bool = false) -> [GlossaryTerm] {
         let needle = normalized(query)
         guard !needle.isEmpty else { return [] }
         let hits = all.filter {
-            normalized($0.term).contains(needle) || $0.reading.contains(needle) || normalized($0.summary).contains(needle)
+            normalized($0.term).contains(needle) || $0.reading.contains(needle)
+                || (LearningLibraryAccessPolicy.canReadTerm($0.id, subscribed: subscribed)
+                    && normalized($0.summary).contains(needle))
         }
         // 用語名・読みで当たったものを先に出す。
         return hits.sorted { lhs, rhs in

@@ -283,6 +283,28 @@ struct AdventureProgress: Codable, Equatable {
         return correct
     }
 
+#if DEBUG
+    /// Developer builds never take damage and defeat the enemy with one correct answer.
+    @discardableResult
+    mutating func answerForDebug(_ index: Int) -> Bool? {
+        guard var next = battle, next.selectedAnswer == nil, next.enemyHP > 0, hp > 0,
+              let question = next.currentQuestion, question.choices.indices.contains(index) else { return nil }
+        let correct = index == question.correctAnswerIndex
+        next.selectedAnswer = index
+        if correct { next.enemyHP = 0 }
+        battle = next
+        return correct
+    }
+
+    /// Restores a developer save that was defeated before infinite health existed.
+    @discardableResult
+    mutating func restoreHealthForDebug() -> Bool {
+        guard battle == nil, hp < maximumHP else { return false }
+        hp = maximumHP
+        return true
+    }
+#endif
+
     mutating func advanceBattle() -> AdventureBattleStep {
         guard var next = battle, next.selectedAnswer != nil else { return .unavailable }
         if hp == 0 {

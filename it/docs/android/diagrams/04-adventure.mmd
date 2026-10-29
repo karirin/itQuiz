@@ -1,0 +1,29 @@
+flowchart TD
+    HOME["ホーム"] -->|接続確認| DUNGEON["ダンジョンマップ"]
+    DUNGEON --> TILE{"移動先のイベント"}
+    TILE -->|宝箱| CHEST["報酬と取得確認"]
+    TILE -->|敵またはボス| DBATTLE["ダンジョン戦闘"]
+    TILE -->|ライバル| RIVAL["遭遇戦"]
+    CHEST --> DUNGEON
+    DBATTLE --> DRESULT["戦闘結果と報酬"]
+    RIVAL --> DRESULT
+    DRESULT --> DUNGEON
+    HOME -->|接続確認| MAP["第1章の絵本マップ"]
+    MAP --> NODE["地点と行動を選ぶ"]
+    NODE --> DIALOGUE["未読の物語"]
+    DIALOGUE --> EVENT["探索 宝箱 戦闘"]
+    NODE -->|会話不要| EVENT
+    EVENT -->|戦闘| ABATTLE["冒険の問題と解説"]
+    ABATTLE -->|継続| ABATTLE
+    ABATTLE -->|最後の解説終了| AD["広告の表示可否を判定"]
+    AD -->|終了または表示不可| ARESULT["勝敗と報酬"]
+    ARESULT --> MAP
+    EVENT -->|探索完了| MAP
+    MAP --> MENU["冒険メニュー"]
+    MENU --> SUB["世界地図 持ち物 読み返し 地図操作"]
+    SUB --> MAP
+    SUB -->|第1章クリア済み| CH2["第2章の会話と戦闘"]
+    EVENT -->|港町から第2章へ| CH2
+    CH2 --> CH2SAVE["ページ 回答 HPを保存"]
+    CH2SAVE -->|続きあり| CH2
+    CH2SAVE -->|章クリアまたは退出| MAP

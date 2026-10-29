@@ -66,6 +66,11 @@ struct GuerrillaLobbyView: View {
         }
         .navigationBarBackButtonHidden(true)
         .navigationBarItems(leading: backButton)
+        .interactiveSwipeBackEnabled(onBack: {
+            audioManager.playCancelSound()
+            guerrillaManager.stopObserving()
+            isPresenting = false
+        })
         .navigationTitle("ゲリラボス")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -287,7 +292,7 @@ struct GuerrillaLobbyView: View {
                                         .foregroundColor(.white.opacity(0.4))
                                 )
                         } else {
-                            Image(displayAvatarName)
+                            Image(otomo: displayAvatarName)
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: 36, height: 36)

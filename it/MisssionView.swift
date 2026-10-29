@@ -141,7 +141,6 @@ struct MissionView: View {
         .navigationTitle("ミッション")
         .navigationBarTitleDisplayMode(.inline)
         .appNavigationBackButton()
-        .interactiveSwipeBackEnabled()
         .onAppear {
             loadMissions()
             startTimer()

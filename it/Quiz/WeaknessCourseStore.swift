@@ -25,6 +25,7 @@ final class WeaknessCourseStore: ObservableObject {
     private var pendingImports: [String: QuizQuestion] = [:]
     private var backgroundObserver: AnyCancellable?
     private var foregroundObserver: AnyCancellable?
+    private var entitlementObserver: AnyCancellable?
 
     init(defaults: UserDefaults = .standard, syncEnabled: Bool = true) {
         self.defaults = defaults
@@ -33,6 +34,17 @@ final class WeaknessCourseStore: ObservableObject {
             .sink { [weak self] _ in Task { @MainActor in self?.sync() } }
         foregroundObserver = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
             .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }
+        if syncEnabled {
+            entitlementObserver = AppState.shared.$hasResolvedSubscriptionState
+                .combineLatest(AppState.shared.$isSubscribed)
+                .sink { [weak self] _ in
+                    // @Published emits before the stored value changes.
+                    Task { @MainActor in
+                        self?.validateActiveSession()
+                        self?.persist()
+                    }
+                }
+        }
     }
 
     func configure(userID: String?) {
@@ -119,6 +131,17 @@ final class WeaknessCourseStore: ObservableObject {
         WeaknessCourseCatalog.topics.filter { state.cloud.progress[$0.id]?.stage == .mastered }
     }
 
+    func openIntroduction(topic: WeaknessCourseTopic, subscribed: Bool) {
+        guard userID != nil else { return }
+        let wasUnclaimed = state.cloud.freeClaim == nil
+        guard state.openIntroduction(topic: topic, subscribed: subscribed, now: Date()) else { return }
+        if wasUnclaimed && !subscribed {
+            persist()
+            sync()
+            CourseAnalytics.log("course_trial_start", topicID: topic.id)
+        }
+    }
+
     func begin(topic: WeaknessCourseTopic, subscribed: Bool) -> CourseSession? {
         guard userID != nil else { return nil }
         let wasUnclaimed = state.cloud.freeClaim == nil
@@ -192,6 +215,7 @@ final class WeaknessCourseStore: ObservableObject {
                     guard let remote else { self.reportSyncFailure(); return }
                     self.acknowledged = remote
                     self.state.cloud = self.state.cloud.merging(remote)
+                self.state.refreshQuestionContent()
                     self.cloudLoaded = true
                     let imports = self.pendingImports.sorted { $0.key < $1.key }.map(\.value)
                     self.pendingImports = [:]
@@ -229,6 +253,7 @@ final class WeaknessCourseStore: ObservableObject {
                 guard let remote = result.state else { failed = true; continue }
                 self.acknowledged = self.acknowledged.merging(remote)
                 self.state.cloud = self.state.cloud.merging(remote)
+                self.state.refreshQuestionContent()
             }
             self.validateActiveSession()
             self.persist()
@@ -241,11 +266,8 @@ final class WeaknessCourseStore: ObservableObject {
     }
 
     private func validateActiveSession() {
-        guard let active = state.activeSession else { return }
-        if state.cloud.progress[active.topicID]?.updatedAt != active.progressUpdatedAtStart
-            || !state.cloud.canAccess(active.topicID, subscribed: AppState.shared.isSubscribed) {
-            state.activeSession = nil
-        }
+        state.validateActiveSession(subscribed: AppState.shared.isSubscribed,
+                                    subscriptionResolved: AppState.shared.hasResolvedSubscriptionState)
     }
 
     private func canContinueSync(request: UUID, userID: String) -> Bool {
@@ -278,7 +300,8 @@ final class WeaknessCourseStore: ObservableObject {
                 case let .progress(_, incoming):
                     let old = CourseCloudCodec.decode(CourseProgress.self, from: data.value)
                     guard isEmpty || old != nil else { return .abort() }
-                    let value = old.map { $0.updatedAt >= incoming.updatedAt ? $0 : incoming } ?? incoming
+                    var value = old.map { $0.updatedAt >= incoming.updatedAt ? $0 : incoming } ?? incoming
+                    value.refreshQuestionContent()
                     guard let encoded = CourseCloudCodec.encode(value) else { return .abort() }
                     data.value = encoded
                 case let .claim(incoming):

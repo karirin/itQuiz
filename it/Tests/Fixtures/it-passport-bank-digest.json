@@ -1,18 +1,82 @@
 {
   "basic": {
     "count": 156,
-    "sha256": "a3bd04763ecb5c96f2175405685928ad06f4833153ac48c9cbcb5cfefe196673"
+    "sha256": "81bf252df31a227fa3b4152b6385fd4b6ad250c6355807287ecb1b819c69e32d",
+    "preservedEditorialIDs": {
+      "it.39f3092d688f25189136cec0": "it.81badc8090217681c8fe2458",
+      "it.7f964657ac68ea3e063f95a0": "it.0abc6c2330db01481a7bb874",
+      "it.f293faea2109847d1fa19f31": "it.07f62dce63db4583f3e89b5f",
+      "it.b9db4aa199ef193e949c2ccc": "it.3c9b612efa5fc6f730c5679d",
+      "it.62418826bd4aa1e895d77c26": "it.23ac1d379e7784f0a8208306",
+      "it.f57599e43d5ce54960c5f415": "it.a855ec95cde5007008920e9a",
+      "it.d4c55615287f4c1212406c25": "it.60103acfaf037011b9bf6df7",
+      "it.147e545edbb549e544f5389e": "it.e3948a82f84bcdb4f5466b56",
+      "it.12c566390f64997805cd3d96": "it.0e0a3ed558ec7963237f640d",
+      "it.18d2281d067e5b0da8a9f7dd": "it.43419b8ed93221f89866899d",
+      "it.4b542cbbd789ebacb6020138": "it.7fc8a018343e1ff67f139c1c",
+      "it.e880639e063de3a29d540a19": "it.7a978fbdaee98b4f8bd25ba1",
+      "it.1da403d88a5f0cfabca1d6dd": "it.619771b87c50aca2cf10c15d",
+      "it.16a25a239ec2d3857c497eff": "it.5c52b7c11f037fedb0696c30",
+      "it.f2f938378c996d3ef142a56b": "it.8824f83719d100bf8511c933",
+      "it.de4e5b80cacaf01b1b0c7660": "it.bb3762f520ade34470835179",
+      "it.0493ca969aad2419e4212e47": "it.9478a27252f92d4233341bbb",
+      "it.a0887f7aeaf7b011674c8f28": "it.c85953b87ec71024eaf78ffe",
+      "it.e92919fe8efb8cb84005db4b": "it.3294c43ce36ded2bd5a4823e",
+      "it.1d9f91d6f1567845850e3393": "it.341b7343e87cb24bcbf18870",
+      "it.d745b368c131b36cf4d75532": "it.caa2bf38364d73317e948206",
+      "it.75d6342bedf19309ee469965": "it.ede0ee2c66eecf7ff839cabc",
+      "it.0a7d17c008ab8090ae393d00": "it.5aaeb7252dc5b44331bd48d6",
+      "it.69e0a6c3ddd4f95c592e26de": "it.666d987aa95909261d2675a2",
+      "it.3fe97e53f076f8868fb87e2e": "it.257a5d7b75327587422c62f8",
+      "it.ba8ea60052e6e557cad7f097": "it.102fba1d175643654c065507",
+      "it.d8fb7aea3be5f566cc2d8d81": "it.1b785832744b25b2f2d05cc3",
+      "it.a9e5f967e93cd4d326bb4095": "it.01d7ab0a9a92a7cc2eec4b76",
+      "it.c602d978df91f90c8afe526e": "it.1a488a34586b65aeedfcd867",
+      "it.3662ff88013873be080d555f": "it.e4a9438a4067dc3fdf302b2b",
+      "it.339b347ca5a94966c8f391dc": "it.c8c98eb6449502ad68a4eaed",
+      "it.62f0a4eb02566501a92a7f02": "it.b879dde0b1f86033cc6a38c4",
+      "it.78746d06b6fb68ba7111edec": "it.4b2669ef16cfa0b40ec8e2b2",
+      "it.4a100c2984a0657c7a2bf068": "it.8ab8084ef3651cfa755c5b51",
+      "it.d7e1b0e399d7643d8f8cd38d": "it.1895f660d8afb4fcf7c0be5b",
+      "it.9cacf8f73b04268f942a3c2c": "it.e25022af0602c6d3b86c92f5",
+      "it.3bf43ac9da4a9fa131df38d6": "it.8efc160ed3a3ee032865a386",
+      "it.beb0454d92064118e4e4cbbe": "it.31aa6c782932518cdc62b846",
+      "it.4009bd2f4bbb0cb0e8fc3334": "it.c89df9798f9f6aa1263e8076",
+      "it.03df6f94e7b33203004c1ebb": "it.7ad501e7a84856d14d58b454",
+      "it.d4ff9fc6192c56446ea5b80a": "it.8703068d61e9a7499cd8d6ac",
+      "it.99bfb8f7c5f56ad228ef8764": "it.6a3020b4a0c18e6d3b48bbd8",
+      "it.40aaa67088e6f13b3b2e4197": "it.8106740eab9462f1f627c793",
+      "it.17c6c696a65d2824eaae6762": "it.207ed29e13ff47e2304a58bb",
+      "it.e2d0da74398975901a3e36d1": "it.5f10fa9dda7aced3c73eebe9",
+      "it.7d5d082c985ee931e873b2f5": "it.054275cd6dfa6407073be318",
+      "it.b3b055f988462b29ec3ee0b4": "it.79f3699b31642806bceaa150",
+      "it.f901e400f649d00af6b4d6b2": "it.fa78fc17efa7e3251aefaf5c",
+      "it.d4d3c2be38d4f755fcf54c14": "it.c760dbe314778a2de8609f05"
+    }
   },
   "technology": {
     "count": 213,
-    "sha256": "7a8c97cce6c42f8b7a18a1d610ea0cb2b9d118cb4c71a649f41866f38c59d8fc"
+    "sha256": "b81da2d86781f624e3012d1d846c21e8641bcab28c825f88f69c2302d32b1f95",
+    "preservedEditorialIDs": {
+      "it.51af3135ec012d26577d320c": "it.5f08af432d1b5d1955a13e80",
+      "it.feb89e6dd21b4ac73bc6ec03": "it.c881257683b26ba1d30f9ccc",
+      "it.b864803cdc1ebe904e222c58": "it.fa72b0b4751c5a9df6fafa00",
+      "it.0228731706be245f6889aba5": "it.777856c307229791259601d4"
+    }
   },
   "strategy": {
     "count": 258,
-    "sha256": "da07f27fc722d48f86e146ac3c21dfe7a5b88cef91c0acc5f4ee556e0403076d"
+    "sha256": "d22af8b04a1eef8c3e42450798e244d30895b0c668658bb7bf39812f4d375187",
+    "preservedEditorialIDs": {
+      "it.cdc749d8f547d98e21a69b6b": "it.139a3150d4f495fa95d43a0d"
+    }
   },
   "management": {
     "count": 217,
-    "sha256": "cb7d9d65d3f2c9ca6b8940fbe52fe2edd1e561f6355f0ff6bff3bd0cf054dd3f"
+    "sha256": "d6d49d67bdd32bb4e426a8dae3d9608da78f452e73ba0c38616e67385bf8c984",
+    "preservedEditorialIDs": {
+      "it.70db65dfea5da93a483ecb02": "it.5f40a0d8e8595abeb9310778",
+      "it.45da2b42e99d16678238804f": "it.37e0bd771b3a763afa778a2c"
+    }
   }
 }

@@ -8,6 +8,8 @@ struct DeepSeaGachaView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let gachaManager = GachaManager(mode: .deepSea)
+    @State private var coinReadRequestID = UUID()
+    @State private var coinReadError: String?
     @State private var userMoney = 0
     @State private var isDrawing = false
     @State private var summon: DeepSeaGachaDraw?
@@ -45,6 +47,7 @@ struct DeepSeaGachaView: View {
             }
         }
         .allowsHitTesting(!isDrawing)
+        .modifier(CoinBalanceStatusModifier(error: $coinReadError, reload: refreshPlayerResources))
         .onAppear {
             refreshPlayerResources()
             reward.LoadReward()
@@ -108,6 +111,11 @@ struct DeepSeaGachaView: View {
             onTicketDraw: {},
             onRewardAd: {
                 if reward.rewardLoaded { reward.ShowReward() }
+            },
+            batchManager: gachaManager,
+            onBatchCompleted: {
+                refreshPlayerResources()
+                authManager.fetchAvatars { checkCollectionTitle() }
             }
         )
     }
@@ -135,12 +143,12 @@ struct DeepSeaGachaView: View {
         authManager.commitGachaResult(avatar: avatar, coinCost: gachaManager.gachaCost) { success in
             isDrawing = false
             guard success else {
-                activeAlert = authManager.money < gachaManager.gachaCost ? .insufficientCoins : .saveFailed
+                activeAlert = authManager.availableMoney < gachaManager.gachaCost ? .insufficientCoins : .saveFailed
                 refreshPlayerResources()
                 return
             }
 
-            userMoney = authManager.money
+            userMoney = authManager.availableMoney
             audioManager.playSound()
             authManager.recordGachaUsed()
             summon = draw
@@ -149,7 +157,19 @@ struct DeepSeaGachaView: View {
     }
 
     private func refreshPlayerResources() {
-        authManager.getUserMoney { userMoney = $0 }
+        let requestID = UUID()
+        coinReadRequestID = requestID
+        authManager.fetchCoinBalance { result in
+            guard requestID == coinReadRequestID else { return }
+            switch result {
+            case .success(let money):
+                userMoney = money
+                coinReadError = nil
+            case .failure:
+                userMoney = 0
+                coinReadError = "通信状態を確認して、再読み込みしてください。"
+            }
+        }
     }
 
     private func checkCollectionTitle() {

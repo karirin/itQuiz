@@ -3,6 +3,7 @@ import SwiftUI
 /// 用語集のトップ。分野ごとの一覧と検索。
 struct GlossaryHomeView: View {
     @ObservedObject var bookmarks: GlossaryBookmarkStore = .shared
+    @ObservedObject private var appState = AppState.shared
     @State private var query = ""
 
     var body: some View {
@@ -18,12 +19,26 @@ struct GlossaryHomeView: View {
         .background(RecoveryStyle.background)
         .navigationTitle("用語集")
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveSwipeBackEnabled()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "用語を検索")
         .autocorrectionDisabled()
     }
 
     @ViewBuilder
     private var browseSections: some View {
+        if !appState.isSubscribed {
+            Section {
+                NavigationLink {
+                    GlossaryTermListView(title: "無料で読める用語", terms: Glossary.all.filter {
+                        LearningLibraryAccessPolicy.freeGlossaryTermIDs.contains($0.id)
+                    })
+                } label: {
+                    countRow("無料で読める用語", icon: "book", count: LearningLibraryAccessPolicy.freeGlossaryTermIDs.count)
+                }
+            } footer: {
+                Text("各カテゴリの代表的な用語を合計\(LearningLibraryAccessPolicy.freeGlossaryTermIDs.count)語無料公開しています。その他の用語の基本説明・詳しい解説・関連問題はプレミアム限定です。用語のブックマークは10語まで無料です。")
+            }
+        }
         Section {
             NavigationLink {
                 GlossaryTermListView(title: "全ての用語", terms: Glossary.all)
@@ -51,7 +66,7 @@ struct GlossaryHomeView: View {
 
     @ViewBuilder
     private var searchResults: some View {
-        let results = Glossary.search(query)
+        let results = Glossary.search(query, subscribed: appState.isSubscribed)
         if results.isEmpty {
             Text("「\(query)」に当てはまる用語は見つかりませんでした")
                 .font(.subheadline).foregroundStyle(RecoveryStyle.secondaryText)
@@ -96,11 +111,13 @@ struct GlossaryTermListView: View {
         .listStyle(.plain)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveSwipeBackEnabled()
     }
 }
 
 struct GlossaryBookmarkListView: View {
     @ObservedObject var bookmarks: GlossaryBookmarkStore = .shared
+    @ObservedObject private var appState = AppState.shared
 
     var body: some View {
         let terms = bookmarks.terms
@@ -121,6 +138,10 @@ struct GlossaryBookmarkListView: View {
                 .background(RecoveryStyle.background)
             } else {
                 List {
+                    if !appState.isSubscribed {
+                        Text("無料の保存枠：\(terms.count) / \(LearningLibraryAccessPolicy.freeBookmarkLimit)語。プレミアムで無制限に保存できます。")
+                            .font(.subheadline).foregroundStyle(RecoveryStyle.secondaryText)
+                    }
                     ForEach(terms.indices, id: \.self) { index in
                         GlossaryTermRow(terms: terms, index: index, showsSummary: true)
                     }
@@ -130,6 +151,7 @@ struct GlossaryBookmarkListView: View {
         }
         .navigationTitle("ブックマークした用語")
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveSwipeBackEnabled()
     }
 }
 
@@ -138,18 +160,26 @@ struct GlossaryTermRow: View {
     let index: Int
     var showsSummary = false
     @ObservedObject var bookmarks: GlossaryBookmarkStore = .shared
+    @ObservedObject private var appState = AppState.shared
 
     var body: some View {
         let term = terms[index]
+        let canRead = LearningLibraryAccessPolicy.canReadTerm(term.id, subscribed: appState.isSubscribed)
         NavigationLink {
             GlossaryTermDetailView(terms: terms, index: index)
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(term.term).font(.body).foregroundStyle(RecoveryStyle.text)
-                    if showsSummary {
+                    if showsSummary && canRead {
                         Text(term.summary).font(.caption).foregroundStyle(RecoveryStyle.secondaryText)
                             .lineLimit(2)
+                    }
+                    if !canRead {
+                        Label("プレミアム限定", systemImage: "lock.fill")
+                            .font(.caption).foregroundStyle(RecoveryStyle.secondaryText)
+                    } else if !appState.isSubscribed {
+                        Text("無料公開").font(.caption).foregroundStyle(RecoveryTint.theme.main)
                     }
                 }
                 Spacer(minLength: 4)
@@ -163,12 +193,16 @@ struct GlossaryTermRow: View {
 struct GlossaryBookmarkButton: View {
     let term: GlossaryTerm
     @ObservedObject var bookmarks: GlossaryBookmarkStore
+    @ObservedObject private var appState = AppState.shared
+    @State private var showsPremium = false
 
     var body: some View {
         let isBookmarked = bookmarks.isBookmarked(term)
         Button {
             generateHapticFeedback()
-            bookmarks.toggle(term)
+            if !bookmarks.toggle(term, subscribed: appState.isSubscribed) {
+                showsPremium = true
+            }
         } label: {
             Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
                 .foregroundStyle(isBookmarked ? .orange : RecoveryStyle.secondaryText)
@@ -176,6 +210,13 @@ struct GlossaryBookmarkButton: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(isBookmarked ? "\(term.term)のブックマークを外す" : "\(term.term)をブックマークする")
+        .accessibilityHint("無料では用語を10語まで保存できます")
+        .disabled(!appState.hasResolvedSubscriptionState && !isBookmarked
+                  && bookmarks.terms.count >= LearningLibraryAccessPolicy.freeBookmarkLimit)
+        .sheet(isPresented: $showsPremium) {
+            PreView(audioManager: .shared, source: .glossaryBookmarks)
+                .environmentObject(appState)
+        }
     }
 }
 
@@ -184,10 +225,15 @@ struct GlossaryTermDetailView: View {
     let terms: [GlossaryTerm]
     @State var index: Int
     @ObservedObject var bookmarks: GlossaryBookmarkStore = .shared
+    @ObservedObject private var appState = AppState.shared
     @State private var relatedQuestions: [QuizQuestion] = []
     @State private var practiceQuestions: [QuizQuestion]?
+    @State private var showsPremium = false
 
     private var term: GlossaryTerm { terms[index] }
+    private var canReadTerm: Bool {
+        LearningLibraryAccessPolicy.canReadTerm(term.id, subscribed: appState.isSubscribed)
+    }
     /// 1回に解く問題の数。
     private static let practiceLimit = 10
 
@@ -201,15 +247,19 @@ struct GlossaryTermDetailView: View {
                     RecoveryTagRow(tags: [RecoveryTag(text: term.category.field.rawValue, tint: .neutral),
                                           RecoveryTag(text: term.category.rawValue, icon: "book", tint: .theme)])
                 }
-                RecoveryCard {
-                    Text(term.summary).font(.body.weight(.semibold)).foregroundStyle(RecoveryStyle.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !term.detail.isEmpty {
-                        Text(term.detail).font(.body).foregroundStyle(RecoveryStyle.secondaryText)
+                if canReadTerm {
+                    RecoveryCard {
+                        Text(term.summary).font(.body.weight(.semibold)).foregroundStyle(RecoveryStyle.text)
                             .fixedSize(horizontal: false, vertical: true)
+                        if !term.detail.isEmpty {
+                            Text(term.detail).font(.body).foregroundStyle(RecoveryStyle.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    relatedCard
+                } else {
+                    lockedCard
                 }
-                relatedCard
             }
             .padding(20)
             .frame(maxWidth: 640)
@@ -223,21 +273,52 @@ struct GlossaryTermDetailView: View {
         }
         .navigationTitle(term.term)
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveSwipeBackEnabled()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 GlossaryBookmarkButton(term: term, bookmarks: bookmarks)
             }
         }
-        .task(id: term.id) { relatedQuestions = Glossary.relatedQuestions(for: term) }
+        .task(id: "\(term.id)-\(canReadTerm)") {
+            relatedQuestions = canReadTerm ? Glossary.relatedQuestions(for: term) : []
+        }
+        .onChange(of: canReadTerm) { allowed in
+            if !allowed { practiceQuestions = nil }
+        }
+        .sheet(isPresented: $showsPremium) {
+            PreView(audioManager: .shared, source: .glossary)
+                .environmentObject(appState)
+        }
         .fullScreenCover(isPresented: Binding(
             get: { practiceQuestions != nil },
             set: { if !$0 { practiceQuestions = nil } }
         )) {
-            if let practiceQuestions {
+            if let practiceQuestions, canReadTerm {
                 BookmarkPracticeView(questions: practiceQuestions, store: .shared,
                                      resultNote: "間違えた問題は、しおりボタンでブックマークしておくと見直せます。") {
                     self.practiceQuestions = nil
                 }
+            }
+        }
+    }
+
+    private var lockedCard: some View {
+        RecoveryCard {
+            Label("プレミアム限定の用語", systemImage: "lock.fill")
+                .font(.headline).foregroundStyle(RecoveryStyle.text)
+            Text("この用語の基本説明・詳しい解説・関連問題は、プレミアムで利用できます。")
+                .font(.subheadline).foregroundStyle(RecoveryStyle.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            if appState.hasResolvedSubscriptionState {
+                Button {
+                    showsPremium = true
+                } label: {
+                    Label("プレミアムですべての用語を見る", systemImage: "lock.open.fill")
+                }
+                .buttonStyle(RecoveryPrimaryButtonStyle(tint: .theme))
+            } else {
+                ProgressView("購入状況を確認中")
+                    .task { await appState.refreshSubscriptionState() }
             }
         }
     }
@@ -254,6 +335,7 @@ struct GlossaryTermDetailView: View {
                 Text("\(relatedQuestions.count)問あります。")
                     .font(.subheadline).foregroundStyle(RecoveryStyle.secondaryText)
                 Button {
+                    guard canReadTerm else { return }
                     practiceQuestions = Array(relatedQuestions.shuffled().prefix(Self.practiceLimit))
                 } label: {
                     Label("\(count)問を解いてみる", systemImage: "play.fill")

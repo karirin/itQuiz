@@ -48,8 +48,8 @@ struct MasteredReviewQuestion: Identifiable {
 }
 
 enum ReviewScheduleService {
-    static let incorrectAnswersPath = "IncorrectAnswers"
-    static let masteredAnswersPath = "MasteredAnswers"
+    static let incorrectAnswersPath = ReviewSyncPayload.incorrectPath
+    static let masteredAnswersPath = ReviewSyncPayload.masteredPath
     static let reviewActivityPath = "ReviewActivity"
     private static let testQuestionIdPrefix = "codexReview"
 
@@ -119,7 +119,7 @@ enum ReviewScheduleService {
                         return nil
                     }
                     guard let value = snapshot.value as? [String: Any],
-                          let question = quizQuestion(from: value, id: snapshot.key) else {
+                          let question = quizQuestion(from: value, id: snapshot.key, reference: snapshot.ref) else {
                         return nil
                     }
                     // reviewStage/nextReviewAt がない旧データは、すぐ復習できる状態として扱う。
@@ -209,6 +209,10 @@ enum ReviewScheduleService {
         now: Date = Date(),
         completion: ((Bool) -> Void)? = nil
     ) {
+        guard ReviewStorageKey.isValid(userId), ReviewStorageKey.isValid(questionId) else {
+            completion?(false)
+            return
+        }
         let answerRef = answersReference(userId: userId).child(questionId)
         let nowMilliseconds = milliseconds(from: now)
         answerRef.observeSingleEvent(of: .value) { snapshot in
@@ -262,6 +266,10 @@ enum ReviewScheduleService {
         now: Date = Date(),
         completion: ((Bool) -> Void)? = nil
     ) {
+        guard ReviewStorageKey.isValid(userId), ReviewStorageKey.isValid(questionId) else {
+            completion?(false)
+            return
+        }
         let nowMilliseconds = milliseconds(from: now)
         answersReference(userId: userId).child(questionId).updateChildValues([
             "reviewStage": 0,
@@ -291,7 +299,8 @@ enum ReviewScheduleService {
                           let masteredAt = int64(value["masteredAt"]) else {
                         return nil
                     }
-                    if let source = quizQuestion(from: value, id: snapshot.key) {
+                    let source = quizQuestion(from: value, id: snapshot.key, reference: snapshot.ref)
+                    if let source {
                         var progress = LocalReviewProgress(nextReviewAt: .distantPast)
                         progress.stage = 3
                         progress.nextReviewAt = nil
@@ -300,10 +309,10 @@ enum ReviewScheduleService {
                     }
                     return MasteredReviewQuestion(
                         id: snapshot.key,
-                        question: question,
-                        explanation: explanation,
+                        question: source?.question ?? question,
+                        explanation: source?.explanation ?? explanation,
                         masteredAt: Date(timeIntervalSince1970: TimeInterval(masteredAt) / 1_000),
-                        sourceQuizLevel: value["sourceQuizLevel"] as? String
+                        sourceQuizLevel: source?.sourceQuizLevel ?? value["sourceQuizLevel"] as? String
                     )
                 }
                 .sorted { $0.masteredAt > $1.masteredAt }
@@ -331,32 +340,33 @@ enum ReviewScheduleService {
     }
 
     static func syncLocalReview(_ question: QuizQuestion, userId: String, subscribed: Bool) {
-        guard let record = LocalReviewScheduleStore.records(userID: userId).first(where: {
-            ReviewAccessPolicy.key($0.question) == ReviewAccessPolicy.key(question)
-        }), subscribed || record.remoteID != nil else { return }
-        let id = record.remoteID ?? "local_\(record.id)"
-        var values: [String: Any] = ["quizQuestion": record.question.question,
-            "choices": record.question.choices, "correctAnswerIndex": record.question.correctAnswerIndex,
-            "explanation": record.question.explanation, "reviewStage": record.progress.stage,
-            "lastAnsweredAt": milliseconds(from: record.updatedAt ?? Date())]
-        if let source = record.question.sourceQuizLevel { values["sourceQuizLevel"] = source }
-        if let date = record.progress.nextReviewAt { values["nextReviewAt"] = milliseconds(from: date) }
-        if let date = record.progress.masteredAt { values["masteredAt"] = milliseconds(from: date) }
-        let updates: [String: Any]
-        if record.progress.masteredAt != nil {
-            updates = ["\(incorrectAnswersPath)/\(userId)/\(id)": NSNull(),
-                       "\(masteredAnswersPath)/\(userId)/\(id)": values]
-        } else {
-            updates = ["\(incorrectAnswersPath)/\(userId)/\(id)": values]
+        // Local mutations already persist their revision before reaching this call.
+        // The shared worker also runs after reconnect/relaunch, without reopening a quiz.
+        Task { @MainActor in LearningSyncCoordinator.shared.flush() }
+    }
+
+    static func uploadLocalReview(_ record: LocalScheduledReview, userId: String,
+                                  completion: @escaping (Bool) -> Void) {
+        let storageID = record.remoteID ?? "local_\(record.id)"
+        guard ReviewStorageKey.isValid(userId), ReviewStorageKey.isValid(storageID),
+              record.question.hasValidAnswer else {
+            completion(false)
+            return
         }
-        Database.database().reference().updateChildValues(updates) { error, _ in
-            if error == nil {
-                LocalReviewScheduleStore.attachRemoteID(id, recordID: record.id, userID: userId)
-                if LocalReviewScheduleStore.completedToday(userID: userId) {
-                    reviewActivityReference(userId: userId).child(activityDateKey(from: Date()))
-                        .setValue(["completedAt": milliseconds(from: Date())])
-                }
+        let root = Database.database().reference()
+        if record.contentSyncOnly == true, let id = record.remoteID {
+            // The question may have been mastered on another device since it was
+            // loaded. Patch whichever collection still has it without moving it.
+            let pending = root.child(incorrectAnswersPath).child(userId).child(id)
+            let mastered = root.child(masteredAnswersPath).child(userId).child(id)
+            ReviewQuestionContentService.refreshStoredContent(matching: record.question, reference: pending) { success in
+                guard success else { completion(false); return }
+                ReviewQuestionContentService.refreshStoredContent(matching: record.question, reference: mastered, completion: completion)
             }
+            return
+        }
+        root.updateChildValues(ReviewSyncPayload.updates(for: record, userID: userId)) { error, _ in
+            completion(error == nil)
         }
     }
 
@@ -617,21 +627,9 @@ enum ReviewScheduleService {
         Database.database().reference().child(reviewActivityPath).child(userId)
     }
 
-    private static func quizQuestion(from value: [String: Any], id: String) -> QuizQuestion? {
-        guard let question = value["quizQuestion"] as? String,
-              let choices = value["choices"] as? [String],
-              let correctAnswerIndex = int(value["correctAnswerIndex"]),
-              let explanation = value["explanation"] as? String else {
-            return nil
-        }
-        return QuizQuestion(
-            id: id,
-            question: question,
-            choices: choices,
-            correctAnswerIndex: correctAnswerIndex,
-            explanation: explanation,
-            sourceQuizLevel: value["sourceQuizLevel"] as? String
-        )
+    private static func quizQuestion(from value: [String: Any], id: String,
+                                     reference: DatabaseReference? = nil) -> QuizQuestion? {
+        ReviewQuestionContentService.question(from: value, id: id, reference: reference)
     }
 
     private static func milliseconds(from date: Date) -> Int64 {

@@ -49,6 +49,7 @@ struct QuizITIncorrectAnswerListView: View {
                     }
                     Button("戻る") { isPresenting = false }
                 }.padding(24)
+                .interactiveSwipeBackEnabled(onBack: { isPresenting = false })
             } else if isDataLoaded {
                 // データがロードされたらQuizViewを表示
                 QuizView(
@@ -199,26 +200,12 @@ extension QuizQuestion {
 func fetchITIncorrectAnswers(userId: String, completion: @escaping ([QuizQuestion]) -> Void) {
     let ref = Database.database().reference().child("IncorrectITAnswers").child(userId)
     ref.observeSingleEvent(of: .value) { snapshot in
-        var quizList = [QuizQuestion]()
-        
-        for child in snapshot.children {
-            if let childSnapshot = child as? DataSnapshot,
-               let dict = childSnapshot.value as? [String: Any],
-               let question = dict["quizQuestion"] as? String,
-               let choices = dict["choices"] as? [String],
-               let correctAnswerIndex = dict["correctAnswerIndex"] as? Int,
-               let explanation = dict["explanation"] as? String {
-                let quizId = childSnapshot.key // クイズIDを取得
-                let quiz = QuizQuestion(id: quizId, question: question, choices: choices, correctAnswerIndex: correctAnswerIndex, explanation: explanation)
-                quizList.append(quiz)
-            }
+        let questions = snapshot.children.compactMap { child -> QuizQuestion? in
+            guard let child = child as? DataSnapshot, let value = child.value as? [String: Any] else { return nil }
+            return ReviewQuestionContentService.question(from: value, id: child.key, exam: "it", reference: child.ref)
         }
-        
-        completion(quizList)
-    } withCancel: { _ in
-        // 通信・権限エラーでも端末内の誤答で復習を続けられるようにする。
-        completion([])
-    }
+        completion(questions)
+    } withCancel: { _ in completion([]) }
 }
 
 

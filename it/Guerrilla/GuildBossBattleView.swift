@@ -54,6 +54,7 @@ struct GuildBossBattleView: View {
 
     // エフェクト
     @State private var showAttackImage = false
+    @State private var attackImpact: QuizAttackImpact?
     @State private var showMonsterDownImage = false
     @State private var showIncorrectBackground = false
 
@@ -81,19 +82,24 @@ struct GuildBossBattleView: View {
                     .resizable()
                     .edgesIgnoringSafeArea(.all)
 
-                VStack {
-                    header
-                    Spacer()
+                GeometryReader { geometry in
+                    let layout = QuizBattleLayoutMetrics(
+                        availableHeight: geometry.size.height,
+                        isPad: isIPad()
+                    )
+                    VStack(spacing: 8) {
+                        header
+                            .fixedSize(horizontal: false, vertical: true)
 
-                    if phase == .fighting, let quiz = currentQuiz {
-                        battleContent(quiz: quiz)
-                    }
+                        if phase == .fighting, let quiz = currentQuiz {
+                            ScrollView {
+                                battleContent(quiz: quiz)
+                                    .padding(.vertical, 8)
+                            }
+                            .id(currentQuizIndex)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    Spacer()
-
-                    if phase == .fighting, let quiz = currentQuiz {
-                        ScrollView {
-                            VStack {
+                            QuizAnswerScrollView(questionIndex: currentQuizIndex) {
                                 AnswerSelectionView(
                                     choices: quiz.choices,
                                     correctAnswerIndex: hasAnswered ? quiz.correctAnswerIndex : nil
@@ -102,16 +108,13 @@ struct GuildBossBattleView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .shadow(radius: 1)
-
-                                Spacer()
-                                Spacer()
                             }
+                            .frame(height: layout.answerHeight)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.bottom)
                     }
+                    .padding(.bottom, 8)
+                    .background(showIncorrectBackground ? Color.red.opacity(0.1) : Color.white.opacity(0))
                 }
-                .background(showIncorrectBackground ? Color.red.opacity(0.1) : Color.white.opacity(0))
 
                 if showSettingsModal {
                     GuildBossSettingsModalView(
@@ -145,6 +148,8 @@ struct GuildBossBattleView: View {
                     resultOverlay
                 }
             }
+            .quizFinisherPresentation(impact: attackImpact, avatarName: avatarName ?? "defaultIcon",
+                                      isEnabled: !showSettingsModal && !showExplanationModal && !navigateToQuizResultView)
             .navigationBarHidden(true)
             .navigationDestination(isPresented: $navigateToQuizResultView) {
                 QuizResultView(
@@ -223,8 +228,12 @@ struct GuildBossBattleView: View {
             QuestionCardView(
                 question: quiz.question,
                 selectedAnswerIndex: selectedAnswerIndex,
-                correctAnswerIndex: quiz.correctAnswerIndex
+                correctAnswerIndex: quiz.correctAnswerIndex,
+                maximumHeight: .infinity
             )
+            // 問題文は自然な高さを保ち、外側のScrollViewで全文を読む。
+            .fixedSize(horizontal: false, vertical: true)
+            .scrollDisabled(true)
             .padding(.horizontal, 16)
 
             // ボス画像 + コンボバッジ
@@ -244,10 +253,15 @@ struct GuildBossBattleView: View {
                 }
 
                 if let selected = selectedAnswerIndex, selected == quiz.correctAnswerIndex, showAttackImage {
-                    Image("attack1")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: isSmallDevice() ? 80 : 130)
+                    if let attackImpact {
+                        QuizAnimatedBattleEffect(eventID: attackImpact.id.uuidString,
+                                                 style: attackImpact.style.effectStyle,
+                                                 strength: attackImpact.comboStrength,
+                                                 width: isSmallDevice() ? 100 : 160,
+                                                 startDelay: attackImpact.hitDelay,
+                                                 isMotionEnabled: !showSettingsModal && !showExplanationModal)
+                            .frame(width: 0, height: 0)
+                    }
                 }
 
                 if showMonsterDownImage {
@@ -293,7 +307,7 @@ struct GuildBossBattleView: View {
                             ProgressView()
                                 .frame(width: 30, height: 30)
                         } else if let avatarName {
-                            Image(avatarName)
+                            Image(otomo: avatarName)
                                 .resizable()
                                 .frame(width: 30, height: 30)
                         } else {
@@ -321,7 +335,7 @@ struct GuildBossBattleView: View {
 
                     if let activeHelper {
                         HStack(spacing: 7) {
-                            Image(activeHelper.avatarName)
+                            Image(otomo: activeHelper.avatarName)
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: 26, height: 26)
@@ -341,11 +355,9 @@ struct GuildBossBattleView: View {
                 }
 
                 if let selected = selectedAnswerIndex, selected != quiz.correctAnswerIndex, showAttackImage {
-                    Image("beginnerMonsterAttack1")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 90)
-                        .padding(.bottom, -30)
+                    QuizPlayerDamageEffectView(sequence: currentQuizIndex, damage: bossAttackValue,
+                                               isMotionEnabled: !showSettingsModal && !showExplanationModal)
+                        .offset(y: 15)
                         .accessibilityHidden(true)
                 }
             }
@@ -433,17 +445,21 @@ struct GuildBossBattleView: View {
             audioManager.playCorrectSound()
             let damage = comboAdjustedDamage()
             comboCount += 1
+            let feedbackDelay = QuizFinisherChoreography.windUp(strength: QuizComboPresentation.strength(for: comboCount))
             sessionDamage += damage
             sessionCorrectCount += 1
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 audioManager.playAttackSound()
+                attackImpact = QuizAttackImpact(damage: damage, isBoosted: damage > userAttack,
+                                                sequence: currentQuizIndex + 1, comboCount: comboCount)
+                attackImpact?.playHaptic()
                 showAttackImage = true
                 registerSuccessfulCombo()
                 guildManager.attackRaidBossIfPossible(damage: damage)
             }
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + feedbackDelay) {
                 guard phase == .fighting, bossHP > 0 else { return }
                 finishAnsweredQuestion()
             }
@@ -511,6 +527,7 @@ struct GuildBossBattleView: View {
         selectedAnswerIndex = nil
         hasAnswered = false
         showAttackImage = false
+        attackImpact = nil
         showIncorrectBackground = false
     }
 

@@ -52,10 +52,17 @@ final class QuestionBookmarkStore: ObservableObject {
         state.records[Self.key(for: question)]?.isBookmarked == true
     }
 
-    func toggle(_ question: QuizQuestion, now: Date = Date()) {
+    /// 上限に達した無料ユーザーの追加だけを拒否する。既存分の削除・読み込みは制限しない。
+    @discardableResult
+    func toggle(_ question: QuizQuestion, subscribed: Bool, now: Date = Date()) -> Bool {
         reloadIfUserChanged()
         let key = Self.key(for: question)
+        guard LearningLibraryAccessPolicy.canToggleBookmark(
+            count: bookmarks.count, isBookmarked: state.records[key]?.isBookmarked == true,
+            subscribed: subscribed
+        ) else { return false }
         update(key: key, question: state.records[key]?.isBookmarked == true ? nil : question, now: now)
+        return true
     }
 
     func remove(_ bookmark: BookmarkedQuestion, now: Date = Date()) {

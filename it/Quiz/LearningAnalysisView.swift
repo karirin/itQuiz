@@ -1,17 +1,5 @@
 import SwiftUI
 
-struct LearningAnalysisHeader: View {
-    var body: some View {
-        Text("学習分析")
-            .font(.system(size: 18, weight: .bold))
-            .foregroundStyle(.primary)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(.ultraThinMaterial)
-    }
-}
-
 struct LearningAnalysisView: View {
     @ObservedObject var authManager = AuthManager.shared
     let isPremium: Bool
@@ -340,7 +328,6 @@ struct LearningAnalysisPreview: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            LearningAnalysisHeader()
             Picker("試験を選択", selection: $exam) {
                 ForEach(AccuracyExam.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)

@@ -1,0 +1,53 @@
+{
+  "rules": {
+    "localBackupsV1": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (root.child('users').child($uid).exists() && !root.child('localBackupDisabledV1').child($uid).exists()))",
+        "$section": {
+          ".validate": "($section === 'chapter1' || $section === 'chapter2' || $section === 'chapter3' || $section === 'chapter4' || $section === 'chapter5' || $section === 'reviews' || $section === 'glossary') && newData.hasChildren(['encoding', 'schema', 'userID', 'section', 'revision', 'payload', 'checksum', 'savedAt'])",
+          "schema": {
+            ".validate": "newData.isNumber() && newData.val() === 1"
+          },
+          "userID": {
+            ".validate": "newData.val() === $uid"
+          },
+          "section": {
+            ".validate": "newData.val() === $section"
+          },
+          "revision": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+          },
+          "payload": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000000"
+          },
+          "checksum": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
+          },
+          "savedAt": {
+            ".validate": "newData.isNumber() && newData.val() > 0"
+          },
+          "$other": {
+            ".validate": false
+          },
+          "encoding": {
+            ".validate": "newData.val() === 'deflate'"
+          }
+        }
+      }
+    },
+    "localBackupDisabledV1": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && newData.val() === true",
+        ".validate": "newData.val() === true"
+      }
+    },
+    ".read": false,
+    ".write": false,
+    "$legacy": {
+      ".read": true,
+      ".write": true
+    }
+  }
+}

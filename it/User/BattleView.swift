@@ -785,8 +785,8 @@ struct BattlePlayView: View {
 
     @ViewBuilder
     private func battleAvatar(imageName: String?, size: CGFloat) -> some View {
-        if let imageName, !imageName.isEmpty, UIImage(named: imageName) != nil {
-            Image(imageName)
+        if let imageName, !imageName.isEmpty, UIImage(named: OtomoArtwork.imageName(for: imageName)) != nil {
+            Image(otomo: imageName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)

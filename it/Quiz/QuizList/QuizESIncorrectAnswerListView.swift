@@ -58,6 +58,7 @@ func fetchESIncorrectAnswers(userId: String, completion: @escaping ([QuizQuestio
                let question = dict["quizQuestion"] as? String,
                let choices = dict["choices"] as? [String],
                let correctAnswerIndex = dict["correctAnswerIndex"] as? Int,
+               choices.indices.contains(correctAnswerIndex),
                let explanation = dict["explanation"] as? String {
                 let quizId = childSnapshot.key // クイズIDを取得
                 let quiz = QuizQuestion(id: quizId, question: question, choices: choices, correctAnswerIndex: correctAnswerIndex, explanation: explanation)

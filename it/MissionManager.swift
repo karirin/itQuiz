@@ -915,8 +915,8 @@ extension AuthManager {
         GuildManager.shared.recordAnswer(isCorrect: isCorrect)
     }
 
-    func recordGachaUsed() {
-        MissionManager.shared.updateMissionProgress(type: .gacha, increment: 1) { _ in }
+    func recordGachaUsed(count: Int = 1) {
+        MissionManager.shared.updateMissionProgress(type: .gacha, increment: count) { _ in }
     }
 
     func recordAvatarObtained() {

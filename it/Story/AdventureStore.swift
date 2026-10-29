@@ -228,6 +228,9 @@ final class AdventureStore: ObservableObject {
             loadError = nil
             applyLatestPlayerStats()
             migrateStoryForExistingSave()
+#if DEBUG
+            if progress.restoreHealthForDebug() { save() }
+#endif
             visualNodeID = progress.currentNodeID
             selectedNodeID = progress.currentNodeID == 0 ? 1 : progress.currentNodeID
             if progress.battle != nil { presentation = .battle }
@@ -374,7 +377,12 @@ final class AdventureStore: ObservableObject {
     }
 
     func answer(_ index: Int, playsFeedbackSound: Bool = true) {
-        guard let question = progress.battle?.currentQuestion, let correct = progress.answer(index) else { return }
+#if DEBUG
+        let result = progress.answerForDebug(index)
+#else
+        let result = progress.answer(index)
+#endif
+        guard let question = progress.battle?.currentQuestion, let correct = result else { return }
         save()
         if playsFeedbackSound {
             if correct { AudioManager.shared.playCorrectSound() } else { AudioManager.shared.playUnCorrectSound() }

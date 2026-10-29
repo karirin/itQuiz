@@ -17,7 +17,7 @@ enum DailyReviewStore {
     }
 
     static func questionKey(question: String, choices: [String], correctAnswerIndex: Int) -> String {
-        ([question] + choices + [String(correctAnswerIndex)]).joined(separator: "\u{1F}")
+        ReviewQuestionContent.canonicalKey(([question] + choices + [String(correctAnswerIndex)]).joined(separator: "\u{1F}"))
     }
 
     /// 日付が変わった状態は捨て、翌日は新しい5問で再表示する。
@@ -94,7 +94,12 @@ enum DailyReviewStore {
 
     static func load(userId: String, defaults: UserDefaults = .standard) -> DailyReviewState? {
         guard let data = defaults.data(forKey: defaultsKey(userId: userId)) else { return nil }
-        return try? JSONDecoder().decode(DailyReviewState.self, from: data)
+        guard var state = try? JSONDecoder().decode(DailyReviewState.self, from: data) else { return nil }
+        let original = state
+        state.questionKeys = state.questionKeys.map(ReviewQuestionContent.canonicalKey)
+        state.answeredKeys = state.answeredKeys.map(ReviewQuestionContent.canonicalKey)
+        if state != original { save(state, userId: userId, defaults: defaults) }
+        return state
     }
 
     static func save(_ state: DailyReviewState, userId: String, defaults: UserDefaults = .standard) {

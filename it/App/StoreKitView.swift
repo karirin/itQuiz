@@ -14,9 +14,9 @@ enum CoinPurchaseCatalog {
 
     static func coinAmount(for productId: String) -> Int? {
         switch productId {
-        case "it.coin1000": return 1_000
-        case "it.coin4000": return 4_000
-        case "it.coin15000": return 15_000
+        case "it.coin1000": return 500
+        case "it.coin4000": return 2_000
+        case "it.coin15000": return 7_500
         default: return nil
         }
     }
@@ -167,12 +167,12 @@ struct StoreKitView: View {
                                    }
                                }
 //                            print("**************:\(product.displayName)")
-                            if product.displayName == "15000コイン" {
-                                self.authManager.addMoney(amount: 15000)
-                            }else if product.displayName == "4000コイン"{
-                                self.authManager.addMoney(amount: 4000)
+                            if product.id == "it.coin15000" {
+                                self.authManager.addMoney(amount: 7500)
+                            }else if product.id == "it.coin4000"{
+                                self.authManager.addMoney(amount: 2000)
                             }else{
-                                self.authManager.addMoney(amount: 1000)
+                                self.authManager.addMoney(amount: 500)
                             }
                         } label: {
                             Text("購入")

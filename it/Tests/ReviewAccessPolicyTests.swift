@@ -17,6 +17,40 @@ struct ReviewAccessPolicyTests {
             QuizQuestion(id: "remote\($0)", question: "Question \($0)", choices: ["A", "B"],
                          correctAnswerIndex: 0, explanation: "Explanation", sourceQuizLevel: "テクノロジ")
         }
+        var malformed = questions[0]
+        malformed.correctAnswerIndex = malformed.choices.count
+        check(!ReviewAccessPolicy.record(malformed, userID: "malformed", subscribed: false, now: now, defaults: defaults),
+              "An invalid stored answer does not consume the free allowance")
+        check(ReviewAccessPolicy.remaining(userID: "malformed", now: now, defaults: defaults) == 5,
+              "Rejecting malformed data preserves all five free answers")
+        check(ReviewAccessPolicy.available([malformed] + questions, userID: "malformed", subscribed: false, now: now, defaults: defaults)
+            .map(\.id) == questions.prefix(5).map(\.id), "Malformed data cannot occupy a free question slot")
+        check(ReviewAccessPolicy.available([malformed] + questions, userID: "malformed", subscribed: true, now: now, defaults: defaults)
+            .count == questions.count, "Premium reviews also exclude malformed data")
+        LocalReviewScheduleStore.saveMistake(malformed, userID: "malformed", now: now, defaults: defaults)
+        LocalReviewScheduleStore.importLegacy([malformed], userID: "malformed", now: now, defaults: defaults)
+        LocalReviewScheduleStore.importRemote(malformed, progress: LocalReviewProgress(nextReviewAt: now),
+            userID: "malformed", defaults: defaults)
+        check(LocalReviewScheduleStore.records(userID: "malformed", defaults: defaults).isEmpty,
+              "Invalid mistakes are not added through any schedule import")
+        let invalidRecord = LocalScheduledReview(id: "invalid", question: malformed,
+            progress: LocalReviewProgress(nextReviewAt: now), legacyImport: true)
+        var goodRecord = LocalScheduledReview(id: "valid", question: questions[0],
+            progress: LocalReviewProgress(nextReviewAt: now), legacyImport: true)
+        goodRecord.progress.stage = 1
+        let malformedData = try JSONEncoder().encode([invalidRecord, goodRecord])
+        defaults.set(malformedData, forKey: "localReviewSchedule.v1.legacy-malformed")
+        let recovered = LocalReviewScheduleStore.records(userID: "legacy-malformed", defaults: defaults)
+        check(recovered.count == 1 && recovered[0].progress.stage == 1,
+              "Exclude invalid legacy questions while preserving valid review progress")
+        check(defaults.data(forKey: "localReviewSchedule.v1.legacy-malformed") == malformedData,
+              "Filtering a malformed legacy question does not delete persisted data")
+        check(LocalReviewScheduleStore.dueQuestions(userID: "legacy-malformed", now: now, defaults: defaults).count == 1,
+              "Only the valid question contributes to the due queue")
+        check(LocalReviewScheduleStore.excludingMastered([malformed, questions[0]], userID: "legacy-malformed", defaults: defaults).count == 1,
+              "All legacy review entry points reject malformed questions")
+        check(!LocalReviewScheduleStore.recordAnswer(malformed, correct: false, userID: "legacy-malformed", now: now, defaults: defaults),
+              "An invalid answer cannot modify persisted progress")
         check(ReviewAccessPolicy.available(questions, userID: "alice", subscribed: false, now: now, defaults: defaults).count == 5,
               "Free review starts with five questions")
         for question in questions.prefix(2) {

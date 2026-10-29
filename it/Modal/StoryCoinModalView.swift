@@ -23,6 +23,7 @@ struct StoryCoinModalView: View {
     @State private var text: String = ""
     @State private var coinImage: String = ""
     @State private var coinTitle: String = ""
+    @State private var hasGrantedTreasure = false
     @State private var rewardAmount: Int = 0
     @State private var itemRewards: [InventoryReward] = []
     @State private var dungeonBoostRewards: [DungeonBoost] = []
@@ -327,7 +328,9 @@ struct StoryCoinModalView: View {
     }
     
     private func setTreasureParameters(coin: Int) {
+        guard !hasGrantedTreasure else { return }
         if let treasure = DungeonExpansion.treasure(for: coin) ?? treasures[coin] {
+            hasGrantedTreasure = true
             let plannedItemRewards = DungeonRewardPlanner.treasureRewards(for: coin)
             let plannedBoostRewards = treasureBoostRewards(for: coin)
             coinImage = treasure.coinImage

@@ -7,6 +7,9 @@ enum PremiumPaywallSource: Equatable {
     case analysis
     case review(incorrectCount: Int)
     case course(topicID: String, title: String, remainingCount: Int)
+    case questionBookmarks
+    case glossaryBookmarks
+    case glossary
     case ad
     case result
     case settings
@@ -18,6 +21,9 @@ enum PremiumPaywallSource: Equatable {
         case .analysis: return "analysis"
         case .review: return "review"
         case .course: return "weakness_course"
+        case .questionBookmarks: return "question_bookmarks"
+        case .glossaryBookmarks: return "glossary_bookmarks"
+        case .glossary: return "glossary"
         case .ad: return "ad"
         case .result: return "result"
         case .settings: return "settings"
@@ -30,6 +36,10 @@ enum PremiumPaywallSource: Equatable {
         switch self {
         case .analysis:
             return "苦手分野をグラフで発見"
+        case .questionBookmarks, .glossaryBookmarks:
+            return "10件を超えて保存するなら、プレミアム"
+        case .glossary:
+            return "すべての用語を、基本からしっかり理解"
         case .course(_, let title, _):
             return "「\(title)」を、別の問題でも解ける力に"
         case .review(let incorrectCount):
@@ -54,6 +64,10 @@ enum PremiumPaywallSource: Equatable {
         switch self {
         case .analysis:
             return "詳しい学習分析がすぐ使えます"
+        case .questionBookmarks, .glossaryBookmarks:
+            return "無料の保存枠はそれぞれ10件まで"
+        case .glossary:
+            return "用語集をすべて開放"
         case .review:
             return "復習機能がすぐ使えます"
         case .course:
@@ -69,6 +83,10 @@ enum PremiumPaywallSource: Equatable {
         switch self {
         case .analysis:
             return "分野別の得意・苦手や期間ごとの成長を確認し、おすすめの演習に取り組めます"
+        case .questionBookmarks, .glossaryBookmarks:
+            return "無料プランでは、問題・用語をそれぞれ10件までブックマークできます。プレミアムなら件数無制限。気になる問題や覚えたい用語を、まとめて保存・復習できます。"
+        case .glossary:
+            return "無料公開の\(LearningLibraryAccessPolicy.freeGlossaryTermIDs.count)語に加え、すべての用語の基本説明・詳しい解説・関連問題を利用できます。"
         case .review:
             return "苦手な問題だけを解き直して、知識を効率よく定着できます"
         case .course(_, let title, let remainingCount):
@@ -328,6 +346,260 @@ enum PremiumPalette {
     )
 }
 
+// MARK: - Premium CTA Effects
+
+/// 購入ボタンの演出タイミング。光の帯・波紋・王冠の動きを同じ周期で揃える。
+private enum PremiumCTAMotion {
+    static let cycle: Double = 3.2
+    static let sweepDuration: Double = 1.1
+    static let haloDuration: Double = 1.4
+
+    /// 周期内の経過時間（0..<cycle）
+    static func phase(_ t: TimeInterval) -> Double {
+        t.truncatingRemainder(dividingBy: cycle)
+    }
+
+    /// 光の帯の進行度（0...1）。帯が走っていない時間は nil
+    static func sweepProgress(_ t: TimeInterval) -> Double? {
+        let p = phase(t)
+        guard p < sweepDuration else { return nil }
+        let x = p / sweepDuration
+        return x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2
+    }
+
+    /// 瞬きの強さ（0...1）。各星が自分の周期の前半だけ光る
+    static func twinkle(_ t: TimeInterval, speed: Double, delay: Double) -> Double {
+        let local = (t * speed + delay).truncatingRemainder(dividingBy: 1)
+        guard local < 0.4 else { return 0 }
+        return sin(local / 0.4 * .pi)
+    }
+}
+
+/// 4方向に尖ったキラッと光る星
+struct SparkleStar: Shape {
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        let k = r * 0.16
+        var path = Path()
+        path.move(to: CGPoint(x: c.x, y: c.y - r))
+        path.addQuadCurve(to: CGPoint(x: c.x + r, y: c.y), control: CGPoint(x: c.x + k, y: c.y - k))
+        path.addQuadCurve(to: CGPoint(x: c.x, y: c.y + r), control: CGPoint(x: c.x + k, y: c.y + k))
+        path.addQuadCurve(to: CGPoint(x: c.x - r, y: c.y), control: CGPoint(x: c.x - k, y: c.y + k))
+        path.addQuadCurve(to: CGPoint(x: c.x, y: c.y - r), control: CGPoint(x: c.x - k, y: c.y - k))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct PremiumSparkleSpot {
+    /// ボタンに対する相対位置
+    let x: CGFloat
+    let y: CGFloat
+    let size: CGFloat
+    let speed: Double
+    let delay: Double
+}
+
+/// ボタン内側：斜めに走る光の帯と瞬く星
+private struct PremiumCTAShimmer: View {
+    var cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let spots: [PremiumSparkleSpot] = [
+        .init(x: 0.05, y: 0.30, size: 11, speed: 0.55, delay: 0.00),
+        .init(x: 0.95, y: 0.26, size: 10, speed: 0.48, delay: 0.35),
+        .init(x: 0.91, y: 0.80, size: 7, speed: 0.62, delay: 0.70),
+        .init(x: 0.10, y: 0.82, size: 7, speed: 0.50, delay: 0.55),
+        .init(x: 0.28, y: 0.14, size: 6, speed: 0.70, delay: 0.20),
+        .init(x: 0.76, y: 0.13, size: 8, speed: 0.58, delay: 0.85)
+    ]
+
+    var body: some View {
+        if !reduceMotion {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                GeometryReader { proxy in
+                    let w = proxy.size.width
+                    let h = proxy.size.height
+
+                    ZStack {
+                        if let p = PremiumCTAMotion.sweepProgress(t) {
+                            sweepBand(width: w, height: h)
+                                .position(x: -w * 0.35 + w * 1.7 * p, y: h / 2)
+                        }
+
+                        ForEach(spots.indices, id: \.self) { i in
+                            let spot = spots[i]
+                            let v = PremiumCTAMotion.twinkle(t, speed: spot.speed, delay: spot.delay)
+                            SparkleStar()
+                                .fill(Color.white)
+                                .frame(width: spot.size, height: spot.size)
+                                .scaleEffect(0.2 + 0.8 * v)
+                                .rotationEffect(.degrees(v * 90))
+                                .opacity(v)
+                                .position(x: w * spot.x, y: h * spot.y)
+                        }
+                    }
+                    .blendMode(.plusLighter)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func sweepBand(width w: CGFloat, height h: CGFloat) -> some View {
+        ZStack {
+            // 柔らかい広めの光
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [.clear, Color.white.opacity(0.55), .clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(width: w * 0.3)
+
+            // 鋭いハイライト2本
+            Rectangle()
+                .fill(Color.white.opacity(0.95))
+                .frame(width: 7)
+                .blur(radius: 1.5)
+                .offset(x: w * 0.05)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.7))
+                .frame(width: 3)
+                .blur(radius: 0.5)
+                .offset(x: -w * 0.04)
+        }
+        .frame(height: h * 3)
+        .rotationEffect(.degrees(22))
+    }
+}
+
+/// 縁取りをぐるっと走る光
+private struct PremiumCTABorderGlint: View {
+    var cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !reduceMotion {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        AngularGradient(
+                            stops: [
+                                .init(color: .white.opacity(0), location: 0.00),
+                                .init(color: .white, location: 0.07),
+                                .init(color: .white.opacity(0), location: 0.14),
+                                .init(color: .white.opacity(0), location: 0.50),
+                                .init(color: .white.opacity(0.85), location: 0.57),
+                                .init(color: .white.opacity(0), location: 0.64),
+                                .init(color: .white.opacity(0), location: 1.00)
+                            ],
+                            center: .center,
+                            angle: .degrees((t * 110).truncatingRemainder(dividingBy: 360))
+                        ),
+                        lineWidth: 2
+                    )
+                    .blendMode(.plusLighter)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// 光の帯と同時に外側へ広がる波紋
+private struct PremiumCTAHalo: View {
+    var cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !reduceMotion {
+            TimelineView(.animation) { context in
+                let p = PremiumCTAMotion.phase(context.date.timeIntervalSinceReferenceDate)
+                let r = min(p / PremiumCTAMotion.haloDuration, 1)
+                let spread = 14 * (1 - pow(1 - r, 3))
+
+                RoundedRectangle(cornerRadius: cornerRadius + spread, style: .continuous)
+                    .stroke(PremiumPalette.gold, lineWidth: 2.5 * (1 - r) + 0.5)
+                    .padding(-spread)
+                    .opacity(0.75 * (1 - r))
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// ボタンのふちからはみ出してキラッと光る星
+private struct PremiumCTAOuterSparkles: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let spots: [PremiumSparkleSpot] = [
+        .init(x: 0.015, y: 0.08, size: 16, speed: 0.45, delay: 0.10),
+        .init(x: 0.985, y: 0.12, size: 18, speed: 0.40, delay: 0.60),
+        .init(x: 0.96, y: 0.98, size: 13, speed: 0.52, delay: 0.30),
+        .init(x: 0.04, y: 0.95, size: 12, speed: 0.47, delay: 0.80),
+        .init(x: 0.62, y: 0.00, size: 11, speed: 0.58, delay: 0.45)
+    ]
+
+    var body: some View {
+        if !reduceMotion {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                GeometryReader { proxy in
+                    ForEach(spots.indices, id: \.self) { i in
+                        let spot = spots[i]
+                        let v = PremiumCTAMotion.twinkle(t, speed: spot.speed, delay: spot.delay)
+                        SparkleStar()
+                            .fill(Color.white)
+                            .frame(width: spot.size, height: spot.size)
+                            .shadow(color: PremiumPalette.gold, radius: 4)
+                            .shadow(color: Color(hex: "FFB020").opacity(0.8), radius: 8)
+                            .scaleEffect(0.2 + 0.8 * v)
+                            .rotationEffect(.degrees(-v * 120))
+                            .opacity(v)
+                            .position(x: proxy.size.width * spot.x, y: proxy.size.height * spot.y)
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// 光の帯が走り出すタイミングで跳ねる王冠
+private struct PremiumCTACrown: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { context in
+            let p = PremiumCTAMotion.phase(context.date.timeIntervalSinceReferenceDate)
+            let bounce = reduceMotion || p >= 0.5 ? 0 : sin(p / 0.5 * .pi)
+
+            Image(systemName: "crown.fill")
+                .font(.system(size: 19))
+                .scaleEffect(1 + 0.2 * bounce)
+                .rotationEffect(.degrees(-14 * bounce))
+                .offset(y: -3 * bounce)
+        }
+    }
+}
+
+/// 押したときに少し沈む
+private struct PremiumCTAPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .brightness(configuration.isPressed ? -0.05 : 0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
 struct PremiumBackdrop: View {
     var animate: Bool
 
@@ -558,6 +830,9 @@ struct PremiumComparisonRow: Identifiable {
 }
 
 let premiumComparisonRows: [PremiumComparisonRow] = [
+    PremiumComparisonRow(icon: "bookmark.fill", title: "問題のブックマーク", free: "10問まで", premium: "無制限", premiumIsCheck: false),
+    PremiumComparisonRow(icon: "bookmark", title: "用語のブックマーク", free: "10語まで", premium: "無制限", premiumIsCheck: false),
+    PremiumComparisonRow(icon: "character.book.closed", title: "用語集の説明・関連問題", free: "一部の用語", premium: "全用語", premiumIsCheck: false),
     PremiumComparisonRow(icon: "checkmark.seal.fill", title: "苦手克服のテーマ練習（IT）", free: "1テーマ", premium: "全10テーマ", premiumIsCheck: false),
     PremiumComparisonRow(icon: "scope", title: "苦手分野の集中特訓", free: "－", premium: "", premiumIsCheck: true),
     PremiumComparisonRow(icon: "rectangle.badge.xmark", title: "広告", free: "表示あり", premium: "非表示", premiumIsCheck: false),
@@ -880,7 +1155,6 @@ struct PreView: View {
     @State private var purchaseSucceeded = false
     @State private var paywallDisplayID = UUID().uuidString
     @State private var activeLegalSheet: PremiumLegalSheet?
-    @State private var shineOffset: CGFloat = -180
 
     init(
         audioManager: AudioManager,
@@ -919,6 +1193,11 @@ struct PreView: View {
             purchaseBar
         }
         .toolbar(.hidden, for: .navigationBar)
+        .interactiveSwipeBackEnabled(onBack: {
+            logPaywallDismissIfNeeded(reason: "back_button")
+            presentationMode.wrappedValue.dismiss()
+            audioManager.playCancelSound()
+        })
         .sheet(item: $activeLegalSheet) { sheet in
             legalSheetView(sheet)
         }
@@ -944,9 +1223,6 @@ struct PreView: View {
             // Glow animation
             withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
                 animateGlow = true
-            }
-            withAnimation(.linear(duration: 2.6).repeatForever(autoreverses: false)) {
-                shineOffset = 220
             }
 
             // Load products
@@ -1227,8 +1503,7 @@ struct PreView: View {
                         ProgressView()
                             .progressViewStyle(CircularProgressViewStyle(tint: PremiumPalette.ink))
                     } else {
-                        Image(systemName: "crown.fill")
-                            .font(.system(size: 17))
+                        PremiumCTACrown()
                     }
 
                     VStack(spacing: 2) {
@@ -1244,37 +1519,39 @@ struct PreView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(PremiumPalette.goldGradient)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [.clear, Color.white.opacity(0.5), .clear],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(PremiumPalette.goldGradient)
+
+                        // 上半分のツヤ
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.45), Color.white.opacity(0)],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
                             )
-                        )
-                        .frame(width: 46)
-                        .blur(radius: 6)
-                        .rotationEffect(.degrees(18))
-                        .offset(x: shineOffset)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .allowsHitTesting(false)
+
+                        // 文字の下を通るように背景側に置く
+                        PremiumCTAShimmer(cornerRadius: 16)
+                    }
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(Color.white.opacity(0.45), lineWidth: 1)
                 )
+                .overlay(PremiumCTABorderGlint(cornerRadius: 16))
+                .background(PremiumCTAHalo(cornerRadius: 16))
+                .overlay(PremiumCTAOuterSparkles())
                 .shadow(
-                    color: Color(hex: "FFB020").opacity(animateGlow ? 0.55 : 0.28),
-                    radius: animateGlow ? 16 : 8,
+                    color: Color(hex: "FFB020").opacity(animateGlow ? 0.6 : 0.3),
+                    radius: animateGlow ? 18 : 9,
                     x: 0,
                     y: 5
                 )
             }
-            .buttonStyle(PlainButtonStyle())
+            .buttonStyle(PremiumCTAPressStyle())
             .disabled(selectedProduct == nil || isPurchasing)
             .opacity(selectedProduct == nil ? 0.55 : 1)
             .accessibilityLabel(purchaseButtonTitle)

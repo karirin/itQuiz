@@ -22,7 +22,7 @@ extension AccuracyExam {
 }
 
 enum LearningAnalyticsService {
-    static let dailyPath = "_analysisDays"
+    static let dailyPath = LearningAnalyticsServicePath.daily
 
     static func fetchHistory(userID: String) async throws -> LearningHistory {
         let root = Database.database().reference()
@@ -40,24 +40,18 @@ enum LearningAnalyticsService {
             }
         }
         if let levels = answers.value as? [String: [String: Int]] {
-            history.answers = levels
+            history.answers = levels.filter { $0.key != LearningStatsMutation.receiptsKey }
         }
         return history
     }
 
     static func fetchReviews(userID: String, exam: AccuracyExam) async throws -> [QuizQuestion] {
         let result = try await snapshot(Database.database().reference().child(exam.incorrectPath).child(userID))
+        let scope: String
+        switch exam { case .it: scope = "it"; case .info: scope = "info"; case .applied: scope = "applied" }
         let remote = result.children.compactMap { child -> QuizQuestion? in
-            guard let child = child as? DataSnapshot,
-                  let value = child.value as? [String: Any],
-                  let question = value["quizQuestion"] as? String,
-                  let choices = value["choices"] as? [String],
-                  let correct = value["correctAnswerIndex"] as? Int,
-                  choices.indices.contains(correct),
-                  let explanation = value["explanation"] as? String else { return nil }
-            return QuizQuestion(id: child.key, question: question, choices: choices,
-                                correctAnswerIndex: correct, explanation: explanation,
-                                sourceQuizLevel: value["sourceQuizLevel"] as? String)
+            guard let child = child as? DataSnapshot, let value = child.value as? [String: Any] else { return nil }
+            return ReviewQuestionContentService.question(from: value, id: child.key, exam: scope, reference: child.ref)
         }
         let local = LocalIncorrectAnswerStore.questions(userId: userID, category: exam.reviewLevel.localReviewCategory)
         return LocalIncorrectAnswerStore.merged(local: local, remote: remote)

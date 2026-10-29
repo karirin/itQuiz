@@ -227,12 +227,34 @@ struct itApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var appState = AppState.shared
     @StateObject private var connectivity = ConnectivityMonitor.shared
+    private let backupRestoreError: String?
+    @State private var backupRecoveryMessage: String?
     
     init() {
+        ReviewQuestionContent.install { QuestionBankReviewCatalog.makeIndex() }
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(ReviewCrashRegressionPreview.argument) {
+            ReviewCrashRegressionPreview.configureFirebase()
+        } else {
+            FirebaseApp.configure()
+        }
+#else
         FirebaseApp.configure()
+#endif
+        do {
+            try LocalCloudBackupCoordinator.shared.prepareColdStart()
+            backupRestoreError = nil
+        } catch {
+            backupRestoreError = error.localizedDescription
+        }
+        ReviewRequestManager.shared.recordAppUse()
         _ = InterstitialOpportunityCoordinator.shared
         authManager = AuthManager.shared
         PushNotificationService.shared.start()
+        if backupRestoreError == nil {
+            LearningSyncCoordinator.shared.start()
+            LocalCloudBackupCoordinator.shared.start()
+        }
 #if DEBUG
         DebugReviewDataSeeder.startIfRequested()
 #endif
@@ -248,11 +270,32 @@ struct itApp: App {
 
     @ViewBuilder
     private var launchContent: some View {
+        if let backupRestoreError {
+            VStack(spacing: 20) {
+                Text("記録の復元を完了できませんでした").font(.headline)
+                Text(backupRecoveryMessage ?? backupRestoreError)
+                Text("元の記録と復元用の控えは残っています。アプリを終了して開き直してください。復元予約後に記録を変更した場合は、予約を取り消せます。")
+                Button("復元予約を取り消す") {
+                    do {
+                        try LocalCloudBackupCoordinator.shared.cancelPendingRestore()
+                        backupRecoveryMessage = "復元予約を取り消しました。アプリを終了して開き直してください。"
+                    } catch {
+                        backupRecoveryMessage = "\(error.localizedDescription) 復元の途中の場合は、アプリを開き直して復元を完了してください。"
+                    }
+                }
+            }.padding()
+        } else {
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-InitialLearningPreview") {
+        if ProcessInfo.processInfo.arguments.contains(ReviewCrashRegressionPreview.argument) {
+            ReviewCrashRegressionPreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-InitialLearningPreview") {
             InitialLearningPreview(startsAtResult: ProcessInfo.processInfo.arguments.contains("-InitialLearningResult"))
         } else if ProcessInfo.processInfo.arguments.contains("-LearningTourAnswersPreview") {
             LearningTourAnswersPreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-BattleEffectsPreview") {
+            QuizBattleEffectsPreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-MonsterMotionPreview") {
+            QuizMonsterMotionPreview()
         } else if ProcessInfo.processInfo.arguments.contains("-DeveloperSettingsPreview") {
             SettingView()
         } else if ProcessInfo.processInfo.arguments.contains("-AppUpdatePreview") {
@@ -267,6 +310,10 @@ struct itApp: App {
             LearningAnalysisPreview()
         } else if ProcessInfo.processInfo.arguments.contains("-ReviewExercisePreview") {
             ReviewExercisePreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-QuestionCardPreview") {
+            QuestionCardPreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-StoryChapterPreview") {
+            StoryChaptersDebugPreview()
         } else if ProcessInfo.processInfo.arguments.contains("-StoryDialoguePreview") {
             StoryAdventureView(accountID: "dialogue-preview", isPreview: true,
                                defaults: UserDefaults(suiteName: "story-dialogue-debug") ?? .standard,
@@ -285,5 +332,6 @@ struct itApp: App {
 #else
         RootView(authManager: authManager)
 #endif
+        }
     }
 }

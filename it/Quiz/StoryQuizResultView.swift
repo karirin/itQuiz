@@ -39,17 +39,13 @@ struct StoryQuizResultView: View {
     @EnvironmentObject private var connectivity: ConnectivityMonitor
     @Binding var isPresenting: Bool
     @Binding var navigateToQuizResultView: Bool
-    @State private var isHidden = false
-    @State private var selectedTab = 0 // 0: 結果, 1: 統計
     @ObservedObject var interstitial: Interstitial
-    @StateObject private var quizResultRewardAd = QuizResultRewardAd()
+    @ObservedObject private var quizResultRewardAd = QuizResultRewardAd.shared
     @State private var hasClaimedRewardedCoinBonus = false
     @State private var showRewardedCoinAlert = false
     @State private var shouldRequestReviewAfterCelebration = false
     @State private var hasRecordedReviewCompletion = false
     @State private var hasShownExperienceModal = false
-    @State private var isReviewRequestScheduled = false
-    @Environment(\.requestReview) private var requestReview
     @Environment(\.presentationMode) var presentationMode
     private let adViewControllerRepresentable = AdViewControllerRepresentable()
     @Binding var victoryFlag: Bool
@@ -61,22 +57,37 @@ struct StoryQuizResultView: View {
     @State private var hasRequestedInterstitial = false
     @State private var isHandlingResultExit = false
     @State private var hasSettledBattle = false
+    @State private var isSettlingBattle = false
+    @State private var settlementError: String?
+    @State private var settlementID: String
+    @State private var battleStartPosition: Int
+    @State private var battleUserID: String?
     @State private var showAdFreeUpsellToast = false
+    private let sourceQuestions: [QuizQuestion]
+    @State private var isPresentingMistakeRetry = false
+    @State private var pendingMistakeRetryAfterPurchase = false
+    @State private var shouldExitAfterMistakeRetry = false
+    @State private var levelBeforeLevelUp: Int?
 
-    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, itemRewards: [InventoryReward], elapsedTime: TimeInterval, quizLevel: QuizLevel, victoryFlag: Binding<Bool>, isUserStoryFlag: Binding<Bool>, viewModel: PositionViewModel, interstitial: Interstitial) {
+    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, itemRewards: [InventoryReward], elapsedTime: TimeInterval, quizLevel: QuizLevel, victoryFlag: Binding<Bool>, isUserStoryFlag: Binding<Bool>, viewModel: PositionViewModel, interstitial: Interstitial, sourceQuestions: [QuizQuestion] = [], battleID: String = UUID().uuidString, battleUserID: String? = nil, battleStartPosition: Int? = nil, rewardMultiplier: Int? = nil) {
         _results = State(initialValue: results)
         self.authManager = authManager
         self.interstitial = interstitial
         _isPresenting = isPresenting
         _navigateToQuizResultView = navigateToQuizResultView
-        _playerExperience = State(initialValue: playerExperience)
-        _playerMoney = State(initialValue: playerMoney)
+        let multiplier = rewardMultiplier ?? (victoryFlag.wrappedValue ? max(authManager.rewardFlag, 1) : 1)
+        _playerExperience = State(initialValue: playerExperience * multiplier)
+        _playerMoney = State(initialValue: playerMoney * multiplier)
         _itemRewards = State(initialValue: itemRewards)
         self.elapsedTime = elapsedTime
         self.quizLevel = quizLevel
         _victoryFlag = victoryFlag
         _isUserStoryFlag = isUserStoryFlag
         self.viewModel = viewModel
+        self.sourceQuestions = sourceQuestions
+        _settlementID = State(initialValue: battleID)
+        _battleStartPosition = State(initialValue: battleStartPosition ?? viewModel.userPosition)
+        _battleUserID = State(initialValue: battleUserID ?? authManager.currentUserId)
     }
     
     // 正解率を計算
@@ -91,56 +102,7 @@ struct StoryQuizResultView: View {
     
     var body: some View {
         ZStack {
-            // グラデーション背景
-            LinearGradient(
-                gradient: Gradient(colors: [
-                    Color(.systemBackground),
-                    Color(.systemGray6)
-                ]),
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            
-            NavigationView {
-                VStack(spacing: 0) {
-                    if appState.shouldShowAds {
-                        // ヘッダー部分
-                        headerView
-                    }
-                    ScrollView{
-                        // 結果サマリーカード
-                        resultSummaryCard
-                            .padding(.horizontal).padding(.top,5)
-                        if shouldShowReviewUpsell {
-                            ResultReviewUpsellCard(
-                                incorrectCount: incorrectAnswersCount,
-                                action: presentReviewPaywall
-                            )
-                            .padding(.horizontal)
-                            .padding(.top, 12)
-                        }
-                        if appState.shouldShowAds && !isUserStoryFlag {
-                            rewardedCoinBonusCard
-                                .padding(.horizontal)
-                                .padding(.top, 12)
-                        }
-                        // タブ選択
-                        tabSelector
-                        
-                        // コンテンツ
-                        if selectedTab == 0 {
-                            resultsContent
-                        } else {
-                            statisticsContent
-                        }
-                    }
-                }
-                .navigationBarBackButtonHidden(true)
-                .navigationBarItems(leading: backButton)
-                .navigationTitle("ストーリー結果")
-                .navigationBarTitleDisplayMode(.inline)
-            }
+            resultScreen
             .background {
                 if appState.shouldShowAds {
                     adViewControllerRepresentable
@@ -162,14 +124,7 @@ struct StoryQuizResultView: View {
                 .zIndex(100)
             }
         }
-        .gesture(
-            DragGesture()
-                .onEnded { value in
-                    if value.translation.width > 80 {
-                        handleResultExit(action: "swipe_back")
-                    }
-                }
-        )
+        .interactiveSwipeBackEnabled(onBack: { handleResultExit(action: "swipe_back") })
         .fullScreenCover(isPresented: $showSubFlag, onDismiss: handleSubscriptionDismiss) {
             PreView(
                 audioManager: audioManager,
@@ -179,13 +134,37 @@ struct StoryQuizResultView: View {
                 onPurchaseSuccess: reviewPaywallRequested ? {} : nil
             )
         }
-        .onChange(of: authManager.didLevelUp) { newValue in
-            if newValue {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                    showLevelUpModal = true
-                    audioManager.playLevelUpSound()
+        .fullScreenCover(isPresented: $isPresentingMistakeRetry, onDismiss: handleMistakeRetryDismiss) {
+            if let retryLevel = quizLevel.mistakeRetryLevel {
+                QuizView(
+                    quizzes: retryQuestions,
+                    quizLevel: retryLevel,
+                    authManager: authManager,
+                    audioManager: audioManager,
+                    isPresenting: mistakeRetryPresentation,
+                    interstitial: interstitial
+                )
+            }
+        }
+        .overlay {
+            if isSettlingBattle {
+                ZStack {
+                    Color.black.opacity(0.3).ignoresSafeArea()
+                    ProgressView("進行状況を保存中…")
+                        .padding(24)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 }
             }
+        }
+        .interactiveDismissDisabled(isSettlingBattle)
+        .alert("進行状況を保存できませんでした", isPresented: Binding(
+            get: { settlementError != nil }, set: { if !$0 { settlementError = nil } }
+        )) {
+            Button("もう一度保存") { finishResultExit() }
+            Button("結果に戻る", role: .cancel) {}
+        } message: { Text(settlementError ?? "") }
+        .onChange(of: authManager.levelUpEvent) { _ in
+            presentPendingLevelUp()
         }
         .onChange(of: authManager.rankUp) { newValue in
             if newValue {
@@ -204,12 +183,10 @@ struct StoryQuizResultView: View {
             }
         }
         .onAppear {
+            presentPendingLevelUp()
             prepareReviewRequestIfNeeded()
             prepareInterstitialOpportunity()
             setupOnAppear()
-            if appState.shouldShowAds && !isUserStoryFlag {
-                quizResultRewardAd.preloadIfNeeded()
-            }
             if !hasRecordedDungeonSummary {
                 viewModel.recordBattleSession(
                     accuracy: accuracyPercentage,
@@ -228,18 +205,18 @@ struct StoryQuizResultView: View {
                 showModal = true
             }
         }
+        .quizResultRewardPreloading(isEnabled:
+            !isUserStoryFlag && !hasClaimedRewardedCoinBonus && !isHandlingResultExit
+                && connectivity.isConnected && appState.shouldShowAds
+        )
         .onChange(of: showModal) { isShowing in
-            if isShowing {
-                hasShownExperienceModal = true
-            } else if hasShownExperienceModal {
-                scheduleReviewRequestIfNeeded()
-            }
+            if isShowing { hasShownExperienceModal = true }
         }
-        .onChange(of: canPresentReviewRequest) { canPresent in
-            if canPresent && hasShownExperienceModal {
-                scheduleReviewRequestIfNeeded()
-            }
-        }
+        .achievementReviewRequest(
+            isEligible: $shouldRequestReviewAfterCelebration,
+            canPresent: hasShownExperienceModal && canPresentReviewRequest,
+            source: .storyVictory
+        )
         .alert("コイン獲得！", isPresented: $showRewardedCoinAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -247,48 +224,157 @@ struct StoryQuizResultView: View {
         }
     }
     
-    // MARK: - Header View
-    private var headerView: some View {
-        VStack(spacing: 16) {
-            // プレミアムボタン
-            HStack {
-                Spacer()
-                Button(action: {
-                    generateHapticFeedback()
-                    reviewPaywallRequested = false
-                    showSubFlag = true
-                    audioManager.playSound()
-                }) {
-                    Image("プレミアムプランボタン")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 360)
+    // MARK: - Result report
+    private var resultScreen: some View {
+        VStack(spacing: 0) {
+            ResultNavigationBar(
+                title: "ダンジョン・結果",
+                correctCount: correctAnswersCount,
+                totalCount: results.count,
+                onBack: { handleResultExit(action: "back_button") }
+            )
+            ScrollView {
+                ResultReportContent(
+                    results: results,
+                    duration: elapsedTime,
+                    experience: playerExperience,
+                    coins: playerMoney
+                ) {
+                    battleRewardsCard
+                    if shouldShowReviewUpsell {
+                        ResultReviewUpsellCard(
+                            incorrectCount: incorrectAnswersCount,
+                            action: handleMistakeRetry
+                        )
+                    }
+                    if appState.shouldShowAds {
+                        if !isUserStoryFlag { rewardedCoinBonusCard }
+                        ResultPremiumPlanCard {
+                            reviewPaywallRequested = false
+                            showSubFlag = true
+                            audioManager.playSound()
+                        }
+                    }
                 }
-                .accessibilityLabel("プレミアムプランを見る")
-                .shadow(color: .black.opacity(0.2), radius: 5, x: 0, y: 2)
-                Spacer()
             }
         }
-        .padding(.horizontal)
+        .background(ResultPalette.screen.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            resultActionBar
+        }
+        .toolbar(.hidden, for: .navigationBar)
     }
-    
-    // MARK: - Result Summary Card
-    private var resultSummaryCard: some View {
-        VStack(spacing: 16) {
-            // タイムアタック結果 or 通常結果
-            if elapsedTime != 0 {
-                timeAttackSummary
-            } else {
-                regularSummary
+
+    private var battleRewardsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(victoryFlag ? "勝利" : "敗北", systemImage: victoryFlag ? "trophy.fill" : "shield.slash.fill")
+                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                .foregroundColor(victoryFlag ? ResultPalette.coinText : ResultPalette.incorrectText)
+            if !itemRewards.isEmpty {
+                Text("獲得アイテム")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundColor(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(itemRewards.enumerated()), id: \.offset) { entry in
+                            let reward = entry.element
+                            HStack(spacing: 8) {
+                                InventoryItemArtworkView(type: reward.type, width: 34, height: 34, cornerRadius: 10)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(reward.type.shortName)
+                                        .font(.system(size: 13, weight: .semibold))
+                                    Text("x\(reward.amount)")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .padding(10)
+                            .background(ResultPalette.track, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.1), radius: 8, x: 0, y: 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(ResultPalette.card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var resultActionBar: some View {
+        let back = ResultBarButton(title: "ダンジョンへ") {
+            handleResultExit(action: "dungeon_button")
+        }
+        return ResultActionBar(
+            secondary: canRetryMistakes ? back : nil,
+            primary: canRetryMistakes ? mistakeRetryButton : back,
+            onHome: nil
         )
+    }
+
+    /// 回答済みの誤答だけを元の問題データに対応付ける。未出題の問題は含めない。
+    private var retryQuestions: [QuizQuestion] {
+        results.filter { !$0.isCorrect }.compactMap { result in
+            sourceQuestions.first {
+                $0.question == result.question
+                && $0.explanation == result.explanation
+                && $0.choices.indices.contains($0.correctAnswerIndex)
+                && $0.choices[$0.correctAnswerIndex] == result.correctAnswer
+            }
+        }
+    }
+
+    private var mistakeRetryButton: ResultBarButton {
+        let count = retryQuestions.count
+        if appState.isSubscribed {
+            let minutes = max(1, Int((Double(count * 20) / 60).rounded(.up)))
+            return ResultBarButton(
+                title: "不正解の\(count)問を解き直す",
+                subtitle: "約\(minutes)分・記憶が新しいうちに",
+                action: handleMistakeRetry
+            )
+        }
+        return ResultBarButton(
+            title: "不正解の\(count)問を解き直す",
+            subtitle: "プレミアム限定",
+            systemImage: "crown.fill",
+            action: handleMistakeRetry
+        )
+    }
+
+    private var canRetryMistakes: Bool {
+        !retryQuestions.isEmpty && quizLevel.mistakeRetryLevel != nil
+    }
+
+    /// 不正解の解き直しはプレミアム限定。無料ユーザーはプレミアムプランへ案内する
+    private func handleMistakeRetry() {
+        guard !isHandlingResultExit else { return }
+        if appState.isSubscribed {
+            audioManager.playSound()
+            isPresentingMistakeRetry = true
+        } else {
+            pendingMistakeRetryAfterPurchase = true
+            presentReviewPaywall()
+        }
+    }
+
+    /// 解き直しを終えたら戦闘を一度だけ精算してダンジョンに戻る。
+    private var mistakeRetryPresentation: Binding<Bool> {
+        Binding(
+            get: { isPresentingMistakeRetry },
+            set: { isPresented in
+                if !isPresented { shouldExitAfterMistakeRetry = true }
+                isPresentingMistakeRetry = isPresented
+            }
+        )
+    }
+
+    private func handleMistakeRetryDismiss() {
+        guard shouldExitAfterMistakeRetry, !isHandlingResultExit else { return }
+        shouldExitAfterMistakeRetry = false
+        isHandlingResultExit = true
+        shouldRequestReviewAfterCelebration = false
+        // 効果音は解き直し側の終了時に鳴っているので、ここでは鳴らさない
+        settleBattleIfNeeded()
     }
 
     private var incorrectAnswersCount: Int {
@@ -306,7 +392,7 @@ struct StoryQuizResultView: View {
     }
 
     private var shouldShowReviewUpsell: Bool {
-        appState.shouldShowAds && !isReviewQuiz && incorrectAnswersCount > 0
+        appState.shouldShowAds && !isReviewQuiz && canRetryMistakes
     }
 
     private var reviewPaywallIncorrectCount: Int {
@@ -330,14 +416,19 @@ struct StoryQuizResultView: View {
     }
 
     private func handleSubscriptionDismiss() {
+        let shouldStartMistakeRetry = pendingMistakeRetryAfterPurchase
         reviewPaywallRequested = false
+        pendingMistakeRetryAfterPurchase = false
         Task { @MainActor in
             await appState.refreshSubscriptionState()
+            if shouldStartMistakeRetry && appState.isSubscribed && canRetryMistakes {
+                isPresentingMistakeRetry = true
+            }
         }
     }
 
     private var rewardedCoinBonusAmount: Int {
-        playerMoney * authManager.rewardFlag
+        playerMoney
     }
 
     private var rewardedCoinBonusCard: some View {
@@ -390,11 +481,7 @@ struct StoryQuizResultView: View {
             )
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.08), radius: 6, x: 0, y: 3)
-        )
+        .background(ResultPalette.card, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var rewardedCoinBonusButtonTitle: String {
@@ -414,7 +501,7 @@ struct StoryQuizResultView: View {
         generateHapticFeedback()
 
         if quizResultRewardAd.loadFailed {
-            quizResultRewardAd.preloadIfNeeded()
+            quizResultRewardAd.retryPreloading()
             return
         }
 
@@ -429,418 +516,14 @@ struct StoryQuizResultView: View {
         }
     }
     
-    private var timeAttackSummary: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Image(systemName: "stopwatch.fill")
-                    .font(.title2)
-                    .foregroundColor(.orange)
-                Text("タイムアタック結果")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-            }
-            
-            Text(formatDuration(elapsedTime))
-                .font(.system(size: 48, weight: .bold, design: .rounded))
-                .foregroundColor(.primary)
-            
-            HStack(spacing: 20) {
-                resultActionButton(title: "解説を見る", systemImage: "book.fill") {
-                    generateHapticFeedback()
-                    withAnimation(.spring()) {
-                        isHidden.toggle()
-                    }
-                }
-                
-                resultActionButton(title: "ランキング", systemImage: "chart.bar.fill") {
-                    generateHapticFeedback()
-                    // ランキング機能の実装
-                }
-            }
-        }
-    }
-    
-    private var regularSummary: some View {
-        VStack(spacing: 16) {
-            // 正解率表示
-            HStack(spacing: 30) {
-                
-                // 円形プログレス
-                ZStack {
-                    Circle()
-                        .stroke(Color(.systemGray5), lineWidth: 8)
-                        .frame(width: 50, height: 50)
-                    
-                    Circle()
-                        .trim(from: 0, to: accuracyPercentage / 100)
-                        .stroke(
-                            accuracyPercentage >= 80 ? Color.green :
-                            accuracyPercentage >= 60 ? Color.orange : Color.red,
-                            style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                        )
-                        .frame(width: 50, height: 50)
-                        .rotationEffect(.degrees(-90))
-                        .animation(.easeInOut(duration: 1.0), value: accuracyPercentage)
-                    
-                    Text("\(correctAnswersCount)/\(results.count)")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                }
-                .padding(.top,8)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("正解率")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                    Text("\(String(format: "%.1f", accuracyPercentage))%")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
-                        .foregroundColor(.primary)
-                }
-            }
-
-            HStack(spacing: 12) {
-                rewardSummaryChip(icon: "経験値", title: "経験値", value: "+\(playerExperience * authManager.rewardFlag)")
-                rewardSummaryChip(icon: "コイン", title: "コイン", value: "+\(playerMoney * authManager.rewardFlag)")
-            }
-
-            if !itemRewards.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("追加アイテム")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(Array(itemRewards.enumerated()), id: \.offset) { entry in
-                                let reward = entry.element
-                                HStack(spacing: 8) {
-                                    InventoryItemArtworkView(type: reward.type, width: 34, height: 34, cornerRadius: 10)
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(reward.type.shortName)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundColor(.primary)
-                                        Text("x\(reward.amount)")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(Color(.systemGray6))
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    // MARK: - Tab Selector
-    private var tabSelector: some View {
-        HStack(spacing: 0) {
-            tabButton(title: "結果詳細", index: 0, systemImage: "list.bullet")
-            tabButton(title: "統計", index: 1, systemImage: "chart.pie")
-        }
-        .padding(.horizontal)
-        .padding(.top, 16)
-    }
-    
-    private func tabButton(title: String, index: Int, systemImage: String) -> some View {
-        Button(action: {
-            generateHapticFeedback()
-            withAnimation(.spring()) {
-                selectedTab = index
-            }
-        }) {
-            HStack {
-                Image(systemName: systemImage)
-                    .font(.system(size: 16, weight: .medium))
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-            }
-            .foregroundColor(selectedTab == index ? .white : .primary)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(selectedTab == index ? Color.accentColor : Color.clear)
-            )
-        }
-    }
-    
-    // MARK: - Results Content
-    private var resultsContent: some View {
-        VStack {
-            LazyVStack(spacing: 12) {
-                ForEach(results.indices, id: \.self) { index in
-                    resultCard(for: results[index], index: index)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.top, 16)
-        }
-        .opacity(elapsedTime != 0 ? (isHidden ? 1 : 0) : 1)
-    }
-    
-    private func resultCard(for result: QuizResult, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // ヘッダー
-            HStack {
-                // 正解/不正解アイコン
-                Image(systemName: result.isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.title2)
-                    .foregroundColor(result.isCorrect ? .green : .red)
-                
-                Text("問題 \(index + 1)")
-                    .font(.headline)
-                    .foregroundColor(.primary)
-                
-                Spacer()
-                
-                // 正解/不正解ラベル
-                Text(result.isCorrect ? "正解" : "不正解")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(result.isCorrect ? Color.green.opacity(0.2) : Color.red.opacity(0.2))
-                    )
-                    .foregroundColor(result.isCorrect ? .green : .red)
-            }
-            
-            // 問題文
-            Text(result.question)
-                .font(.body)
-                .foregroundColor(.primary)
-                .lineLimit(nil)
-            
-            // 回答部分
-            VStack(alignment: .leading, spacing: 8) {
-                answerRow(title: "あなたの回答", answer: result.userAnswer,
-                         isCorrect: result.isCorrect, isUserAnswer: true)
-                answerRow(title: "正解", answer: result.correctAnswer,
-                         isCorrect: true, isUserAnswer: false)
-            }
-            
-            // 解説
-            if !result.explanation.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "lightbulb.fill")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                        Text("解説")
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.secondary)
-                        Spacer()
-                    }
-                    
-                    Text(result.explanation)
-                        .font(.body)
-                        .foregroundColor(.secondary)
-                        .lineLimit(nil)
-                }
-                .padding(.top, 4)
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.05), radius: 4, x: 0, y: 2)
-        )
-    }
-    
-    private func answerRow(title: String, answer: String, isCorrect: Bool, isUserAnswer: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(title)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .frame(width: 80, alignment: .leading)
-            
-            Text(answer)
-                .font(.body)
-                .foregroundColor(isUserAnswer ? (isCorrect ? .green : .red) : .primary)
-                .fontWeight(isUserAnswer ? .medium : .regular)
-                .lineLimit(nil)
-            
-            Spacer()
-        }
-    }
-    
-    // MARK: - Statistics Content
-    private var statisticsContent: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // 統計カード
-                statisticsCards
-                
-                // 詳細統計
-                detailedStatistics
-            }
-            .padding(.horizontal)
-            .padding(.top, 16)
-        }
-    }
-    
-    private var statisticsCards: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                statisticCard(title: "正解数", value: "\(correctAnswersCount)",
-                            icon: "checkmark.circle.fill", color: .green)
-                statisticCard(title: "不正解数", value: "\(results.count - correctAnswersCount)",
-                            icon: "xmark.circle.fill", color: .red)
-            }
-            
-            HStack(spacing: 12) {
-                statisticCard(title: "正解率", value: "\(String(format: "%.1f", accuracyPercentage))%",
-                            icon: "percent", color: .blue)
-                statisticCard(title: "総問題数", value: "\(results.count)",
-                            icon: "questionmark.circle.fill", color: .orange)
-            }
-        }
-    }
-    
-    private func statisticCard(title: String, value: String, icon: String, color: Color) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundColor(color)
-            
-            Text(value)
-                .font(.title)
-                .fontWeight(.bold)
-                .foregroundColor(.primary)
-            
-            Text(title)
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.05), radius: 4, x: 0, y: 2)
-        )
-    }
-    
-    private var detailedStatistics: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("詳細統計")
-                .font(.headline)
-                .foregroundColor(.primary)
-            
-            VStack(spacing: 12) {
-                statisticRow(title: "平均回答時間", value: elapsedTime > 0 ?
-                           "\(String(format: "%.1f", elapsedTime / Double(results.count)))秒" : "未計測")
-                statisticRow(title: "最高連続正解", value: "\(maxConsecutiveCorrect())問")
-                statisticRow(title: "レベル", value: "Level \(authManager.level)")
-                statisticRow(title: "経験値", value: "\(authManager.experience) XP")
-                if victoryFlag {
-                    statisticRow(title: "ステータス", value: "勝利 🏆")
-                } else {
-                    statisticRow(title: "ステータス", value: "敗北 😔")
-                }
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.05), radius: 4, x: 0, y: 2)
-        )
-    }
-    
-    private func statisticRow(title: String, value: String) -> some View {
-        HStack {
-            Text(title)
-                .font(.body)
-                .foregroundColor(.secondary)
-            Spacer()
-            Text(value)
-                .font(.body)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
-        }
-    }
-    
-    // MARK: - Helper Views
-    private func resultActionButton(title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 14, weight: .medium))
-                Text(title)
-                    .font(.system(size: 14, weight: .medium))
-            }
-            .foregroundColor(.white)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 16)
-            .background(
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color.accentColor)
-            )
-        }
-    }
-
-    private func rewardSummaryChip(icon: String, title: String, value: String) -> some View {
-        HStack(spacing: 10) {
-            Image(icon)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text(value)
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundColor(.primary)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.systemGray6))
-        )
-    }
-    
-    private var backButton: some View {
-        Button(action: {
-            generateHapticFeedback()
-            handleResultExit(action: "back_button")
-        }) {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .medium))
-                Text("戻る")
-                    .font(.system(size: 16, weight: .medium))
-            }
-            .foregroundColor(.accentColor)
-        }
-        .buttonStyle(.plain)
-    }
-    
     // MARK: - Modal Overlays
     @ViewBuilder
     private var modalOverlays: some View {
         if showModal {
-            ExperienceModalView(showModal: $showModal, addedExperience: playerExperience, addedMoney: playerMoney, itemRewards: itemRewards, authManager: authManager)
+            ExperienceModalView(showModal: $showModal, addedExperience: playerExperience, addedMoney: playerMoney, itemRewards: itemRewards, isCleared: victoryFlag, authManager: authManager, rewardMultiplier: 1)
         }
         if showLevelUpModal {
-            LevelUpModalView(showLevelUpModal: $showLevelUpModal, authManager: authManager)
+            LevelUpModalView(showLevelUpModal: $showLevelUpModal, previousLevel: levelBeforeLevelUp, authManager: authManager)
         }
         if answer30flag {
             ModalTittleView(showLevelUpModal: $answer30flag, authManager: authManager, tittleNumber: .constant(30))
@@ -992,24 +675,49 @@ struct StoryQuizResultView: View {
     }
 
     private func finishResultExit() {
+        guard !isSettlingBattle else { return }
+        isHandlingResultExit = true
         audioManager.playCancelSound()
         settleBattleIfNeeded()
-        isPresenting = false
     }
 
     private func settleBattleIfNeeded() {
-        guard !hasSettledBattle else { return }
-        hasSettledBattle = true
-        if victoryFlag {
-            if isUserStoryFlag {
-                viewModel.incrementUserPosition()
-            } else {
-                viewModel.incrementPosition()
+        if hasSettledBattle { isPresenting = false; return }
+        guard !isSettlingBattle else { return }
+        guard battleUserID != nil, authManager.currentUserId == battleUserID else {
+            isHandlingResultExit = false
+            settlementError = "アカウントが変更されました。元のアカウントで保存してください。"
+            return
+        }
+        guard connectivity.isConnected else {
+            isHandlingResultExit = false
+            settlementError = "通信に接続してから、もう一度保存してください。"
+            return
+        }
+        isSettlingBattle = true
+        viewModel.settleDungeonBattle(id: settlementID, expectedPosition: battleStartPosition,
+            victory: victoryFlag, isRival: isUserStoryFlag,
+            useDefeatShield: !victoryFlag && viewModel.hasDefeatShield) { [self] result in
+            isSettlingBattle = false
+            switch result {
+            case .success:
+                hasSettledBattle = true
+                isPresenting = false
+            case .failure:
+                isHandlingResultExit = false
+                settlementError = "進行状況を保存できませんでした。通信状態を確認して、もう一度お試しください。"
             }
-        } else {
-            if !viewModel.consumeDefeatShield() {
-                viewModel.decreaseStamina(by: 10)
-            }
+        }
+    }
+
+    private func presentPendingLevelUp() {
+        guard isPresenting, !isPresentingMistakeRetry, !showSubFlag else { return }
+        guard let event = authManager.consumeLevelUpEvent() else { return }
+        levelBeforeLevelUp = event.previousLevel
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            guard isPresenting, !isHandlingResultExit else { return }
+            showLevelUpModal = true
+            audioManager.playLevelUpSound()
         }
     }
 
@@ -1029,37 +737,20 @@ struct StoryQuizResultView: View {
 
         hasRecordedReviewCompletion = true
         shouldRequestReviewAfterCelebration = ReviewRequestManager.shared.recordQuizCompletion(
-            satisfactionEvent: victoryFlag
+            source: .storyVictory, correctCount: correctAnswersCount,
+            questionCount: results.count, didCompleteGoal: victoryFlag
         )
     }
 
-    private func scheduleReviewRequestIfNeeded(attempt: Int = 0) {
-        guard shouldRequestReviewAfterCelebration, !isReviewRequestScheduled else { return }
-
-        isReviewRequestScheduled = true
-
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            self.isReviewRequestScheduled = false
-
-            guard self.shouldRequestReviewAfterCelebration else { return }
-
-            if self.canPresentReviewRequest {
-                ReviewRequestManager.shared.markReviewRequested(source: .storyVictory)
-                self.shouldRequestReviewAfterCelebration = false
-                self.requestReview()
-            } else if attempt < 3 {
-                self.scheduleReviewRequestIfNeeded(attempt: attempt + 1)
-            }
-        }
-    }
-
     private var canPresentReviewRequest: Bool {
-        !showModal
+        isPresenting
+        && !isHandlingResultExit
+        && !showModal
         && !showLevelUpModal
         && !showTittleModal
         && !showMemoView
         && !showSubFlag
+        && !isPresentingMistakeRetry
         && !level3flag
         && !level5flag
         && !level10flag
@@ -1068,6 +759,7 @@ struct StoryQuizResultView: View {
         && !answer100flag
         && !rankUpFlag
         && !rankDownFlag
+        && settlementError == nil
         && !showRewardedCoinAlert
         && !quizResultRewardAd.isPresenting
         && !interstitial.isLoading

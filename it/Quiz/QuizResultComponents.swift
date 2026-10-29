@@ -47,6 +47,92 @@ private extension Font {
     }
 }
 
+// MARK: - Navigation and premium plan
+
+struct ResultNavigationBar: View {
+    let title: String
+    let correctCount: Int
+    let totalCount: Int
+    let onBack: () -> Void
+
+    var body: some View {
+        ZStack {
+            Text(title)
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundColor(ResultPalette.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 52)
+                .accessibilityAddTraits(.isHeader)
+
+            HStack {
+                Button {
+                    generateHapticFeedback()
+                    onBack()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(ResultPalette.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("戻る")
+
+                Spacer()
+
+                ShareLink(item: "ITクエストで\(correctCount)/\(totalCount)問正解！") {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(ResultPalette.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("結果をシェア")
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+    }
+}
+
+struct ResultPremiumPlanCard: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            generateHapticFeedback()
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(Color(hex: "B7791F"))
+                    .frame(width: 36, height: 36)
+                    .background(ResultPalette.coinBackground, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("プレミアムプラン")
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .foregroundColor(ResultPalette.primaryText)
+                    Text("広告なし・不正解の解き直しが使い放題")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundColor(.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.secondary)
+            }
+            .padding(14)
+            .frame(minHeight: 44)
+            .background(ResultPalette.card, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("プレミアムプランを見る")
+    }
+}
+
 // MARK: - Score card
 
 struct ResultScoreCard: View {

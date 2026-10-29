@@ -53,6 +53,15 @@ enum ChapterTwoScene: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    var monsterArtwork: String? {
+        switch self {
+        case .shellBeach: return ChapterTwoEncounter.kelp.artwork
+        case .cave: return ChapterTwoEncounter.cave.artwork
+        case .guardian: return ChapterTwoEncounter.guardian.artwork
+        default: return nil
+        }
+    }
+
     var lines: [AdventureStoryLine] {
         switch self {
         case .lighthouse:
@@ -280,6 +289,7 @@ enum ChapterTwoEncounter: String, Codable {
         case .guardian: return "shell.fill"
         }
     }
+    var artwork: String { "StoryChapter2Monster_\(rawValue)" }
     var hp: Int { self == .guardian ? 180 : 60 }
     var attack: Int { self == .guardian ? 25 : 20 }
 }

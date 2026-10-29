@@ -35,6 +35,7 @@ func nextTestRoll(in range: Range<Int>) -> Int {
     return testRoll
 }
 '''
+support += (ROOT / 'Gacha/LimitedGachaEvent.swift').read_text() + '\n'
 support += declaration(source, 'enum GachaRarity:') + '\n'
 support += declaration(source, 'enum GachaMode {') + '\n'
 manager = declaration(source, 'class GachaManager {')

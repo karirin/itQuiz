@@ -81,6 +81,19 @@ class RateManager {
 
     private let db = Database.database().reference()
 
+    /// A quiz is saved locally before its view can disappear. Network delivery is
+    /// retried independently and deduplicated by this stable session ID.
+    @discardableResult
+    func recordQuizSession(userId: String, quizType: QuizLevel, sessionId: String,
+                           correctAnswers: Int, totalAnswers: Int, completedAt: Date = Date()) -> Bool {
+        guard let event = LearningStatsEvent(id: sessionId, userID: userId, quizType: quizType.description,
+                                             answers: totalAnswers, correct: correctAnswers, completedAt: completedAt),
+              LearningStatsOutbox.enqueue(event) else { return false }
+        PushNotificationService.shared.recordLearningActivity(userId: userId)
+        Task { @MainActor in LearningSyncCoordinator.shared.flush() }
+        return true
+    }
+
     /// One snapshot supplies every exam, so the chart and list always agree.
     func fetchAccuracyData(userId: String) async throws -> [String: QuizData] {
         try await withCheckedThrowingContinuation { continuation in

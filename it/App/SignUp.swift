@@ -220,6 +220,7 @@ struct ImagePickerView: View {
             self.selectedAvatar = avatars[0]
         }
         .navigationBarBackButtonHidden(true)
+        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
 //        .navigationBarItems(leading: Button(action: { 
 //                        generateHapticFeedback()
 //            self.presentationMode.wrappedValue.dismiss()

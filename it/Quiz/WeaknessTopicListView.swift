@@ -59,6 +59,7 @@ struct WeaknessTopicListView: View {
         .background(RecoveryStyle.background)
         .navigationTitle("テーマを選んで学ぶ")
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveSwipeBackEnabled()
     }
 
     private var freeBanner: some View {
@@ -69,8 +70,8 @@ struct WeaknessTopicListView: View {
                         .map { "無料テーマ：\($0.title)" } ?? "1テーマを無料で学べます")
                     .font(.subheadline.bold())
                 Text(cloud.freeClaim == nil
-                     ? "最初に始めた1テーマは、おさらい・再練習まで無料です。解き直しの無料枠は使いません。"
-                     : "最初に始めた1テーマは、おさらい・再練習まで無料です。ほかのテーマはプレミアムで学べます。")
+                     ? "最初に説明を開いたテーマが無料テーマになります。説明・練習・おさらい・再練習まで無料です。"
+                     : "このテーマは説明・練習・おさらい・再練習まで無料です。ほかのテーマは説明からプレミアム限定です。")
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }

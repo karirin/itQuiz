@@ -1,0 +1,21 @@
+flowchart TD
+    SPLASH["スプラッシュ"] --> LOAD["認証と初期データの確認"]
+    LOAD -->|通信できる| RESTORE["ユーザーと記録を読み込む"]
+    LOAD -->|通信失敗または待機期限| LOCAL["端末データで開始"]
+    RESTORE --> WELCOME{"初回案内の状態"}
+    LOCAL --> WELCOME
+    WELCOME -->|未完了| INTRO["ようこそ"]
+    WELCOME -->|名前登録が保留| NAME["名前登録 または あとで"]
+    WELCOME -->|完了済み| HOME["ホーム"]
+    INTRO -->|練習する| FIRSTQUIZ["最初の3問"]
+    INTRO -->|スキップ| NAME
+    FIRSTQUIZ --> RESULT["初回結果と翌日の学習案内"]
+    RESULT --> NAME
+    NAME --> NEXT{"初回体験の続き"}
+    NEXT -->|操作案内が必要| TOUR["ホームから学習画面の操作案内"]
+    NEXT -->|通知案内が必要| REMINDER["翌日の通知案内"]
+    NEXT -->|案内不要| HOME
+    TOUR --> REMINDER
+    REMINDER -->|許可または見送り| HOME
+    HOME --> QUEUE["ログイン報酬や更新案内を順番に表示"]
+    QUEUE --> HOME

@@ -202,7 +202,8 @@ struct LearningTourAnswersPreview: View {
     @State private var selected: Int?
     private let question = QuizQuestion(
         id: "learning-tour-answers-preview",
-        question: "コンピュータの主記憶装置として使用される、電源が切れるとデータが失われるメモリは何か？",
+        question: UserDefaults.standard.string(forKey: "QuizLayoutQuestion")
+            ?? "コンピュータの主記憶装置として使用される、電源が切れるとデータが失われるメモリは何か？",
         choices: ["ROM", "SSD", "HDD", "RAM"],
         correctAnswerIndex: 3,
         explanation: "RAMは、作業中のデータを一時的に保存するメモリです。"
@@ -210,7 +211,7 @@ struct LearningTourAnswersPreview: View {
 
     var body: some View {
         ZStack {
-            ReviewGardenBackground()
+            ReviewGardenBackground(isMotionEnabled: hasStarted && selected == nil)
             InitialPracticeQuestionView(
                 question: question, questionIndex: 0, questionCount: 1,
                 selectedAnswerIndex: selected, hasAnswered: selected != nil,

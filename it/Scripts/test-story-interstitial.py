@@ -110,12 +110,15 @@ final class Store {
     func advanceBattle() { nextQuestion() }
 }
 final class Presenter { let viewController = UIViewController() }
+struct ChapterProbe { let id = 3 }
 """
 for name, filename in [("ChapterOneViewProbe", "AdventureEventSheet.swift"),
-                       ("ChapterTwoViewProbe", "ChapterTwoAdventureView.swift")]:
+                       ("ChapterTwoViewProbe", "ChapterTwoAdventureView.swift"),
+                       ("LaterChapterViewProbe", "ChapterAdventureView.swift")]:
     source = (ROOT / "Story" / filename).read_text()
     probe += f"""
 @MainActor final class {name} {{
+    let chapter = ChapterProbe()
     let store = Store()
     let interstitial = Interstitial()
     let adPresenter = Presenter()
@@ -291,8 +294,35 @@ probe += """
             assert(skippedOne.interstitial.presentations == 0 && skippedTwo.interstitial.presentations == 0)
             assert(!skippedTwo.isFinishingBattle)
         }
+        for defeat in [false, true] {
+            reset()
+            let later = LaterChapterViewProbe()
+            later.store.progress.hp = defeat ? 0 : 100
+            later.store.progress.battle?.enemyHP = defeat ? 100 : 0
+            later.advanceBattleAfterExplanation()
+            later.advanceBattleAfterExplanation()
+            await flushMainQueue()
+            assert(later.interstitial.presentations == 1 && later.store.advances == 0)
+            later.interstitial.callback?(true)
+            later.interstitial.callback?(true)
+            await flushMainQueue()
+            assert(later.store.advances == 1 && later.store.progress.battle == nil)
+            assert(coordinator.outcomes.count == 1 && coordinator.outcomes[0].0 == "story_adventure_chapter03")
+        }
         reset()
-        print("Story interstitial: eligibility, preload, no-fill, failure, callbacks and both battle screens passed")
+        let laterQuestion = LaterChapterViewProbe()
+        laterQuestion.store.progress.battle?.enemyHP = 100
+        laterQuestion.advanceBattleAfterExplanation()
+        await flushMainQueue()
+        assert(laterQuestion.interstitial.presentations == 0 && laterQuestion.store.advances == 1)
+        reset()
+        let laterPreview = LaterChapterViewProbe()
+        laterPreview.store.isPreview = true
+        laterPreview.advanceBattleAfterExplanation()
+        await flushMainQueue()
+        assert(laterPreview.interstitial.presentations == 0 && laterPreview.store.advances == 1)
+        reset()
+        print("Story interstitial: eligibility, preload, no-fill, failure, callbacks and all chapter battle screens passed")
     }
 }
 """

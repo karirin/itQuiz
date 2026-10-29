@@ -28,8 +28,10 @@ struct ThemeIntroductionContent: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 statusCard
-                lessonCard
-                if let original = progress?.sourceQuestion, original.isValid { originalCard(original) }
+                if canAccess {
+                    lessonCard
+                    if let original = progress?.sourceQuestion, original.isValid { originalCard(original) }
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -71,11 +73,13 @@ struct ThemeIntroductionContent: View {
 
     @ViewBuilder
     private var statusCard: some View {
-        if !canAccess {
+        if !canAccess && !subscriptionResolved {
+            SlimeInlineLoadingView(message: "プランを確認中…")
+        } else if !canAccess {
             RecoveryCard(background: RecoveryTint.premium.tagBackground.opacity(0.5)) {
                 Label("このテーマはプレミアムで学べます", systemImage: "crown.fill")
                     .font(.headline).foregroundStyle(RecoveryTint.premium.tagText)
-                Text("無料で学べるのは、最初に始めた1テーマです。プレミアムなら「\(topic.title)」の3問の練習と、日を空けたおさらいまで利用できます。")
+                Text("無料で学べるのは、最初に選んだ1テーマです。「\(topic.title)」の説明・練習・おさらいは、プレミアムで利用できます。")
                     .font(.subheadline).foregroundStyle(RecoveryStyle.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -132,6 +136,7 @@ struct ThemeIntroductionContent: View {
     private var lessonCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             RecoverySectionHeader(title: "説明")
+            ThemeAnimatedLessonView(topicID: topic.id)
             Text(topic.lesson)
                 .font(.body).lineSpacing(7).foregroundStyle(RecoveryStyle.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -179,15 +184,15 @@ struct ThemeIntroductionContent: View {
     @ViewBuilder
     private var footer: some View {
         VStack(spacing: 8) {
-            if !canAccess {
+            if !subscriptionResolved {
+                SlimeInlineLoadingView(message: "プランを確認中…").frame(minHeight: 54)
+            } else if !canAccess {
                 Button(action: onUnlock) { Label("プレミアムでこのテーマを学ぶ", systemImage: "crown.fill") }
                     .buttonStyle(RecoveryPrimaryButtonStyle(tint: .premium))
                     .accessibilityIdentifier("courses.unlock")
             } else if isMastered || waitingDate != nil {
                 Button("苦手克服に戻る", action: onClose)
                     .buttonStyle(RecoveryPrimaryButtonStyle(tint: .theme))
-            } else if !subscriptionResolved {
-                SlimeInlineLoadingView(message: "プランを確認中…").frame(minHeight: 54)
             } else {
                 Button(action: onStart) { Label(startTitle, systemImage: "play.fill") }
                     .buttonStyle(RecoveryPrimaryButtonStyle(tint: .theme))
@@ -215,8 +220,7 @@ struct ThemeIntroductionContent: View {
 
     private var freeNote: String? {
         if subscribed { return nil }
-        if freeClaimTopicID == nil { return "このテーマを無料で学ぶテーマに選びます。後日のおさらいと再練習まで無料です。" }
-        return "無料で学習中のテーマです。解き直しの無料枠は使いません。"
+        return "無料で学習中のテーマです。説明・練習・おさらい・再練習まで無料です。解き直しの無料枠は使いません。"
     }
 
     private func relativeDay(_ date: Date) -> String {
@@ -233,8 +237,9 @@ struct ThemeIntroductionPreview: View {
 
     var body: some View {
         let now = Date()
-        let topic = WeaknessCourseCatalog.topic("dns") ?? WeaknessCourseCatalog.topics[0]
-        let original = ITPassportQuestionBank.all.first { WeaknessRecoveryOverview.topic(for: $0)?.id == "dns" }
+        let topicID = UserDefaults.standard.string(forKey: "ThemeIntroTopic") ?? "dns"
+        let topic = WeaknessCourseCatalog.topic(topicID) ?? WeaknessCourseCatalog.topics[0]
+        let original = ITPassportQuestionBank.all.first { WeaknessRecoveryOverview.topic(for: $0)?.id == topic.id }
             .flatMap { WeaknessCourseCatalog.source(prompt: $0.question, choices: $0.choices,
                                                      correctIndex: $0.correctAnswerIndex, explanation: $0.explanation)?.question }
         let wrong = original.map { ($0.correctIndex + 1) % $0.choices.count }
@@ -252,9 +257,9 @@ struct ThemeIntroductionPreview: View {
         return NavigationStack {
             ThemeIntroductionContent(topic: topic, progress: progress, canAccess: kind != "locked",
                                      hasActiveSession: false, subscribed: false,
-                                     freeClaimTopicID: kind == "new" ? nil : (kind == "locked" ? "memory" : topic.id),
+                                     freeClaimTopicID: kind == "locked" ? "memory" : topic.id,
                                      subscriptionResolved: true,
-                                     startTitle: kind == "due" ? "おさらいを始める" : "このテーマを無料で始める",
+                                     startTitle: kind == "due" ? "おさらいを始める" : "3問を練習する",
                                      onStart: {}, onUnlock: {}, onClose: {})
                 .navigationTitle(topic.title)
                 .navigationBarTitleDisplayMode(.inline)

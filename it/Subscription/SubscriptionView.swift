@@ -16,13 +16,35 @@ final class AppState: ObservableObject {
     @Published var isSubscribed: Bool = false
     @Published var hasResolvedSubscriptionState = false
     private var transactionListenerTask: Task<Void, Never>?
+    private var purchasedSubscription = false
+    private var hasResolvedPurchasedSubscription = false
+
+#if DEBUG
+    private static let debugSubscriptionKey = "debug.premiumPlanOverride"
+    @Published private(set) var debugSubscriptionOverride: Bool?
+    private let defaults: UserDefaults
+
+    func setDebugSubscriptionOverride(_ subscribed: Bool?) {
+        debugSubscriptionOverride = subscribed
+        if let subscribed {
+            defaults.set(subscribed, forKey: Self.debugSubscriptionKey)
+        } else {
+            defaults.removeObject(forKey: Self.debugSubscriptionKey)
+        }
+        applySubscriptionState()
+    }
+#endif
 
     var shouldShowAds: Bool {
         hasResolvedSubscriptionState && isBannerVisible
     }
 
-    init() {
-        // 開発者モードでも実際の購入状態に基づいてプランを判定する。
+    init(defaults: UserDefaults = .standard) {
+#if DEBUG
+        self.defaults = defaults
+        debugSubscriptionOverride = defaults.object(forKey: Self.debugSubscriptionKey) as? Bool
+        applySubscriptionState()
+#endif
         transactionListenerTask = observeTransactionUpdates()
         Task {
             await refreshSubscriptionState()
@@ -36,9 +58,9 @@ final class AppState: ObservableObject {
     func refreshSubscriptionState() async {
         do {
             let subscribed = try await isSubscribed()
-            isSubscribed = subscribed
-            isBannerVisible = !subscribed
-            hasResolvedSubscriptionState = true
+            purchasedSubscription = subscribed
+            hasResolvedPurchasedSubscription = true
+            applySubscriptionState()
         } catch {
             // 確認に失敗したときに「未加入」と決めつけると、課金ユーザーに広告や課金画面が出てしまう。
             // 直前の状態を維持し、未確定のままなら広告を出さない。
@@ -56,9 +78,23 @@ final class AppState: ObservableObject {
             && transaction.revocationDate == nil
             && (transaction.expirationDate ?? .distantFuture) > Date()
 
-        isSubscribed = isActiveSubscription
-        isBannerVisible = !isActiveSubscription
-        hasResolvedSubscriptionState = true
+        purchasedSubscription = isActiveSubscription
+        hasResolvedPurchasedSubscription = true
+        applySubscriptionState()
+    }
+
+    private func applySubscriptionState() {
+#if DEBUG
+        if let debugSubscriptionOverride {
+            isSubscribed = debugSubscriptionOverride
+            isBannerVisible = !debugSubscriptionOverride
+            hasResolvedSubscriptionState = true
+            return
+        }
+#endif
+        isSubscribed = purchasedSubscription
+        isBannerVisible = !purchasedSubscription
+        hasResolvedSubscriptionState = hasResolvedPurchasedSubscription
     }
     
     func checkSubscription() {
@@ -542,14 +578,7 @@ struct SubscriptionView: View {
                 .padding(.top)
                 .foregroundStyle(Color.blue)
             }
-            .gesture(
-                DragGesture()
-                    .onEnded { value in
-                        if value.translation.width > 80 {
-                            presentationMode.wrappedValue.dismiss()
-                        }
-                    }
-            )
+            .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
             .onAppear {
                 Task {
                     await viewModel.loadProducts()

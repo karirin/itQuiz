@@ -3,12 +3,17 @@ import SwiftUI
 /// ブックマークした問題の一覧。答えと解説を確かめたり、まとめて解き直したりできる。
 struct BookmarkedQuestionsView: View {
     @ObservedObject var store: QuestionBookmarkStore = .shared
+    @ObservedObject private var appState = AppState.shared
     @State private var expandedIDs: Set<String> = []
     @State private var practiceQuestions: [QuizQuestion]?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if !appState.isSubscribed {
+                    Text("無料の保存枠：\(store.bookmarks.count) / \(LearningLibraryAccessPolicy.freeBookmarkLimit)問。プレミアムで無制限に保存できます。")
+                        .font(.subheadline).foregroundStyle(RecoveryStyle.secondaryText)
+                }
                 if store.bookmarks.isEmpty {
                     RecoveryCard {
                         Text("ブックマークした問題はまだありません").font(.headline).foregroundStyle(RecoveryStyle.text)
@@ -35,6 +40,7 @@ struct BookmarkedQuestionsView: View {
         .background(RecoveryStyle.background)
         .navigationTitle("ブックマークした問題")
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveSwipeBackEnabled()
         .onAppear { store.refreshFromCloud() }
         .fullScreenCover(isPresented: Binding(
             get: { practiceQuestions != nil },
@@ -107,43 +113,48 @@ struct BookmarkedQuestionsView: View {
     }
 }
 
-/// ブックマークした問題を1問ずつ解く。報酬や学習記録には反映しない。
+/// 問題のブックマークと用語の関連問題を、復習と共通の演習画面で解く。
+/// 時間制限は設けず、報酬や学習記録には反映しない。
 struct BookmarkPracticeView: View {
     let questions: [QuizQuestion]
     @ObservedObject var store: QuestionBookmarkStore
     let resultNote: String
     let onClose: () -> Void
+    @ObservedObject private var audioManager = AudioManager.shared
     @State private var index = 0
 
     init(questions: [QuizQuestion], store: QuestionBookmarkStore,
          resultNote: String = "覚えた問題はブックマーク一覧から外せます。", onClose: @escaping () -> Void) {
-        self.questions = questions
+        self.questions = questions.filter(\.hasValidAnswer)
         self.store = store
         self.resultNote = resultNote
         self.onClose = onClose
     }
     @State private var selectedIndex: Int?
     @State private var correctCount = 0
+    @State private var remainingSeconds = 0
 
     private var isFinished: Bool { index >= questions.count }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if isFinished {
+            Group {
+                if isFinished {
+                    ScrollView {
                         resultCard
-                    } else {
-                        questionCard(questions[index])
+                            .padding(20)
+                            .frame(maxWidth: 640)
+                            .frame(maxWidth: .infinity)
                     }
+                    .background(RecoveryStyle.background)
+                } else {
+                    exercise(questions[index])
                 }
-                .padding(20)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
             }
-            .background(RecoveryStyle.background)
-            .navigationTitle(isFinished ? "結果" : "\(index + 1) / \(questions.count)")
+            .navigationTitle(isFinished ? "結果" : "")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(isFinished ? .visible : .hidden, for: .navigationBar)
+            .interactiveSwipeBackEnabled(onBack: onClose)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる", action: onClose)
@@ -152,72 +163,59 @@ struct BookmarkPracticeView: View {
         }
     }
 
-    private func questionCard(_ question: QuizQuestion) -> some View {
-        RecoveryCard {
-            HStack(alignment: .top) {
-                Text(question.question)
-                    .font(.body).foregroundStyle(RecoveryStyle.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button {
-                    generateHapticFeedback()
-                    store.toggle(question)
-                } label: {
-                    let isBookmarked = store.isBookmarked(question)
-                    Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(isBookmarked ? .orange : RecoveryStyle.secondaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(store.isBookmarked(question) ? "ブックマークを外す" : "ブックマークする")
-            }
-            VStack(spacing: 10) {
-                ForEach(question.choices.indices, id: \.self) { choice in
-                    choiceButton(question, choice: choice)
-                }
-            }
+    private func exercise(_ question: QuizQuestion) -> some View {
+        ZStack {
+            ReviewGardenBackground(isMotionEnabled: selectedIndex == nil)
+            ReviewExerciseContent(
+                question: question, questionIndex: index, questionCount: questions.count,
+                selectedAnswerIndex: selectedIndex, hasAnswered: selectedIndex != nil,
+                answersDisabled: selectedIndex != nil,
+                showsTimer: false, remainingSeconds: $remainingSeconds,
+                leadingButtonSymbol: "xmark", leadingButtonLabel: "閉じる",
+                leadingButtonIdentifier: "bookmark.practice.close",
+                onSettings: onClose,
+                onAnswer: { answer($0, question: question) },
+                onUnknown: { answer(-1, question: question) }
+            )
             if let selectedIndex {
-                let isCorrect = selectedIndex == question.correctAnswerIndex
-                Label(isCorrect ? "正解" : "不正解", systemImage: isCorrect ? "circle" : "xmark")
-                    .font(.headline)
-                    .foregroundStyle(isCorrect ? RecoveryStyle.done : Color.red)
-                if !question.explanation.isEmpty {
-                    Text(question.explanation)
-                        .font(.subheadline).foregroundStyle(RecoveryStyle.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Button(index + 1 == questions.count ? "結果を見る" : "次の問題へ") {
-                    self.selectedIndex = nil
-                    index += 1
-                }
-                .buttonStyle(RecoveryPrimaryButtonStyle(tint: .review))
-                .accessibilityIdentifier("bookmark.practice.continue")
+                Color.black.opacity(0.7).ignoresSafeArea()
+                ModalExplanationView(
+                    isPresented: .constant(true), selectedAnswerIndex: .constant(selectedIndex),
+                    showAlert: .constant(false), audioManager: audioManager,
+                    question: question.question,
+                    userAnswer: question.choices.indices.contains(selectedIndex)
+                        ? question.choices[selectedIndex] : "わからない",
+                    correctAnswer: question.choices[question.correctAnswerIndex],
+                    explanation: question.explanation,
+                    currentQuizIndex: .constant(index), userFlag: .constant(0),
+                    pauseTimer: {}, startTimer: {}, reviewQuestionCount: questions.count,
+                    allowsHidingExplanation: false,
+                    continueTitle: index + 1 == questions.count ? "結果を見る" : "次の問題へ",
+                    onContinue: advance,
+                    bookmarkQuestion: question, bookmarkStore: store
+                )
             }
+        }
+        .fontWeight(.bold)
+    }
+
+    private func answer(_ choice: Int, question: QuizQuestion) {
+        guard !isFinished, selectedIndex == nil,
+              choice == -1 || question.choices.indices.contains(choice) else { return }
+        generateHapticFeedback()
+        selectedIndex = choice
+        if choice == question.correctAnswerIndex {
+            correctCount += 1
+            audioManager.playCorrectSound()
+        } else if choice != -1 {
+            audioManager.playUnCorrectSound()
         }
     }
 
-    private func choiceButton(_ question: QuizQuestion, choice: Int) -> some View {
-        let answered = selectedIndex != nil
-        let isCorrect = choice == question.correctAnswerIndex
-        let isSelected = choice == selectedIndex
-        let tint: Color = answered && isCorrect ? RecoveryStyle.done : (isSelected ? .red : RecoveryStyle.cardBorder)
-        return Button {
-            guard selectedIndex == nil else { return }
-            generateHapticFeedback()
-            selectedIndex = choice
-            if isCorrect { correctCount += 1 }
-        } label: {
-            Text(question.choices[choice])
-                .font(.subheadline).foregroundStyle(RecoveryStyle.text)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(.white, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint, lineWidth: answered && (isCorrect || isSelected) ? 2 : 1))
-        }
-        .buttonStyle(.plain)
+    private func advance() {
+        guard !isFinished, selectedIndex != nil else { return }
+        selectedIndex = nil
+        index += 1
     }
 
     private var resultCard: some View {

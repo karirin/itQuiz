@@ -125,11 +125,34 @@ class GachaManager {
     }
     
     private let mode: GachaMode
+    let limitedEvent: LimitedGachaEvent?
     private var items: [Item] = []
     
     init(mode: GachaMode) {
         self.mode = mode
+        limitedEvent = nil
         setupItems()
+    }
+
+    init(event: LimitedGachaEvent) {
+        mode = .god
+        limitedEvent = event
+        items = event.companions.map { companion in
+            let rarity: GachaRarity
+            switch companion.tier {
+            case .rare: rarity = .godRare
+            case .superRare: rarity = .godSuperRare
+            case .ultraRare: rarity = .godUltraRare
+            case .legendRare: rarity = .godLegendRare
+            case .highest: rarity = .godMythicRare
+            }
+            return Item(name: companion.name, attack: companion.attack, health: companion.health,
+                        probability: companion.weight, rarity: rarity)
+        }
+    }
+
+    var isAvailable: Bool {
+        limitedEvent.map { $0.isActive(at: LimitedGachaEvent.now) } ?? true
     }
     
     var catalogItems: [Item] {
@@ -137,6 +160,7 @@ class GachaManager {
     }
     
     var gachaCost: Int {
+        if let limitedEvent { return limitedEvent.coinCost }
         switch mode {
         case .normal:
             return 300
@@ -273,6 +297,7 @@ class GachaManager {
     }
     
     func drawGacha() -> Item? {
+        guard isAvailable else { return nil }
         let totalProbability = items.map { $0.probability }.reduce(0, +)
         let randomNumber = Int.random(in: 0..<totalProbability)
         
@@ -285,6 +310,11 @@ class GachaManager {
         }
         
         return items.first
+    }
+
+    /// １回と同じ確率で独立に５回抽選する。
+    func drawFive() -> [Item] {
+        (0..<5).compactMap { _ in drawGacha() }
     }
 }
 
@@ -452,6 +482,11 @@ struct GachaLobbyScreen: View {
     let onRewardAd: () -> Void
 
     @ObservedObject private var authManager = AuthManager.shared
+    var batchManager: GachaManager? = nil
+    var onBatchCompleted: () -> Void = {}
+    var limitedEvent: LimitedGachaEvent? = nil
+    var eventDate: Date = Date()
+    @State private var showFiveDraw = false
     @State private var showCatalogSheet = false
     @State private var featuredEntry: GachaCatalogEntry?
     /// おともの姿と名前を十分に確認できるよう、切り替え間隔を長めにする。
@@ -467,7 +502,8 @@ struct GachaLobbyScreen: View {
 
     /// 既存の各ガチャのテーマ色（召喚陣の奥にごく薄く敷く）。
     private var themeColor: Color {
-        lineupEntry?.themeColors.first ?? ticketType?.accentColor ?? GachaTheme.gold
+        if let limitedEvent { return Color(hex: limitedEvent.accentHex) }
+        return lineupEntry?.themeColors.first ?? ticketType?.accentColor ?? GachaTheme.gold
     }
 
     private var catalogEntries: [GachaCatalogEntry] {
@@ -488,12 +524,18 @@ struct GachaLobbyScreen: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 12) {
                 headerView
+                if let limitedEvent {
+                    LimitedGachaPeriodBanner(event: limitedEvent, now: eventDate)
+                }
                 titleView
                     .padding(.top, 4)
                 stageView
                 catalogButton
                 drawButton
                     .padding(.top, 4)
+                if batchManager != nil {
+                    fiveDrawButton
+                }
                 if let ticketType {
                     ticketButton(for: ticketType)
                 }
@@ -508,6 +550,11 @@ struct GachaLobbyScreen: View {
         .background {
             // 背景だけをセーフエリア外へ広げ、ヘッダーは安全領域内に保つ。
             backgroundView
+        }
+        .fullScreenCover(isPresented: $showFiveDraw, onDismiss: onBatchCompleted) {
+            if let batchManager {
+                GachaFiveDrawView(manager: batchManager)
+            }
         }
         .sheet(isPresented: $showCatalogSheet) {
             GachaCatalogSheet(
@@ -561,7 +608,7 @@ struct GachaLobbyScreen: View {
                 .gachaGoldTextGlow()
                 .accessibilityAddTraits(.isHeader)
 
-            if let description = lineupEntry?.description {
+            if let description = limitedEvent?.subtitle ?? lineupEntry?.description {
                 Text(description)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(GachaTheme.textMuted)
@@ -773,7 +820,40 @@ struct GachaLobbyScreen: View {
         .buttonStyle(ScaleButtonStyle())
         .disabled(!isDrawEnabled)
         .accessibilityLabel("召喚する、1回\(cost)コイン")
-        .accessibilityHint(isDrawEnabled ? "" : "コインが足りません")
+        .accessibilityHint(isDrawEnabled ? "" : drawUnavailableReason)
+    }
+
+    private var fiveDrawButton: some View {
+        let enabled = isDrawEnabled && userMoney >= cost * 5 && (batchManager?.isAvailable ?? true)
+        return Button {
+            guard batchManager?.isAvailable ?? true else { return }
+            generateHapticFeedback()
+            showFiveDraw = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                VStack(spacing: 3) {
+                    Text("５連召喚")
+                        .font(GachaFont.display(22, relativeTo: .title2))
+                    Text("\((cost * 5).formatted())コイン ／ 5回")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                Image(systemName: "sparkles")
+            }
+            .foregroundColor(enabled ? GachaTheme.goldButtonText : .white.opacity(0.7))
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 68)
+            .background(GachaGoldButtonBackground(isEnabled: enabled, shinePeriod: 2.2))
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .disabled(!enabled)
+        .accessibilityLabel("５連召喚、\(cost * 5)コイン")
+        .accessibilityHint(enabled ? "５体のおともをまとめて召喚します" : drawUnavailableReason)
+    }
+
+    private var drawUnavailableReason: String {
+        if let limitedEvent, !limitedEvent.isActive(at: eventDate) { return "開催期間が終了しました" }
+        return "コインが足りません"
     }
 
     private func ticketButton(for ticketType: InventoryItemType) -> some View {
@@ -1481,12 +1561,15 @@ private enum GachaCatalogAvatarResolver {
     /// 未所持でも本物のおとも画像を使い、表示側で黒く塗って隠す。
     /// 専用のシークレット画像は用意しない(本体の形と食い違うため)。
     static func imageName(for name: String) -> String {
-        UIImage(named: name) != nil ? name : "questionmark.circle.fill"
+        let resolved = OtomoArtwork.imageName(for: name)
+        return UIImage(named: resolved) != nil ? resolved : "questionmark.circle.fill"
     }
 }
 
 struct GachaView: View {
     @StateObject private var authManager = AuthManager.shared
+    @State private var coinReadRequestID = UUID()
+    @State private var coinReadError: String?
     @State private var gachaManager = GachaManager(mode: .normal)
     
     @State private var userMoney: Int = 0
@@ -1584,6 +1667,7 @@ struct GachaView: View {
                 }
             }
         }
+        .modifier(CoinBalanceStatusModifier(error: $coinReadError, reload: refreshPlayerResources))
         .onAppear {
             refreshPlayerResources()
             reward.LoadReward()
@@ -1675,6 +1759,11 @@ struct GachaView: View {
                 if reward.rewardLoaded {
                     reward.ShowReward()
                 }
+            },
+            batchManager: gachaManager,
+            onBatchCompleted: {
+                refreshPlayerResources()
+                authManager.fetchAvatars { checkAvatarCount() }
             }
         )
     }
@@ -1758,11 +1847,20 @@ struct GachaView: View {
     }
 
     private func fetchUserMoney() {
-        authManager.getUserMoney { money in
-            self.userMoney = money
-            // ボタンの有効/無効を更新（コストに応じて）
-            let cost = gachaManager.gachaCost
-            isGachaButtonDisabled = money >= cost
+        let requestID = UUID()
+        coinReadRequestID = requestID
+        authManager.fetchCoinBalance { result in
+            guard requestID == coinReadRequestID else { return }
+            switch result {
+            case .success(let money):
+                userMoney = money
+                coinReadError = nil
+                isGachaButtonDisabled = money >= gachaManager.gachaCost
+            case .failure:
+                userMoney = 0
+                isGachaButtonDisabled = false
+                coinReadError = "通信状態を確認して、再読み込みしてください。"
+            }
         }
     }
 
@@ -2031,8 +2129,8 @@ struct GachaAnimationView: View {
 
     @ViewBuilder
     private var avatarImage: some View {
-        if let item, UIImage(named: item.name) != nil {
-            Image(item.name)
+        if let item, UIImage(named: OtomoArtwork.imageName(for: item.name)) != nil {
+            Image(otomo: item.name)
                 .resizable()
                 .scaledToFit()
                 .accessibilityLabel(item.name)
@@ -2429,7 +2527,7 @@ struct GachaResultView: View {
             ZStack(alignment: .bottom) {
                 GachaTheme.cardInnerGradient(radius: size.height * 0.6)
 
-                Image(item.name)
+                Image(otomo: item.name)
                     .resizable()
                     .scaledToFit()
                     .padding(.horizontal, 18 * scale)
@@ -2824,8 +2922,8 @@ private enum GachaPreviewData {
 #if DEBUG
 /// 起動引数 `-GachaDesignPreview <screen>` でガチャ画面のデザインを単体表示する（Firebase に書き込まない）。
 /// screen: list / lobby-normal / lobby-rare / lobby-meka / lobby-god / lobby-guardian / lobby-deepsea / lobby-disabled /
-///         catalog-deepsea / result-new / result-normal / result-deepsea / anim-normal / anim-rare / anim-super /
-///         anim-ultra / anim-mythic / anim-ultimate / anim-deepsea
+///         coin-shop / coin-shop-large-text / catalog-deepsea / result-new / result-normal / result-deepsea / anim-normal / anim-rare / anim-super /
+///         anim-ultra / anim-mythic / anim-ultimate / anim-deepsea / five-animation / five-result
 struct GachaDesignPreview: View {
     @State private var showResult = false
 
@@ -2840,8 +2938,23 @@ struct GachaDesignPreview: View {
         case "list":
             NavigationView { GachaManagerView(isPresenting: .constant(true)) }
                 .navigationViewStyle(.stack)
+        case let s where s.hasPrefix("limited-"):
+            LimitedGachaDesignPreview(event: LimitedGachaEvent(rawValue: String(s.dropFirst("limited-".count))) ?? .halloween)
+        case "coin-shop":
+            CoinShopDesignPreview()
+        case "coin-shop-large-text":
+            CoinShopDesignPreview()
+                .environment(\.dynamicTypeSize, .accessibility1)
         case let s where s.hasPrefix("lobby-"):
             lobby(String(s.dropFirst("lobby-".count)))
+        case "five-result":
+            GachaFiveResultView(rewards: fivePreviewRewards, onClose: {})
+        case "five-animation":
+            if showResult {
+                GachaFiveResultView(rewards: fivePreviewRewards, onClose: { showResult = false })
+            } else {
+                GachaFiveAnimationView(rewards: fivePreviewRewards) { showResult = true }
+            }
         case "result-new":
             GachaResultView(item: GachaPreviewData.mythic, gachaCost: 1000, onClose: {}, onPlayAgain: {}, isNew: true)
         case "result-normal":
@@ -2860,6 +2973,13 @@ struct GachaDesignPreview: View {
         default:
             Text("unknown screen: \(screen)")
         }
+    }
+
+    private var fivePreviewRewards: [GachaFiveReward] {
+        GachaFiveReward.make(
+            items: [GachaPreviewData.normal, GachaPreviewData.rare, GachaPreviewData.superRare, GachaPreviewData.ultra, GachaPreviewData.mythic],
+            ownedNames: [GachaPreviewData.normal.name]
+        )
     }
 
     private func animItem(_ key: String) -> GachaManager.Item {

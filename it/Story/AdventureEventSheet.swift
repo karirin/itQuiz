@@ -1,5 +1,16 @@
 import SwiftUI
 
+enum StoryDeveloperMode {
+    /// Developer builds defeat enemies with one correct answer and never take damage.
+    static func battleFeedback(correct: Bool, normal: String) -> String {
+#if DEBUG
+        return correct ? "正解！ 一撃で倒した！" : "惜しい！ 開発者モードのためダメージなし"
+#else
+        return normal
+#endif
+    }
+}
+
 struct AdventureEventSheet: View {
     @ObservedObject var store: AdventureStore
     @State private var route: AdventurePresentation
@@ -9,6 +20,7 @@ struct AdventureEventSheet: View {
     var mapStyle: AdventureMapStyle = .illustrated
     var onBattleStart: () -> Void = {}
     var onChapterTwoStart: () -> Void = {}
+    var onChapterStart: (Int) -> Void = { _ in }
     var onMapAction: (AdventureMapCommand.Action) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 #if DEBUG
@@ -20,6 +32,7 @@ struct AdventureEventSheet: View {
          mapStyle: AdventureMapStyle = .illustrated,
          onBattleStart: @escaping () -> Void = {},
          onChapterTwoStart: @escaping () -> Void = {},
+         onChapterStart: @escaping (Int) -> Void = { _ in },
          onMapAction: @escaping (AdventureMapCommand.Action) -> Void = { _ in }) {
         self.store = store
         _route = State(initialValue: initialPresentation)
@@ -29,10 +42,14 @@ struct AdventureEventSheet: View {
         self.mapStyle = mapStyle
         self.onBattleStart = onBattleStart
         self.onChapterTwoStart = onChapterTwoStart
+        self.onChapterStart = onChapterStart
         self.onMapAction = onMapAction
     }
 
     private var isBattleRoute: Bool { route.id == "battle" }
+    private var coinBalanceLabel: String {
+        store.isPreview ? coinBalance.formatted() : AuthManager.coinBalanceText(coinBalance)
+    }
 
     var body: some View {
         NavigationStack {
@@ -125,15 +142,15 @@ struct AdventureEventSheet: View {
             .background(AdventurePalette.line.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
 
             HStack(spacing: 12) {
-                Image(avatarName).resizable().scaledToFit().frame(width: 38, height: 42)
+                Image(otomo: avatarName).resizable().scaledToFit().frame(width: 38, height: 42)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Lv.\(store.progress.playerStats?.level ?? 1) · \(avatarName)").font(.system(size: 12, weight: .semibold))
                     HStack {
                         Text("HP \(store.progress.hp) / \(store.progress.maximumHP)")
                         Spacer()
-                        Label(coinBalance.formatted(), systemImage: "circle.fill")
-                            .accessibilityLabel("所持コイン \(coinBalance)")
+                        Label(coinBalanceLabel, systemImage: "circle.fill")
+                            .accessibilityLabel("所持コイン \(coinBalanceLabel)")
                     }
                     .font(.system(size: 12)).monospacedDigit().foregroundColor(AdventurePalette.muted)
                     AdventureHPBar(value: store.progress.hp, maximum: store.progress.maximumHP)
@@ -369,7 +386,7 @@ struct AdventureEventSheet: View {
                 .accessibilityLabel("\(node.name)のHP \(battle.enemyHP) / \(battle.maximumEnemyHP)")
 
                 HStack(spacing: 10) {
-                    Image(avatarName).resizable().scaledToFit().frame(width: 30, height: 30)
+                    Image(otomo: avatarName).resizable().scaledToFit().frame(width: 30, height: 30)
                         .accessibilityHidden(true)
                     ProgressBar3(value: Double(store.progress.hp), maxValue: Double(store.progress.maximumHP), color: Color("hpUserColor"))
                         .frame(height: 20)
@@ -394,7 +411,7 @@ struct AdventureEventSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .font(.system(size: 20, weight: .bold))
-                            Text(correct ? "正解！ \(store.progress.playerAttack)ダメージ！" : "惜しい！ \(battle.attack)ダメージを受けた")
+                            Text(StoryDeveloperMode.battleFeedback(correct: correct, normal: correct ? "正解！ \(store.progress.playerAttack)ダメージ！" : "惜しい！ \(battle.attack)ダメージを受けた"))
                                 .font(.system(size: 16, weight: .bold))
                         }
                         .foregroundColor(correct ? Color(hex: "11998e") : Color(hex: "f5576c"))
@@ -525,25 +542,51 @@ struct AdventureEventSheet: View {
             message("六つの土地をめぐる、長い旅。")
             worldRow("はじまりの森", symbol: "leaf.fill", status: store.progress.isChapterComplete ? "踏破" : "探索中")
             worldRow("潮風の群島", symbol: "sailboat.fill", status: chapterTwoStatus)
-            worldRow("砂に埋もれた遺跡", symbol: "building.columns.fill", status: "未開放")
-            worldRow("歯車の山脈", symbol: "mountain.2.fill", status: "未開放")
-            worldRow("商人たちの王都", symbol: "building.2.fill", status: "未開放")
-            worldRow("封印の雪原", symbol: "snowflake", status: "未開放")
-            if store.progress.isChapterComplete {
+            if ChapterJourneyAccess.isUnlocked(2, forestComplete: store.progress.isChapterComplete,
+                                               defaults: defaults, accountID: store.accountID) {
                 AdventurePrimaryButton("第2章 · 潮風の群島へ", symbol: "sailboat.fill") { onChapterTwoStart() }
                     .accessibilityIdentifier("chapter02.open")
             }
+            ForEach(StoryChapter.all) { chapter in
+                let unlocked = ChapterJourneyAccess.isUnlocked(chapter.id, forestComplete: store.progress.isChapterComplete,
+                                                               defaults: defaults, accountID: store.accountID)
+                Button { onChapterStart(chapter.id) } label: {
+                    VStack(spacing: 8) {
+                        Image(chapter.background).resizable().scaledToFill()
+                            .frame(height: 105).clipped().overlay(alignment: .bottomLeading) {
+                                Text("第\(chapter.id)章 · \(chapter.title)")
+                                    .font(.headline).foregroundColor(.white).padding(12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(.black.opacity(0.5))
+                            }.clipShape(RoundedRectangle(cornerRadius: 12))
+                        HStack {
+                            Text(chapter.subtitle).font(.caption).foregroundColor(AdventurePalette.muted)
+                            Spacer()
+                            Label(laterChapterStatus(chapter.id, unlocked: unlocked), systemImage: unlocked ? "chevron.right" : "lock.fill")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }.padding(12)
+                        .background(AdventurePalette.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 16))
+                        .opacity(unlocked ? 1 : 0.6)
+                }
+                .buttonStyle(.plain).disabled(!unlocked)
+                .accessibilityIdentifier("chapter\(chapter.id).open")
+                .accessibilityLabel("第\(chapter.id)章 \(chapter.title)、\(laterChapterStatus(chapter.id, unlocked: unlocked))")
+            }
+            worldRow("封印の雪原", symbol: "snowflake", status: "未開放")
             AdventurePrimaryButton("はじまりの森へ戻る") { close() }
         }
     }
 
+    private func laterChapterStatus(_ number: Int, unlocked: Bool) -> String {
+        ChapterJourneyAccess.status(number, forestComplete: store.progress.isChapterComplete,
+                                    defaults: defaults, accountID: store.accountID)
+    }
+
     private var chapterTwoStatus: String {
-        guard store.progress.isChapterComplete else { return "未開放" }
-        guard let chapter = try? ChapterTwoSaveRepository(defaults: defaults, accountID: store.accountID).load() else {
-            return "記録を確認"
-        }
-        if chapter.isComplete { return "踏破" }
-        return chapter.stageIndex == 0 ? "冒険へ" : "冒険中"
+        guard ChapterJourneyAccess.isUnlocked(2, forestComplete: store.progress.isChapterComplete,
+                                              defaults: defaults, accountID: store.accountID) else { return "未開放" }
+        return laterChapterStatus(2, unlocked: true)
     }
 
     private var inventoryContent: some View {
@@ -606,6 +649,10 @@ struct AdventureBattleView: View {
     @State private var isResolvingAnswer = false
     @State private var isAttackEffectVisible = false
     @State private var attackEffectIsCorrect = false
+    @State private var effectSequence = 0
+    @State private var visualComboCount = 0
+    @State private var attackImpact: QuizAttackImpact?
+    @State private var monsterLungeID: UUID?
     // 学習モードと同じ: 不正解の攻撃を受けたら画面をうっすら赤くし、次の問題まで残す
     @State private var showsIncorrectTint = false
     @State private var showsDefeatMark = false
@@ -718,6 +765,8 @@ struct AdventureBattleView: View {
                 .accessibilityIdentifier("adventure.battle.explanation")
             }
         }
+        .quizFinisherPresentation(impact: attackImpact, avatarName: avatarName,
+                                  isEnabled: !isExplanationPresented && !isFinishingBattle)
         .animation(.easeInOut(duration: 0.2), value: isExplanationPresented)
     }
 
@@ -748,6 +797,7 @@ struct AdventureBattleView: View {
         isResolvingAnswer = true
         let isCorrect = index == question.correctAnswerIndex
         attackEffectIsCorrect = isCorrect
+        monsterLungeID = isCorrect ? nil : UUID()
         if isCorrect {
             AudioManager.shared.playCorrectSound()
         } else {
@@ -767,6 +817,11 @@ struct AdventureBattleView: View {
                 return
             }
 
+            effectSequence += 1
+            visualComboCount = isCorrect ? visualComboCount + 1 : 0
+            attackImpact = isCorrect ? QuizAttackImpact(damage: nil, isBoosted: false,
+                                                        sequence: effectSequence, comboCount: visualComboCount) : nil
+            let feedbackDelay = attackImpact?.hitDelay ?? 0
             withAnimation(.easeOut(duration: 0.16)) {
                 isAttackEffectVisible = true
                 if !isCorrect { showsIncorrectTint = true }
@@ -774,13 +829,13 @@ struct AdventureBattleView: View {
 
             // 学習モードと同じく、敵を倒したら0.5秒後に「倒す」を出す
             if isCorrect, store.progress.battle?.enemyHP == 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 + feedbackDelay) {
                     AudioManager.shared.playDownSound()
                     withAnimation(.easeOut(duration: 0.16)) { showsDefeatMark = true }
                 }
             }
 
-            let effectDuration = isCorrect ? 1.0 : 0.5
+            let effectDuration = isCorrect ? 1.0 + feedbackDelay : 0.5
             DispatchQueue.main.asyncAfter(deadline: .now() + effectDuration) {
                 explanationSelection = index
                 isExplanationPresented = true
@@ -864,21 +919,32 @@ struct AdventureBattleView: View {
                     .fill(.white.opacity(0.28))
                     .frame(width: isSmallDevice() ? 118 : 150, height: isSmallDevice() ? 118 : 150)
                     .blur(radius: 1)
-                AdventureIllustration(kind: node.kind, nodeID: node.id)
-                    .frame(width: isSmallDevice() ? 124 : 165, height: isSmallDevice() ? 116 : 150)
-                    .shadow(color: .black.opacity(0.32), radius: 10, y: 6)
+                // 学習モードと同じ: 攻撃・ダメージ画像があれば切り替える
+                QuizMonsterImpactView(
+                    imageName: AdventureSpriteAsset.resolve(kind: node.kind, nodeID: node.id, completed: false).rawValue,
+                    width: isSmallDevice() ? 116 : 150,
+                    impact: attackImpact,
+                    isIdleEnabled: battle.enemyHP > 0 && !isExplanationPresented,
+                    lungeID: monsterLungeID,
+                    isMotionEnabled: !isExplanationPresented,
+                    usesPoseArtwork: true
+                )
+                .frame(width: isSmallDevice() ? 124 : 165, height: isSmallDevice() ? 116 : 150)
             }
             // エフェクトは overlay で重ねる。ZStack の子にすると画像の大きさで
             // レイアウトが広がり、HPバーや選択肢が動いてしまう。
             .overlay {
                 ZStack {
-                    if isAttackEffectVisible && attackEffectIsCorrect {
+                    if isAttackEffectVisible && attackEffectIsCorrect, let attackImpact {
                         // 学習モードと同じ、味方の攻撃エフェクト
-                        Image("attack1")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: isSmallDevice() ? 80 : 130)
-                            .transition(.scale.combined(with: .opacity))
+                        QuizAnimatedBattleEffect(
+                            eventID: attackImpact.id.uuidString,
+                            style: attackImpact.style.effectStyle,
+                            strength: attackImpact.comboStrength,
+                            width: isSmallDevice() ? 100 : 160,
+                            startDelay: attackImpact.hitDelay,
+                            isMotionEnabled: !isExplanationPresented
+                        )
                     }
                     if showsDefeatMark {
                         Image("倒す")
@@ -910,7 +976,7 @@ struct AdventureBattleView: View {
     private var playerHealth: some View {
         VStack(spacing: 5) {
             HStack(spacing: 8) {
-                Image(avatarName)
+                Image(otomo: avatarName)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 30, height: 30)
@@ -929,14 +995,9 @@ struct AdventureBattleView: View {
         // overlay なので表示されてもレイアウトは変わらない。
         .overlay {
             if isAttackEffectVisible && !attackEffectIsCorrect {
-                Image("beginnerMonsterAttack1")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 90)
+                QuizPlayerDamageEffectView(sequence: effectSequence, damage: store.progress.battle?.attack,
+                                           isMotionEnabled: !isExplanationPresented)
                     .offset(y: 15)
-                    .transition(.scale.combined(with: .opacity))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .combine)
@@ -989,7 +1050,7 @@ struct AdventureBattleView: View {
 
 /// Story battles use this dedicated modal so their explanation flow matches
 /// learning mode while continuing the current AdventureBattle after dismissal.
-private struct AdventureBattleExplanationModal: View {
+struct AdventureBattleExplanationModal: View {
     let isCorrect: Bool
     let question: String
     let userAnswer: String

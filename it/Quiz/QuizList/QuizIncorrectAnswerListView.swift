@@ -19,6 +19,18 @@ enum LocalReviewCategory: String, Codable {
     case general
 }
 
+extension LocalReviewCategory {
+    var revisionExam: String? {
+        switch self {
+        case .itPassport: return "it"
+        case .fundamentalInformation: return "info"
+        case .appliedInformation: return "applied"
+        case .general: return nil
+        default: return "unsupported"
+        }
+    }
+}
+
 extension QuizLevel {
     var localReviewCategory: LocalReviewCategory {
         switch self {
@@ -53,12 +65,12 @@ struct LocalIncorrectAnswerSaveResult {
     let recordCount: Int
 }
 
-private struct LocalIncorrectAnswerRecord: Codable {
+private struct LocalIncorrectAnswerRecord: Codable, Equatable {
     let id: String
-    let quizQuestion: String
-    let choices: [String]
-    let correctAnswerIndex: Int
-    let explanation: String
+    var quizQuestion: String
+    var choices: [String]
+    var correctAnswerIndex: Int
+    var explanation: String
     let category: LocalReviewCategory
     var sourceQuizLevel: String?
     var incorrectCount: Int
@@ -93,13 +105,32 @@ private struct LocalIncorrectAnswerRecord: Codable {
 enum LocalIncorrectAnswerStore {
     private static let lock = NSLock()
 
-    static func save(
+    static func validateBackup(_ data: Data) throws {
+        let records = try JSONDecoder().decode([LocalIncorrectAnswerRecord].self, from: data)
+        guard Set(records.map(\.id)).count == records.count,
+              records.allSatisfy({ $0.quizQuestionValue.hasValidAnswer && $0.incorrectCount > 0 }) else {
+            throw CocoaError(.coderReadCorrupt)
+        }
+    }
+
+    @MainActor static func save(
         _ answer: IncorrectAnswer,
         quizLevel: QuizLevel
     ) -> LocalIncorrectAnswerSaveResult {
+        var answer = answer
+        let current = ReviewQuestionContent.updated(QuizQuestion(question: answer.quizQuestion,
+            choices: answer.choices, correctAnswerIndex: answer.correctAnswerIndex,
+            explanation: answer.explanation, sourceQuizLevel: answer.sourceQuizLevel),
+            exam: quizLevel.localReviewCategory.revisionExam)
+        answer.quizQuestion = current.question
+        answer.choices = current.choices
+        answer.correctAnswerIndex = current.correctAnswerIndex
+        answer.explanation = current.explanation
+        answer.sourceQuizLevel = current.sourceQuizLevel
         LocalReviewScheduleStore.saveMistake(QuizQuestion(question: answer.quizQuestion,
             choices: answer.choices, correctAnswerIndex: answer.correctAnswerIndex,
-            explanation: answer.explanation, sourceQuizLevel: answer.sourceQuizLevel), userID: answer.userId)
+            explanation: answer.explanation, sourceQuizLevel: answer.sourceQuizLevel), userID: answer.userId,
+            subscribed: AppState.shared.isSubscribed)
         return withLock {
             var records = loadUnlocked(userId: answer.userId)
             let category = quizLevel.localReviewCategory
@@ -142,6 +173,7 @@ enum LocalIncorrectAnswerStore {
                 .filter { $0.category == category }
                 .sorted { $0.lastIncorrectAt > $1.lastIncorrectAt }
                 .map(\.quizQuestionValue)
+                .filter(\.hasValidAnswer)
         }
         return LocalReviewScheduleStore.excludingMastered(questions, userID: userId)
     }
@@ -151,6 +183,7 @@ enum LocalIncorrectAnswerStore {
     }
 
     static func remove(userId: String, category: LocalReviewCategory, matching question: QuizQuestion) {
+        let question = ReviewQuestionContent.updated(question, exam: category.revisionExam)
         withLock {
             var records = loadUnlocked(userId: userId)
             records.removeAll { $0.category == category && $0.matches(question) }
@@ -159,8 +192,8 @@ enum LocalIncorrectAnswerStore {
     }
 
     static func merged(local: [QuizQuestion], remote: [QuizQuestion]) -> [QuizQuestion] {
-        var result = remote
-        for question in local where !result.contains(where: { sameQuestion($0, question) }) {
+        var result = remote.map { ReviewQuestionContent.updated($0) }
+        for question in local.map({ ReviewQuestionContent.updated($0) }) where !result.contains(where: { sameQuestion($0, question) }) {
             result.append(question)
         }
         return result
@@ -180,9 +213,20 @@ enum LocalIncorrectAnswerStore {
 
     private static func loadUnlocked(userId: String) -> [LocalIncorrectAnswerRecord] {
         guard let data = try? Data(contentsOf: fileURL(userId: userId)),
-              let records = try? JSONDecoder().decode([LocalIncorrectAnswerRecord].self, from: data) else {
+              var records = try? JSONDecoder().decode([LocalIncorrectAnswerRecord].self, from: data) else {
             return []
         }
+        let original = records
+        for index in records.indices {
+            let current = ReviewQuestionContent.updated(records[index].quizQuestionValue,
+                exam: records[index].category.revisionExam)
+            records[index].quizQuestion = current.question
+            records[index].choices = current.choices
+            records[index].correctAnswerIndex = current.correctAnswerIndex
+            records[index].explanation = current.explanation
+            records[index].sourceQuizLevel = current.sourceQuizLevel
+        }
+        if records != original { _ = saveUnlocked(records, userId: userId) }
         return records
     }
 
@@ -190,6 +234,7 @@ enum LocalIncorrectAnswerStore {
         do {
             let data = try JSONEncoder().encode(records)
             try data.write(to: fileURL(userId: userId), options: .atomic)
+            NotificationCenter.default.post(name: Notification.Name("itquiz.localBackupChanged"), object: nil)
             return true
         } catch {
             print("Failed to save local incorrect answers: \(error.localizedDescription)")
@@ -275,19 +320,22 @@ struct QuizIncorrectAnswerListView: View {
     private let questionIdPrefix: String?
     private let learningContext: LearningEntryContext?
     private let previewSnapshot: WeaknessReviewSnapshot?
+    private let isTabRoot: Bool
 
     init(
         isPresenting: Binding<Bool>,
         questionIdPrefix: String? = nil,
         learningContext: LearningEntryContext? = nil,
         courseStore: WeaknessCourseStore? = nil,
-        previewSnapshot: WeaknessReviewSnapshot? = nil
+        previewSnapshot: WeaknessReviewSnapshot? = nil,
+        isTabRoot: Bool = false
     ) {
         self._isPresenting = isPresenting
         self.questionIdPrefix = questionIdPrefix
         self.learningContext = learningContext
         self.courseStore = courseStore ?? .shared
         self.previewSnapshot = previewSnapshot
+        self.isTabRoot = isTabRoot
     }
 
     var body: some View {
@@ -314,6 +362,7 @@ struct QuizIncorrectAnswerListView: View {
                 }
             }
         }
+        .interactiveSwipeBackEnabled(!isTabRoot && !isRunningQuiz && navigationPath.isEmpty, onBack: { isPresenting = false })
         .task(id: authManager.currentUserId) { prepareRecovery() }
 #if DEBUG
         .onAppear {
@@ -424,7 +473,7 @@ struct QuizIncorrectAnswerListView: View {
 
     private var reviewNavigationBar: some View {
         ZStack {
-            Text("苦手克服")
+            Text(isTabRoot ? "苦手分野克服" : "苦手克服")
                 .font(.headline)
                 .foregroundStyle(RecoveryStyle.text)
                 .accessibilityAddTraits(.isHeader)
@@ -442,6 +491,9 @@ struct QuizIncorrectAnswerListView: View {
                     }
                 }
                 .accessibilityLabel("戻る")
+                .opacity(isTabRoot ? 0 : 1)
+                .disabled(isTabRoot)
+                .accessibilityHidden(isTabRoot)
                 Spacer()
                 Button {
                     presentedSheet = .guide

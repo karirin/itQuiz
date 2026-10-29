@@ -41,6 +41,26 @@ struct WeaknessCourseTests {
         expect(WeaknessCourseCatalog.source(prompt: "公開鍵という単語だけを含む別問題", choices: ["a", "b"], correctIndex: 0, explanation: "test") == nil,
                "単語の偶然の一致では分類しない")
 
+        var introduction = CourseAccountState()
+        expect(!introduction.cloud.canReadIntroduction(topic.id, subscribed: false), "未選択では説明本文を表示しない")
+        expect(introduction.openIntroduction(topic: topic, subscribed: false, now: now), "最初の説明を開ける")
+        let firstClaim = introduction.cloud.freeClaim
+        expect(firstClaim?.topicID == topic.id, "説明を開いた時点で無料テーマを確定")
+        expect(introduction.activeSession == nil && introduction.cloud.progress.isEmpty, "説明を開くだけでは練習や進捗を開始しない")
+        expect(introduction.cloud.canReadIntroduction(topic.id, subscribed: false), "選択したテーマの説明は無料")
+        expect(introduction.openIntroduction(topic: topic, subscribed: false, now: day1), "無料テーマの説明を読み返せる")
+        expect(introduction.cloud.freeClaim == firstClaim, "再閲覧で無料テーマの選択日時を変えない")
+        expect(!introduction.openIntroduction(topic: other, subscribed: false, now: day1), "練習開始前でも別テーマの説明はロック")
+        expect(!introduction.cloud.canReadIntroduction(other.id, subscribed: false), "ロックしたテーマの説明を表示しない")
+        expect(introduction.cloud.freeClaim == firstClaim, "ロックされた説明を開いても無料テーマを変えない")
+        expect(introduction.openIntroduction(topic: other, subscribed: true, now: day1), "加入後は別テーマの説明を開ける")
+        expect(introduction.cloud.canReadIntroduction(other.id, subscribed: true), "加入者には別テーマの説明を表示")
+        expect(introduction.cloud.freeClaim == firstClaim, "加入中の説明閲覧でも無料テーマを維持")
+        expect(!introduction.cloud.canReadIntroduction(other.id, subscribed: false), "加入終了後は別テーマの説明を再ロック")
+        var paidIntroduction = CourseAccountState()
+        expect(paidIntroduction.openIntroduction(topic: other, subscribed: true, now: now), "無料テーマ未選択の加入者も説明を開ける")
+        expect(paidIntroduction.cloud.freeClaim == nil, "加入中の説明閲覧で無料枠を消費しない")
+
         var account = CourseAccountState()
         let original = CourseQuestion(id: "memory.source1", prompt: topic.sourcePrompts[0], choices: ["ROM", "RAM", "SSD", "HDD"], correctIndex: 1, explanation: "RAMは揮発性です。")
         account.recordMistake(topicID: topic.id, question: original, selectedIndex: 0, now: now)
@@ -60,6 +80,11 @@ struct WeaknessCourseTests {
         let suiteName = "course-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
+        CourseLocalPersistence.save(introduction, userID: "lesson-only", defaults: defaults)
+        let restoredIntroduction = CourseLocalPersistence.load(userID: "lesson-only", defaults: defaults)
+        expect(restoredIntroduction.cloud.freeClaim == firstClaim, "練習前に閉じても無料テーマを保存")
+        expect(!restoredIntroduction.cloud.canReadIntroduction(other.id, subscribed: false), "再起動しても別テーマの説明はロック")
+        expect(CourseCloudState().merging(introduction.cloud).freeClaim == firstClaim, "説明閲覧で確定した無料テーマを同期できる")
         CourseLocalPersistence.save(account, userID: "alice", defaults: defaults)
         expect(CourseLocalPersistence.load(userID: "alice", defaults: defaults) == account, "再起動後も選択済み回答・解説を復元")
         expect(CourseLocalPersistence.load(userID: "bob", defaults: defaults).cloud.freeClaim == nil, "別アカウントに無料枠や進捗が漏れない")
@@ -107,8 +132,27 @@ struct WeaknessCourseTests {
 
         expect(account.begin(topic: other, subscribed: true, now: day4) != nil, "加入後に選んだ別テーマを開始")
         expect(account.cloud.freeClaim?.topicID == topic.id, "加入後も元の無料テーマを維持")
+        let paidAnswer = account.activeSession!.questions[0].correctIndex
+        account.activeSession?.answer(paidAnswer)
+        var awaitingEntitlement = account
+        let pendingSession = awaitingEntitlement.activeSession
+        awaitingEntitlement.validateActiveSession(subscribed: false, subscriptionResolved: false)
+        expect(awaitingEntitlement.activeSession == pendingSession, "購入権利未確定では有料テーマの途中回答を削除しない")
+        CourseLocalPersistence.save(awaitingEntitlement, userID: "pending-paid", defaults: defaults)
+        awaitingEntitlement = CourseLocalPersistence.load(userID: "pending-paid", defaults: defaults)
+        awaitingEntitlement.validateActiveSession(subscribed: true, subscriptionResolved: true)
+        expect(awaitingEntitlement.activeSession == pendingSession, "再起動後の加入確認でも回答と解説位置を保持")
+        awaitingEntitlement.validateActiveSession(subscribed: false, subscriptionResolved: true)
+        expect(awaitingEntitlement.activeSession == nil, "未加入が確定した場合だけ別の有料テーマをロック")
+        var progressChanged = account
+        progressChanged.cloud.progress[other.id]?.updatedAt = day4.addingTimeInterval(1)
+        progressChanged.validateActiveSession(subscribed: false, subscriptionResolved: false)
+        expect(progressChanged.activeSession == nil, "権利未確定でも別端末で進捗が変わったセッションは破棄")
         expect(account.begin(topic: other, subscribed: false, now: day4) == nil, "期限終了後は別テーマの新規開始・再開をロック")
         expect(account.begin(topic: topic, subscribed: false, now: day4) != nil, "期限終了後も無料テーマは使える")
+        let freeSession = account.activeSession
+        account.validateActiveSession(subscribed: false, subscriptionResolved: true)
+        expect(account.activeSession == freeSession, "未加入確定でも選択済み無料テーマの途中回答を保持")
 
         var formerSubscriber = CourseAccountState()
         let paidSession = formerSubscriber.begin(topic: topic, subscribed: true, now: now)!

@@ -99,6 +99,11 @@ struct GuerrillaResultView: View {
                 .padding(.bottom, 16)
             }
         }
+        .interactiveSwipeBackEnabled(onBack: {
+            audioManager.playCancelSound()
+            guerrillaManager.stopObserving()
+            isPresenting = false
+        })
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 showContent = true

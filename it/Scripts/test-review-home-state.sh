@@ -5,6 +5,7 @@ REVIEW_HOME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/review-home-tests.XXXXXX")
 trap 'rm -rf "$REVIEW_HOME_DIR"' EXIT HUP INT TERM
 xcrun swiftc \
   "$REVIEW_APP_ROOT/Quiz/QuizQuestion.swift" \
+  "$REVIEW_APP_ROOT/Quiz/ReviewQuestionContent.swift" \
   "$REVIEW_APP_ROOT/Quiz/HomeLearningActivity.swift" \
   "$REVIEW_APP_ROOT/Quiz/DailyReviewStore.swift" \
   "$REVIEW_APP_ROOT/Quiz/DailyQuickQuizStore.swift" \
