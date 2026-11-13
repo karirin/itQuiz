@@ -1,0 +1,22 @@
+{
+  "name": "itquest-r2-prototype",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-04-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "invocation_logs": false }
+  },
+  "r2_buckets": [
+    { "binding": "ARTWORK", "bucket_name": "itquest-r2-prototype-20261111" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "QUOTA", "class_name": "DailyQuota" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DailyQuota"] }
+  ]
+}

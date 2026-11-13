@@ -7,13 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		EA2026101900000000000022 /* LimitedGachaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026101900000000000021 /* LimitedGachaView.swift */; };
-		EA2026101900000000000012 /* LimitedGachaEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026101900000000000011 /* LimitedGachaEvent.swift */; };
-		D5EA20261006000000000002 /* DeepSeaGachaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EA20261006000000000001 /* DeepSeaGachaView.swift */; };
-		7A1C0D010000000000000002 /* GachaTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000001 /* GachaTheme.swift */; };
-		7A1C0D010000000000000022 /* GachaFiveDrawView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000021 /* GachaFiveDrawView.swift */; };
-		7A1C0D010000000000000004 /* DelaGothicOne-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000003 /* DelaGothicOne-Regular.ttf */; };
-		7A1C0D010000000000000006 /* Cinzel-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000005 /* Cinzel-Bold.ttf */; };
 		105CA59D27FCBA23385E94E9 /* GuildBossBattleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2738E2826904014A3BD33F6 /* GuildBossBattleView.swift */; };
 		1801FFD52D4482F6007625A2 /* レベルアップ.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 1801FFC82D4482F5007625A2 /* レベルアップ.mp3 */; };
 		1801FFD62D4482F6007625A2 /* 倒れる.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 1801FFC92D4482F5007625A2 /* 倒れる.mp3 */; };
@@ -84,7 +77,6 @@
 		182FF4EE2ED18CA0001DE74F /* OtherAppsPromotionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF47D2ED18CA0001DE74F /* OtherAppsPromotionView.swift */; };
 		182FF4EF2ED18CA0001DE74F /* StoryITListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4B02ED18CA0001DE74F /* StoryITListView.swift */; };
 		182FF4F12ED18CA0001DE74F /* AudioManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF49A2ED18CA0001DE74F /* AudioManager.swift */; };
-		5B1E0B0A2F80000100000002 /* SlimeBounceSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B1E0B0A2F80000100000001 /* SlimeBounceSplashView.swift */; };
 		182FF4F22ED18CA0001DE74F /* SplashScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4882ED18CA0001DE74F /* SplashScreenView.swift */; };
 		182FF4F32ED18CA0001DE74F /* GraphManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4A32ED18CA0001DE74F /* GraphManagerView.swift */; };
 		182FF4F52ED18CA0001DE74F /* TermsOfServiceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4AB2ED18CA0001DE74F /* TermsOfServiceView.swift */; };
@@ -103,12 +95,11 @@
 		18B305822F62F388000DDE64 /* GuerrillaResultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B3057C2F62F388000DDE64 /* GuerrillaResultView.swift */; };
 		18B9E1FA2E0FC355000F4B57 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 18B9E1F92E0FC355000F4B57 /* FirebaseFirestore */; };
 		18B9E2072E0FE1F8000F4B57 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 18B9E2062E0FE1F8000F4B57 /* FirebaseAuth */; };
-		18C0D0012F6A000100000001 /* WeeklyLeagueService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000003 /* WeeklyLeagueService.swift */; };
-		18C0D0012F6A000100000002 /* WeeklyLeagueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000004 /* WeeklyLeagueView.swift */; };
+		18C0D0012F6A000100000001 /* RankedLeagueService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000003 /* RankedLeagueService.swift */; };
+		18C0D0012F6A000100000002 /* RankedLeagueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000004 /* RankedLeagueView.swift */; };
 		18C0D0012F6A000100000005 /* FriendManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000007 /* FriendManager.swift */; };
 		18C0D0012F6A000100000006 /* FriendListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000008 /* FriendListView.swift */; };
-		18C0D0012F6A000100000009 /* BattleManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A00010000000B /* BattleManager.swift */; };
-		18C0D0012F6A00010000000A /* BattleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A00010000000C /* BattleView.swift */; };
+		18C0D0012F6A000100000009 /* BattleQuestionPool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A00010000000B /* BattleQuestionPool.swift */; };
 		18C0D0012F6A00010000000D /* GuildManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A00010000000F /* GuildManager.swift */; };
 		18C0D0012F6A00010000000E /* GuildView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000010 /* GuildView.swift */; };
 		18C0D0012F6A000100000011 /* DemoDataSeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F6A000100000012 /* DemoDataSeeder.swift */; };
@@ -118,6 +109,7 @@
 		18C0D0012F9A000100000002 /* ReviewReminderOptInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F9A000100000012 /* ReviewReminderOptInView.swift */; };
 		18C0D0012F9A000100000003 /* GrowthAnalytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F9A000100000013 /* GrowthAnalytics.swift */; };
 		18C0D0012F9A000100000004 /* SubscriptionLifecycleAnalytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0012F9A000100000014 /* SubscriptionLifecycleAnalytics.swift */; };
+		18C0D0042FA0000100000001 /* InitialLearningFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0042FA0000100000011 /* InitialLearningFlow.swift */; };
 		18F6F22F2EF1833800488BCA /* Mission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F6F22E2EF1833400488BCA /* Mission.swift */; };
 		18F6F2312EF1834D00488BCA /* MissionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F6F2302EF1834C00488BCA /* MissionManager.swift */; };
 		18F6F2332EF1836E00488BCA /* MisssionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F6F2322EF1836700488BCA /* MisssionView.swift */; };
@@ -130,16 +122,18 @@
 		26A25D4C2AB9613A006B368F /* AVKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 26A25D4B2AB9613A006B368F /* AVKit.framework */; };
 		3FE0EEEFE8C8E26E28E58A3A /* AdventureProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE062CBA21FF34103BC14DB8 /* AdventureProgress.swift */; };
 		4019FC80DAA292D0CB1740C6 /* AdventureWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9227FF10A4E154204177AED /* AdventureWorld.swift */; };
+		5B1E0B0A2F80000100000002 /* SlimeBounceSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B1E0B0A2F80000100000001 /* SlimeBounceSplashView.swift */; };
 		5E67C73BB5BD2ABF14231755 /* AdventureImageBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BF2D5259AD588045C2BD292 /* AdventureImageBackground.swift */; };
 		61089DC787347D3B877A6013 /* AdventureMapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9ED89005BF08F15A57F777A /* AdventureMapGeometry.swift */; };
+		7A1C0D010000000000000002 /* GachaTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000001 /* GachaTheme.swift */; };
+		7A1C0D010000000000000004 /* DelaGothicOne-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000003 /* DelaGothicOne-Regular.ttf */; };
+		7A1C0D010000000000000006 /* Cinzel-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000005 /* Cinzel-Bold.ttf */; };
+		7A1C0D010000000000000022 /* GachaFiveDrawView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0D010000000000000021 /* GachaFiveDrawView.swift */; };
 		9FB7ECD44E6EF9E6EBBA190E /* AdventureArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25D99A14C9772D3A044FF9C /* AdventureArtwork.swift */; };
 		A34E6E2173D37569221AC29B /* AdventureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78F1806247CAB4756117D02A /* AdventureStore.swift */; };
-		C8C56617CD6DA2FEFF5168B8 /* StoryAdventureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6289FED575C8BF4C98CCA431 /* StoryAdventureView.swift */; };
-		CBFBFC05A0506830B05DC710 /* AdventureMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4AE31CA4399A8BE198E04B /* AdventureMapView.swift */; };
-		E90222000000000000000001 /* AdventureStory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90222000000000000000003 /* AdventureStory.swift */; };
-		E90222000000000000000002 /* AdventureDialogueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90222000000000000000004 /* AdventureDialogueView.swift */; };
 		C20200000000000000000001 /* ChapterTwoStory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20200000000000000000011 /* ChapterTwoStory.swift */; };
 		C20200000000000000000002 /* ChapterTwoProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20200000000000000000012 /* ChapterTwoProgress.swift */; };
+		C20200000000000000000003 /* ChapterTwoAdventureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20200000000000000000013 /* ChapterTwoAdventureView.swift */; };
 		C20500000000000000000004 /* ChapterStory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20500000000000000000014 /* ChapterStory.swift */; };
 		C20500000000000000000005 /* ChapterProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20500000000000000000015 /* ChapterProgress.swift */; };
 		C20500000000000000000006 /* ChapterAdventureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20500000000000000000016 /* ChapterAdventureView.swift */; };
@@ -148,19 +142,17 @@
 		C20600000000000000000003 /* ChapterMapStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20600000000000000000013 /* ChapterMapStore.swift */; };
 		C20600000000000000000004 /* ChapterMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20600000000000000000014 /* ChapterMapView.swift */; };
 		C20600000000000000000005 /* ChapterMapSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20600000000000000000015 /* ChapterMapSheets.swift */; };
-		C20200000000000000000003 /* ChapterTwoAdventureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20200000000000000000013 /* ChapterTwoAdventureView.swift */; };
+		C8C56617CD6DA2FEFF5168B8 /* StoryAdventureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6289FED575C8BF4C98CCA431 /* StoryAdventureView.swift */; };
+		CBFBFC05A0506830B05DC710 /* AdventureMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4AE31CA4399A8BE198E04B /* AdventureMapView.swift */; };
+		D5EA20261006000000000002 /* DeepSeaGachaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EA20261006000000000001 /* DeepSeaGachaView.swift */; };
+		E90222000000000000000001 /* AdventureStory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90222000000000000000003 /* AdventureStory.swift */; };
+		E90222000000000000000002 /* AdventureDialogueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90222000000000000000004 /* AdventureDialogueView.swift */; };
+		EA2026101900000000000012 /* LimitedGachaEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026101900000000000011 /* LimitedGachaEvent.swift */; };
+		EA2026101900000000000022 /* LimitedGachaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026101900000000000021 /* LimitedGachaView.swift */; };
 		EAD54131F23C54AC73498636 /* AdventureEventSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7AE7BE511CAE7E1E28B679 /* AdventureEventSheet.swift */; };
-		18C0D0042FA0000100000001 /* InitialLearningFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0D0042FA0000100000011 /* InitialLearningFlow.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		EA2026101900000000000021 /* LimitedGachaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimitedGachaView.swift; sourceTree = "<group>"; };
-		EA2026101900000000000011 /* LimitedGachaEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimitedGachaEvent.swift; sourceTree = "<group>"; };
-		D5EA20261006000000000001 /* DeepSeaGachaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeaGachaView.swift; sourceTree = "<group>"; };
-		7A1C0D010000000000000001 /* GachaTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GachaTheme.swift; sourceTree = "<group>"; };
-		7A1C0D010000000000000021 /* GachaFiveDrawView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GachaFiveDrawView.swift; sourceTree = "<group>"; };
-		7A1C0D010000000000000003 /* DelaGothicOne-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DelaGothicOne-Regular.ttf"; sourceTree = "<group>"; };
-		7A1C0D010000000000000005 /* Cinzel-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Cinzel-Bold.ttf"; sourceTree = "<group>"; };
 		1801FFC82D4482F5007625A2 /* レベルアップ.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "レベルアップ.mp3"; sourceTree = "<group>"; };
 		1801FFC92D4482F5007625A2 /* 倒れる.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "倒れる.mp3"; sourceTree = "<group>"; };
 		1801FFCA2D4482F5007625A2 /* キャンセル.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "キャンセル.mp3"; sourceTree = "<group>"; };
@@ -199,7 +191,6 @@
 		182FF4852ED18CA0001DE74F /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
 		182FF4862ED18CA0001DE74F /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		182FF4872ED18CA0001DE74F /* SignUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignUp.swift; sourceTree = "<group>"; };
-		5B1E0B0A2F80000100000001 /* SlimeBounceSplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlimeBounceSplashView.swift; sourceTree = "<group>"; };
 		182FF4882ED18CA0001DE74F /* SplashScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashScreenView.swift; sourceTree = "<group>"; };
 		182FF4892ED18CA0001DE74F /* StampAnimationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StampAnimationView.swift; sourceTree = "<group>"; };
 		182FF48A2ED18CA0001DE74F /* StoreKitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitView.swift; sourceTree = "<group>"; };
@@ -241,12 +232,11 @@
 		18B3057A2F62F388000DDE64 /* GuerrillaLobbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuerrillaLobbyView.swift; sourceTree = "<group>"; };
 		18B3057B2F62F388000DDE64 /* GuerrillaManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuerrillaManager.swift; sourceTree = "<group>"; };
 		18B3057C2F62F388000DDE64 /* GuerrillaResultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuerrillaResultView.swift; sourceTree = "<group>"; };
-		18C0D0012F6A000100000003 /* WeeklyLeagueService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyLeagueService.swift; sourceTree = "<group>"; };
-		18C0D0012F6A000100000004 /* WeeklyLeagueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyLeagueView.swift; sourceTree = "<group>"; };
+		18C0D0012F6A000100000003 /* RankedLeagueService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankedLeagueService.swift; sourceTree = "<group>"; };
+		18C0D0012F6A000100000004 /* RankedLeagueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankedLeagueView.swift; sourceTree = "<group>"; };
 		18C0D0012F6A000100000007 /* FriendManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendManager.swift; sourceTree = "<group>"; };
 		18C0D0012F6A000100000008 /* FriendListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendListView.swift; sourceTree = "<group>"; };
-		18C0D0012F6A00010000000B /* BattleManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattleManager.swift; sourceTree = "<group>"; };
-		18C0D0012F6A00010000000C /* BattleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattleView.swift; sourceTree = "<group>"; };
+		18C0D0012F6A00010000000B /* BattleQuestionPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattleQuestionPool.swift; sourceTree = "<group>"; };
 		18C0D0012F6A00010000000F /* GuildManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuildManager.swift; sourceTree = "<group>"; };
 		18C0D0012F6A000100000010 /* GuildView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuildView.swift; sourceTree = "<group>"; };
 		18C0D0012F6A000100000012 /* DemoDataSeeder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoDataSeeder.swift; sourceTree = "<group>"; };
@@ -256,6 +246,7 @@
 		18C0D0012F9A000100000012 /* ReviewReminderOptInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewReminderOptInView.swift; sourceTree = "<group>"; };
 		18C0D0012F9A000100000013 /* GrowthAnalytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrowthAnalytics.swift; sourceTree = "<group>"; };
 		18C0D0012F9A000100000014 /* SubscriptionLifecycleAnalytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionLifecycleAnalytics.swift; sourceTree = "<group>"; };
+		18C0D0042FA0000100000011 /* InitialLearningFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InitialLearningFlow.swift; sourceTree = "<group>"; };
 		18F6F22E2EF1833400488BCA /* Mission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mission.swift; sourceTree = "<group>"; };
 		18F6F2302EF1834C00488BCA /* MissionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionManager.swift; sourceTree = "<group>"; };
 		18F6F2322EF1836700488BCA /* MisssionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MisssionView.swift; sourceTree = "<group>"; };
@@ -269,20 +260,21 @@
 		267E708A2AD5ACDF00EA7AA2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		26A25D4B2AB9613A006B368F /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
 		2BF2D5259AD588045C2BD292 /* AdventureImageBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureImageBackground.swift; sourceTree = "<group>"; };
+		5B1E0B0A2F80000100000001 /* SlimeBounceSplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlimeBounceSplashView.swift; sourceTree = "<group>"; };
 		6289FED575C8BF4C98CCA431 /* StoryAdventureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryAdventureView.swift; sourceTree = "<group>"; };
 		78F1806247CAB4756117D02A /* AdventureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureStore.swift; sourceTree = "<group>"; };
+		7A1C0D010000000000000001 /* GachaTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GachaTheme.swift; sourceTree = "<group>"; };
+		7A1C0D010000000000000003 /* DelaGothicOne-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DelaGothicOne-Regular.ttf"; sourceTree = "<group>"; };
+		7A1C0D010000000000000005 /* Cinzel-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Cinzel-Bold.ttf"; sourceTree = "<group>"; };
+		7A1C0D010000000000000021 /* GachaFiveDrawView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GachaFiveDrawView.swift; sourceTree = "<group>"; };
 		8B4AE31CA4399A8BE198E04B /* AdventureMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureMapView.swift; sourceTree = "<group>"; };
 		A2738E2826904014A3BD33F6 /* GuildBossBattleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuildBossBattleView.swift; sourceTree = "<group>"; };
 		A80AA4C2275E1F8E0BA5333C /* GuardianGachaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuardianGachaView.swift; sourceTree = "<group>"; };
 		A9ED89005BF08F15A57F777A /* AdventureMapGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureMapGeometry.swift; sourceTree = "<group>"; };
 		BB7AE7BE511CAE7E1E28B679 /* AdventureEventSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureEventSheet.swift; sourceTree = "<group>"; };
-		C9227FF10A4E154204177AED /* AdventureWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureWorld.swift; sourceTree = "<group>"; };
-		CE062CBA21FF34103BC14DB8 /* AdventureProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureProgress.swift; sourceTree = "<group>"; };
-		D25D99A14C9772D3A044FF9C /* AdventureArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureArtwork.swift; sourceTree = "<group>"; };
-		E90222000000000000000003 /* AdventureStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureStory.swift; sourceTree = "<group>"; };
-		E90222000000000000000004 /* AdventureDialogueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureDialogueView.swift; sourceTree = "<group>"; };
 		C20200000000000000000011 /* ChapterTwoStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterTwoStory.swift; sourceTree = "<group>"; };
 		C20200000000000000000012 /* ChapterTwoProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterTwoProgress.swift; sourceTree = "<group>"; };
+		C20200000000000000000013 /* ChapterTwoAdventureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterTwoAdventureView.swift; sourceTree = "<group>"; };
 		C20500000000000000000014 /* ChapterStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterStory.swift; sourceTree = "<group>"; };
 		C20500000000000000000015 /* ChapterProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterProgress.swift; sourceTree = "<group>"; };
 		C20500000000000000000016 /* ChapterAdventureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterAdventureView.swift; sourceTree = "<group>"; };
@@ -291,8 +283,14 @@
 		C20600000000000000000013 /* ChapterMapStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterMapStore.swift; sourceTree = "<group>"; };
 		C20600000000000000000014 /* ChapterMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterMapView.swift; sourceTree = "<group>"; };
 		C20600000000000000000015 /* ChapterMapSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterMapSheets.swift; sourceTree = "<group>"; };
-		C20200000000000000000013 /* ChapterTwoAdventureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterTwoAdventureView.swift; sourceTree = "<group>"; };
-		18C0D0042FA0000100000011 /* InitialLearningFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InitialLearningFlow.swift; sourceTree = "<group>"; };
+		C9227FF10A4E154204177AED /* AdventureWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureWorld.swift; sourceTree = "<group>"; };
+		CE062CBA21FF34103BC14DB8 /* AdventureProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureProgress.swift; sourceTree = "<group>"; };
+		D25D99A14C9772D3A044FF9C /* AdventureArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureArtwork.swift; sourceTree = "<group>"; };
+		D5EA20261006000000000001 /* DeepSeaGachaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeaGachaView.swift; sourceTree = "<group>"; };
+		E90222000000000000000003 /* AdventureStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureStory.swift; sourceTree = "<group>"; };
+		E90222000000000000000004 /* AdventureDialogueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdventureDialogueView.swift; sourceTree = "<group>"; };
+		EA2026101900000000000011 /* LimitedGachaEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimitedGachaEvent.swift; sourceTree = "<group>"; };
+		EA2026101900000000000021 /* LimitedGachaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimitedGachaView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -370,15 +368,6 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		7A1C0D010000000000000007 /* Fonts */ = {
-			isa = PBXGroup;
-			children = (
-				7A1C0D010000000000000003 /* DelaGothicOne-Regular.ttf */,
-				7A1C0D010000000000000005 /* Cinzel-Bold.ttf */,
-			);
-			path = Fonts;
-			sourceTree = "<group>";
-		};
 		182FF4992ED18CA0001DE74F /* Gacha */ = {
 			isa = PBXGroup;
 			children = (
@@ -404,7 +393,7 @@
 				182FF49A2ED18CA0001DE74F /* AudioManager.swift */,
 				182FF49B2ED18CA0001DE74F /* AuthManager.swift */,
 				18C0D0012F6A000100000007 /* FriendManager.swift */,
-				18C0D0012F6A00010000000B /* BattleManager.swift */,
+				18C0D0012F6A00010000000B /* BattleQuestionPool.swift */,
 				18C0D0012F6A00010000000F /* GuildManager.swift */,
 				18C0D0012F6A000100000012 /* DemoDataSeeder.swift */,
 				182FF49C2ED18CA0001DE74F /* ManagerListTabView.swift */,
@@ -420,8 +409,8 @@
 				182FF4A22ED18CA0001DE74F /* BarChartView.swift */,
 				182FF4A32ED18CA0001DE74F /* GraphManagerView.swift */,
 				182FF4A42ED18CA0001DE74F /* RankingView.swift */,
-				18C0D0012F6A000100000003 /* WeeklyLeagueService.swift */,
-				18C0D0012F6A000100000004 /* WeeklyLeagueView.swift */,
+				18C0D0012F6A000100000003 /* RankedLeagueService.swift */,
+				18C0D0012F6A000100000004 /* RankedLeagueView.swift */,
 			);
 			path = Ranking;
 			sourceTree = "<group>";
@@ -488,7 +477,6 @@
 				182FF4B72ED18CA0001DE74F /* AvatarList.swift */,
 				182FF4B82ED18CA0001DE74F /* CheckUsersListView.swift */,
 				18C0D0012F6A000100000008 /* FriendListView.swift */,
-				18C0D0012F6A00010000000C /* BattleView.swift */,
 				18C0D0012F6A000100000014 /* SocialDesignSystem.swift */,
 				182FF4B92ED18CA0001DE74F /* UsersListView.swift */,
 			);
@@ -595,6 +583,15 @@
 			children = (
 			);
 			path = Pods;
+			sourceTree = "<group>";
+		};
+		7A1C0D010000000000000007 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				7A1C0D010000000000000003 /* DelaGothicOne-Regular.ttf */,
+				7A1C0D010000000000000005 /* Cinzel-Bold.ttf */,
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -768,12 +765,11 @@
 				18C0D0012F9A000100000002 /* ReviewReminderOptInView.swift in Sources */,
 				18C0D0012F9A000100000003 /* GrowthAnalytics.swift in Sources */,
 				18C0D0012F9A000100000004 /* SubscriptionLifecycleAnalytics.swift in Sources */,
-				18C0D0012F6A000100000001 /* WeeklyLeagueService.swift in Sources */,
-				18C0D0012F6A000100000002 /* WeeklyLeagueView.swift in Sources */,
+				18C0D0012F6A000100000001 /* RankedLeagueService.swift in Sources */,
+				18C0D0012F6A000100000002 /* RankedLeagueView.swift in Sources */,
 				18C0D0012F6A000100000005 /* FriendManager.swift in Sources */,
 				18C0D0012F6A000100000006 /* FriendListView.swift in Sources */,
-				18C0D0012F6A000100000009 /* BattleManager.swift in Sources */,
-				18C0D0012F6A00010000000A /* BattleView.swift in Sources */,
+				18C0D0012F6A000100000009 /* BattleQuestionPool.swift in Sources */,
 				18C0D0012F6A00010000000D /* GuildManager.swift in Sources */,
 				18C0D0012F6A00010000000E /* GuildView.swift in Sources */,
 				18C0D0012F6A000100000011 /* DemoDataSeeder.swift in Sources */,

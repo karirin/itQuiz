@@ -28,10 +28,15 @@ enum HomeOtomoLinesTests {
             .learning(.quickQuiz(DailyQuickQuizProgress(questionCount: 3, answeredCount: 1))),
             .learning(.quickQuiz(DailyQuickQuizProgress(questionCount: 3, answeredCount: 3))),
             .learning(.scheduledReview(count: 99)),
-        ]
+            .loginMilestone(7),
+        ] + HomeOtomoStudyTopic.allCases
+            .filter { $0 != .story && $0 != .missionReward && $0 != .chatter }
+            .map(HomeOtomoSuggestion.studyTip)
+        let otherSuggestions: [HomeOtomoSuggestion] = [.studyTip(.story), .studyTip(.missionReward), .studyTip(.chatter)]
+            + HomeOtomoTermQuiz.allCases.map(HomeOtomoSuggestion.termQuiz)
 
         // 同じ日・同じ時間帯なら、開き直しても同じセリフ。
-        for suggestion in suggestions {
+        for suggestion in suggestions + otherSuggestions {
             let first = HomeOtomoLines.line(for: suggestion, isSubscribed: true, context: context(hour: 13))
             let again = HomeOtomoLines.line(for: suggestion, isSubscribed: true, context: context(hour: 15))
             check(first == again, "同じ日のうちはセリフが変わらない: \(suggestion.id)")
@@ -78,7 +83,10 @@ enum HomeOtomoLinesTests {
             ("ネッキー", .friendly), ("ピョン吉", .energetic), ("もりこう", .relaxed),
             ("キャット夫人", .elegant), ("忍太", .ninja), ("レッドドラゴン", .brave),
             ("メカマウス", .robot), ("黄龍", .ancient),
+            ("星詠みポラリ", .scholarly), ("メンダコ メロ", .shy),
+            ("屋台ねずみチュロ", .playful), ("福鈴こま犬", .guardian),
         ]
+        check(Set(voices.map { $0.1 }).count == HomeOtomoSpeechStyle.allCases.count, "全口調を検証する")
         for (name, style) in voices {
             check(context(name: name).speechStyle == style, "おともの口調: \(name)")
         }
@@ -147,7 +155,7 @@ enum HomeOtomoLinesTests {
         }
 
         // 吹き出しは2行なので、どのセリフも24文字以内に収める。
-        for suggestion in suggestions {
+        for suggestion in suggestions + otherSuggestions {
             for (name, _) in voices {
                 for subscribed in [true, false] {
                     for hour in [1, 7, 14, 22] {
@@ -173,6 +181,123 @@ enum HomeOtomoLinesTests {
             let lines = HomeOtomoLines.candidates(for: .allDone, isSubscribed: true, context: context(name: name))
             check(lines.allSatisfy { !$0.isEmpty && $0.count <= 24 }, "名前入りのセリフも24文字以内: \(name)")
         }
+
+        // 通常の話題を中心に、未加入者への案内だけを低頻度で混ぜる。
+        var premiumDays = 0
+        var dailyTips: Set<HomeOtomoStudyTopic> = []
+        var dailyQuizzes: Set<HomeOtomoTermQuiz> = []
+        for offset in 0..<42 {
+            let day = calendar.date(byAdding: .day, value: offset, to: date(1, 14))!
+            func recommendation(on date: Date, subscribed: Bool = false, resolved: Bool = true,
+                                hasReward: Bool = true) -> HomeOtomoSuggestion {
+                let cards = HomeOtomoSuggestion.candidates(offersInitialPractice: false, learningActivities: [],
+                    scheduledReviewCount: 0, isSubscribed: subscribed, allowsPremiumTips: resolved,
+                    hasMissionReward: hasReward, date: date, calendar: calendar)
+                check(cards.count == 2, "学習と提案を1件ずつ出す")
+                return cards[1]
+            }
+            let suggestion = recommendation(on: day)
+            if case .studyTip(let topic) = suggestion {
+                dailyTips.insert(topic)
+                if topic.requiresPremium { premiumDays += 1 }
+            }
+            if case .termQuiz(let quiz) = suggestion { dailyQuizzes.insert(quiz) }
+            check(suggestion == recommendation(on: calendar.date(byAdding: .hour, value: 1, to: day)!),
+                  "同じ日の提案は開き直しても変わらない")
+            let forSubscriber = recommendation(on: day, subscribed: true)
+            let waiting = recommendation(on: day, resolved: false)
+            for card in [forSubscriber, waiting] {
+                if case .studyTip(let tip) = card {
+                    check(!tip.requiresPremium, "加入済みと購入状態の確認中は加入案内を出さない")
+                }
+            }
+            check(recommendation(on: day, hasReward: false) != .studyTip(.missionReward),
+                  "受け取れる報酬がない日はミッションを案内しない")
+        }
+        check(premiumDays == 6, "プレミアムの案内は14日中2日だけ")
+        check(dailyTips == [.theme, .bookmarks, .story, .chatter, .missionReward, .unlimitedBookmarks, .fullGlossary],
+              "テーマ学習やストーリーも日替わりで表示される")
+        check(dailyQuizzes == Set(HomeOtomoTermQuiz.allCases), "用語クイズの問題も入れ替わる")
+        check(dailyQuizzes.allSatisfy { LearningLibraryAccessPolicy.canReadTerm($0.rawValue, subscribed: false) },
+              "用語クイズの答えは未加入者も読める")
+
+        var chatting = context()
+        let firstChatter = HomeOtomoLines.line(for: .studyTip(.chatter), isSubscribed: false, context: chatting)
+        chatting.chatterOffset += 1
+        check(firstChatter != HomeOtomoLines.line(for: .studyTip(.chatter), isSubscribed: false, context: chatting),
+              "同じ日も、もうひとことを押すと別の雑談に切り替わる")
+
+        let initial = HomeOtomoSuggestion.candidates(offersInitialPractice: true, learningActivities: [],
+            scheduledReviewCount: 0, isSubscribed: false, needsNameRegistration: true)
+        check(initial == [.initialPractice, .registerName], "初回は体験と名前登録に集中する")
+        let pending = HomeOtomoSuggestion.candidates(offersInitialPractice: false,
+            learningActivities: [.savedITReview(fresh)], scheduledReviewCount: 8, isSubscribed: true,
+            needsNameRegistration: true)
+        check(pending.first == .learning(.savedITReview(fresh)), "両方ある日は今日の復習を優先する")
+        check(pending.count == 2 && pending[1].learningActivity == nil,
+              "復習と苦手克服を並べず、次に日替わりの提案を出す")
+        let scheduled = HomeOtomoSuggestion.candidates(offersInitialPractice: false,
+            learningActivities: [.quickQuiz(quick)], scheduledReviewCount: 8, isSubscribed: true, loginStreak: 7)
+        check(scheduled == [.learning(.scheduledReview(count: 8)), .loginMilestone(7)],
+              "復習がなければ苦手克服を出し、もう1枠で節目を祝う")
+        let finished = HomeOtomoSuggestion.candidates(offersInitialPractice: false,
+            learningActivities: [.quickQuiz(DailyQuickQuizProgress(questionCount: 3, answeredCount: 3))],
+            scheduledReviewCount: 0, isSubscribed: false)
+        check(finished.first == .allDone, "完了した学習を再表示せず、おつかれさまを先に伝える")
+
+        for (name, _) in voices {
+            let spoken = context(name: name)
+            let chatter = HomeOtomoLines.candidates(for: .allDone, isSubscribed: false, context: spoken)
+            for keyword in ["苦手", "ブックマーク", "用語"] {
+                check(chatter.contains { $0.contains(keyword) }, "雑談にも学習の話題がある: \(name) \(keyword)")
+            }
+            for topic in HomeOtomoStudyTopic.allCases {
+                let lines = HomeOtomoLines.candidates(for: .studyTip(topic), isSubscribed: false, context: spoken)
+                if topic.requiresPremium {
+                    check(lines.allSatisfy { !$0.contains("プレミアム") }, "プラン説明ではなく学習へ誘う: \(name)")
+                    let subscribed = HomeOtomoLines.candidates(for: .studyTip(topic), isSubscribed: true, context: spoken)
+                    check(subscribed.allSatisfy { !$0.contains("プレミアム") }, "加入後は加入案内の文言を残さない")
+                }
+                if topic == .unlimitedBookmarks {
+                    check(topic.actionTitle == "保存枠を広げる", "保存の無料枠を残して拡大に誘う")
+                }
+                if topic == .fullGlossary {
+                    check(topic.actionTitle == "すべての用語を読む", "用語の解説へ誘う")
+                }
+            }
+        }
+
+
+        // 表示時だけでなく、タップ時の再判定にも使う実際の条件を検証する。
+        for subscribed in [false, true] {
+            for resolved in [false, true] {
+                for initial in [false, true] {
+                    for remaining in [0, 1, 5] {
+                        for due in [0, 1, 20] {
+                            let offer = HomeOtomoStudyTopic.shouldOfferMoreReview(isSubscribed: subscribed,
+                                hasResolvedSubscription: resolved, isInitialPractice: initial,
+                                freeRemaining: remaining, remainingReviewCount: due)
+                            check(offer == (!subscribed && resolved && !initial && remaining == 0 && due > 0),
+                                  "無料分完了・残問あり・未加入確認済みのときだけ追加復習へ誘う")
+                        }
+                    }
+                }
+            }
+        }
+        check(HomeOtomoStudyTopic.moreReview.actionTitle == "復習問題を解く", "プラン説明ではなく演習のボタンにする")
+        check(HomeOtomoStudyTopic.fullGlossary.actionTitle == "すべての用語を読む", "用語も学習の行動を案内する")
+        check(!HomeOtomoStudyTopic.bookmarks.requiresPremium && !HomeOtomoStudyTopic.glossary.requiresPremium, "無料の機能入口は保持する")
+
+        let afterFree = HomeOtomoSuggestion.candidates(offersInitialPractice: false, learningActivities: [],
+            scheduledReviewCount: 8, isSubscribed: false, offersMoreReview: true)
+        check(afterFree.count == 2 && afterFree.first == .studyTip(.moreReview),
+              "無料復習の完了後も、追加復習と別の提案を1件ずつ出す")
+        let subscribed = HomeOtomoSuggestion.candidates(offersInitialPractice: false, learningActivities: [],
+            scheduledReviewCount: 8, isSubscribed: true, offersMoreReview: true)
+        check(!subscribed.contains(.studyTip(.moreReview)), "加入済みなら通常の復習候補に戻る")
+        let unresolved = HomeOtomoSuggestion.candidates(offersInitialPractice: false, learningActivities: [],
+            scheduledReviewCount: 8, isSubscribed: false, allowsPremiumTips: false, offersMoreReview: true)
+        check(!unresolved.contains(.studyTip(.moreReview)), "加入確認中は追加復習の誘いを出さない")
 
         print("HomeOtomoLinesTests: \(checks) checks passed")
     }

@@ -40,7 +40,7 @@ function deliveryHarness({failRecentWrite = false, successCount = 1, learning = 
   const modules = {
     "firebase-functions/v2/database": {onValueCreated: handler, onValueUpdated: handler, onValueWritten: handler},
     "firebase-functions/v2/scheduler": {onSchedule: handler},
-    "firebase-functions/v2/https": {onRequest: handler},
+    "firebase-functions/v2/https": {onCall: handler, onRequest: handler},
     "firebase-functions": {logger: {info() {}, warn() {}, error() {}}},
     "firebase-admin/app": {initializeApp() {}},
     "firebase-admin/database": {getDatabase: () => db},

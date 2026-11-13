@@ -10,6 +10,8 @@ struct HomeH1Status: Equatable {
     var otomoName: String
     var hp: Int
     var attack: Int
+    var canRegisterName = false
+    var otomoLevel: Int? = nil
 
     var experienceProgress: Double {
         guard maxExperience > 0 else { return 0 }
@@ -34,7 +36,7 @@ struct HomeH1Header: View {
     /// 名前が未登録のときは、カプセル全体を名前登録のボタンにする（44pt以上を確保）。
     @ViewBuilder
     private var profileCapsule: some View {
-        if status.userName.isEmpty {
+        if status.canRegisterName {
             Button(action: registerName) { profileContent }
                 .buttonStyle(PressedEffectStyle())
                 .accessibilityLabel("名前を登録、レベル\(status.level)")
@@ -81,14 +83,14 @@ struct HomeH1Header: View {
 
     @ViewBuilder
     private var nameView: some View {
-        if status.userName.isEmpty {
+        if status.canRegisterName {
             Label("名前を登録", systemImage: "pencil")
                 .font(.system(size: 12, weight: .heavy))
                 .foregroundStyle(HomeH1Palette.badge)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         } else {
-            Text(status.userName)
+            Text(status.userName.isEmpty ? "プレイヤー" : status.userName)
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(HomeH1Palette.ink)
                 .lineLimit(1)
@@ -123,21 +125,30 @@ struct HomeH1OtomoStatusRow: View {
     let status: HomeH1Status
 
     var body: some View {
+        let name = status.otomoName.isEmpty ? "オトモ" : status.otomoName
         HStack(spacing: 6) {
-            Text(status.otomoName.isEmpty ? "オトモ" : status.otomoName)
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 28)
-                .background(HomeH1Palette.ink, in: Capsule())
+            HStack(spacing: 6) {
+                Text(name)
+                    .font(.system(size: 13, weight: .heavy))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let level = status.otomoLevel {
+                    Text("Lv.\(level)")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 28)
+            .background(HomeH1Palette.ink, in: Capsule())
 
             statChip(symbol: "heart.fill", value: status.hp, color: HomeH1Palette.hp)
             statChip(symbol: "bolt.fill", value: status.attack, color: HomeH1Palette.attack)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(status.otomoName.isEmpty ? "オトモ" : status.otomoName)、HP\(status.hp)、攻撃\(status.attack)")
+        .accessibilityLabel("\(name)\(status.otomoLevel.map { "、レベル\($0)" } ?? "")、HP\(status.hp)、攻撃\(status.attack)")
     }
 
     private func statChip(symbol: String, value: Int, color: Color) -> some View {

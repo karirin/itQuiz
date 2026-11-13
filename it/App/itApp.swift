@@ -15,6 +15,36 @@ import GoogleMobileAds
 import AppTrackingTransparency
 import AVFoundation
 
+/// Only the explicit Debug fixture may disable external services for recording.
+enum IsolatedReviewCapture {
+    static var isEnabled: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-ReviewCrashRegression") || ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA")
+#else
+        false
+#endif
+    }
+
+#if DEBUG
+    private static let previousMessagingKey = "reviewCapture.previousMessagingAutoInit"
+
+    static func disableMessagingForCapture() {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: previousMessagingKey) == nil {
+            defaults.set(Messaging.messaging().isAutoInitEnabled, forKey: previousMessagingKey)
+        }
+        Messaging.messaging().isAutoInitEnabled = false
+    }
+
+    static func restoreMessagingAfterCaptureIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard let previous = defaults.object(forKey: previousMessagingKey) as? Bool else { return }
+        Messaging.messaging().isAutoInitEnabled = previous
+        defaults.removeObject(forKey: previousMessagingKey)
+    }
+#endif
+}
+
 /// ATT の選択が確定するまで、広告 SDK の初期化と広告リクエストを保留する。
 final class AdvertisingPrivacyCoordinator {
     static let shared = AdvertisingPrivacyCoordinator()
@@ -32,13 +62,14 @@ final class AdvertisingPrivacyCoordinator {
     var isInitialLearningActive = false
 
     var isReady: Bool {
-        state == .ready
+        !IsolatedReviewCapture.isEnabled && state == .ready
     }
 
     private init() {}
 
     /// アプリがアクティブになったタイミングで ATT を提示する。
     func prepareIfPossible() {
+        guard !IsolatedReviewCapture.isEnabled else { return }
         guard state == .idle,
               UserDefaults.standard.bool(forKey: "hasSeenTutorial"),
               !UserDefaults.standard.bool(forKey: "onboarding.needsNameRegistration"),
@@ -62,6 +93,7 @@ final class AdvertisingPrivacyCoordinator {
 
     /// ATT と広告 SDK の準備後に、広告リクエストを実行する。
     func performWhenReady(_ action: @escaping () -> Void) {
+        guard !IsolatedReviewCapture.isEnabled else { return }
         guard !isReady else {
             action()
             return
@@ -72,6 +104,7 @@ final class AdvertisingPrivacyCoordinator {
     }
 
     private func startMobileAds(after status: ATTrackingManager.AuthorizationStatus) {
+        guard !IsolatedReviewCapture.isEnabled else { return }
         guard state != .initializingAds, state != .ready else { return }
 
         state = .initializingAds
@@ -151,6 +184,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
     ) -> Bool {
+        if IsolatedReviewCapture.isEnabled {
+            AppAudioSessionCoordinator.configure()
+            return true
+        }
         Messaging.messaging().delegate = self
 
         UNUserNotificationCenter.current().delegate = self
@@ -183,6 +220,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        guard !IsolatedReviewCapture.isEnabled else { return }
         // デバイストークン自体はログへ出さず、Firebase Messagingへだけ渡す。
         Messaging.messaging().apnsToken = deviceToken
         print("Successfully registered an APNs device token")
@@ -192,6 +230,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
 extension AppDelegate: MessagingDelegate {
     @objc func messaging(_: Messaging, didReceiveRegistrationToken fcmToken: String?) {
+        guard !IsolatedReviewCapture.isEnabled else { return }
         guard let fcmToken else { return }
         PushNotificationService.shared.register(token: fcmToken)
     }
@@ -233,10 +272,17 @@ struct itApp: App {
     init() {
         ReviewQuestionContent.install { QuestionBankReviewCatalog.makeIndex() }
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains(ReviewCrashRegressionPreview.argument) {
+        if ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA") {
+            let isOffline = ProcessInfo.processInfo.arguments.contains("-ForceOfflineMode")
+            ReviewCrashRegressionPreview.configureFirebase(
+                allowedArtworkHost: isOffline ? nil : "itquest-r2-prototype.karirin419.workers.dev",
+                isOffline: isOffline
+            )
+        } else if ProcessInfo.processInfo.arguments.contains(ReviewCrashRegressionPreview.argument) {
             ReviewCrashRegressionPreview.configureFirebase()
         } else {
             FirebaseApp.configure()
+            IsolatedReviewCapture.restoreMessagingAfterCaptureIfNeeded()
         }
 #else
         FirebaseApp.configure()

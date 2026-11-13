@@ -128,17 +128,17 @@ struct QuizMonsterMotionImage: View {
 
     var body: some View {
         ZStack {
-            Image(imageName)
-                .resizable().scaledToFit()
+            R2Artwork(imageName, isVisible: artworkState == .idle)
+                .scaledToFit()
                 .opacity(artworkState == .idle ? 1 : 0)
-            if let attackArtwork {
-                Image(uiImage: attackArtwork)
-                    .resizable().scaledToFit()
+            if attackArtwork != nil {
+                R2Artwork("\(imageName)-attack", isVisible: artworkState == .attack)
+                    .scaledToFit()
                     .opacity(artworkState == .attack ? 1 : 0)
             }
-            if let damageArtwork {
-                Image(uiImage: damageArtwork)
-                    .resizable().scaledToFit()
+            if damageArtwork != nil {
+                R2Artwork("\(imageName)-damage", isVisible: artworkState == .damage)
+                    .scaledToFit()
                     .opacity(artworkState == .damage ? 1 : 0)
             }
         }

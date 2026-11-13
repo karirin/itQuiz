@@ -17,7 +17,7 @@ struct ManagerView: View {
     @StateObject var reward = Reward()
     @State private var showAlert: Bool = false
     
-    let list: [String] = ["学習","ランクマッチ", "ボス戦"]
+    let list: [String] = ["学習","リーグ戦", "ボス戦"]
     
     var body: some View {
             VStack{

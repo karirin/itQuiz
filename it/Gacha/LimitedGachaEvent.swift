@@ -4,6 +4,8 @@ import Foundation
 enum LimitedGachaEvent: String, CaseIterable, Identifiable {
     case setsubun, sakura, summerFestival, halloween, christmas, divineFestival
 
+    private static let divineFestivalMaximumDays = 14
+
     var id: String { rawValue }
 
     static var calendar: Calendar {
@@ -41,7 +43,7 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
         case .summerFestival: return "星明かりの夜に、おともたちと夏祭り。"
         case .halloween: return "仮装したおともが、月夜の魔法城に集合！"
         case .christmas: return "聖夜の街へ、プレゼントと学びを届けよう。"
-        case .divineFestival: return "スーパーレア以上が必ず出現する、毎月1週間の祭典！"
+        case .divineFestival: return "スーパーレア以上が必ず出現する、毎月最大\(Self.divineFestivalMaximumDays)日間の祭典！"
         }
     }
 
@@ -81,18 +83,25 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
             let seasonalIntervals = Self.allCases.filter { $0 != .divineFestival }
                 .map { $0.interval(containingYearOrMonthOf: date) }
             var end = month.end
-            // 月内で最後に確保できる、季節イベントと重ならない連続7日間。
-            while let start = calendar.date(byAdding: .day, value: -7, to: end), start >= month.start {
-                if let overlapStart = seasonalIntervals
-                    .filter({ start < $0.end && $0.start < end })
-                    .map(\.start).min() {
-                    end = overlapStart
-                    continue
+            let noFestival = DateInterval(start: month.start, duration: 0)
+            var longest = noFestival
+            // 月末から空きを調べ、最大14日間の最長枠を選ぶ。同じ長さなら月末に近い方を優先する。
+            while end > month.start {
+                let previousEvent = seasonalIntervals
+                    .filter { $0.start < end && month.start < $0.end }
+                    .max { $0.end < $1.end }
+                let earliestStart = min(previousEvent?.end ?? month.start, end)
+                let preferredStart = calendar.date(byAdding: .day, value: -Self.divineFestivalMaximumDays, to: end)!
+                let interval = DateInterval(start: max(earliestStart, preferredStart), end: end)
+                if interval.start == preferredStart { return interval }
+                if interval.duration > longest.duration {
+                    longest = interval
                 }
-                return DateInterval(start: start, end: end)
+                end = previousEvent?.start ?? month.start
             }
-            // 将来、空きが7日未満になった月も短縮開催や同時開催はしない。
-            return DateInterval(start: month.start, duration: 0)
+            // 将来の日程変更で連続7日間を確保できない月は休止する。
+            let minimumEnd = calendar.date(byAdding: .day, value: 7, to: longest.start)!
+            return longest.end >= minimumEnd ? longest : noFestival
         }
         let year = calendar.component(.year, from: date)
         let bounds: (Int, Int, Int, Int)

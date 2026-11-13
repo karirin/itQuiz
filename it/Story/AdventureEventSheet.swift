@@ -1,19 +1,24 @@
 import SwiftUI
 
 enum StoryDeveloperMode {
-    /// Developer builds defeat enemies with one correct answer and never take damage.
-    static func battleFeedback(correct: Bool, normal: String) -> String {
+    static var usesBattleCheats: Bool {
 #if DEBUG
-        return correct ? "正解！ 一撃で倒した！" : "惜しい！ 開発者モードのためダメージなし"
+        return !ProcessInfo.processInfo.arguments.contains("-StoryNormalBattle")
 #else
-        return normal
+        return false
 #endif
+    }
+
+    static func battleFeedback(correct: Bool, normal: String) -> String {
+        guard usesBattleCheats else { return normal }
+        return correct ? "正解！ 一撃で倒した！" : "惜しい！ 開発者モードのためダメージなし"
     }
 }
 
 struct AdventureEventSheet: View {
     @ObservedObject var store: AdventureStore
     @State private var route: AdventurePresentation
+    @State private var otomoSkillActivation: OtomoSkillActivation?
     var coinBalance = 0
     var defaults: UserDefaults = .standard
     var avatarName = "ネッキー"
@@ -105,6 +110,7 @@ struct AdventureEventSheet: View {
         case .defeat:
             eventHero("THE MARK REMAINS", title: "1コマ戻った。", kind: store.progress.currentNode.kind, nodeID: store.progress.currentNodeID)
             message("モンスターに敗れ、直前のコマへ戻った。\n手に入れた宝物や、進んできた道の記録は残っている。")
+            if let award = store.otomoAward { rewardBox("\(award.name)  +\(award.experience) EXP") }
             AdventurePrimaryButton("冒険をつづける") { close() }
         case .treasure(let id):
             eventHero("TREASURE FOUND", title: "\(AdventureWorld.node(id)?.name ?? "宝箱")を見つけた！", kind: .treasure, nodeID: id)
@@ -121,6 +127,7 @@ struct AdventureEventSheet: View {
             eventHero(id == 9 ? "THE DAY MOVES ON" : "VICTORY", title: id == 9 ? "森に、夕方が来た。" : "道を切りひらいた！", kind: id == 9 ? .shrine : .treasure, completed: true)
             message(id == 9 ? "繰り返していた朝が終わり、森の日が傾いた。\n港町へ続く道が、見えるようになった。" : "学んだことが、冒険の力になった。\nこの先には、何が待っているだろう。")
             rewardBox("\(AdventureWorld.node(id)?.coins ?? 0) コイン獲得\(id == 9 ? "\n森に明日を取り戻した！" : "")")
+            if let award = store.otomoAward { rewardBox("\(award.name)  +\(award.experience) EXP") }
             AdventurePrimaryButton(id == 9 ? "港町を目指そう" : "冒険をつづける") { close() }
         case .encounter(let id): encounterContent(AdventureWorld.node(id) ?? AdventureWorld.nodes[0])
         }
@@ -369,10 +376,18 @@ struct AdventureEventSheet: View {
                 correctAnswerIndex: question.correctAnswerIndex
             )
             .padding(.horizontal, 8)
+            .onAppear {
+                if battle.otomo?.activation?.step == 0 {
+                    otomoSkillActivation = battle.otomo?.activation
+                }
+            }
 
             AdventureIllustration(kind: node.kind, nodeID: node.id)
                 .frame(width: isSmallDevice() ? 110 : 160, height: isSmallDevice() ? 100 : 145)
                 .shadow(radius: 10)
+                .overlay {
+                    OtomoSkillOverlay(activation: otomoSkillActivation, placement: .enemy)
+                }
 
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
@@ -391,6 +406,10 @@ struct AdventureEventSheet: View {
                     ProgressBar3(value: Double(store.progress.hp), maxValue: Double(store.progress.maximumHP), color: Color("hpUserColor"))
                         .frame(height: 20)
                     hpPill("\(store.progress.hp)/\(store.progress.maximumHP)")
+                    if let otomo = battle.otomo { OtomoSkillStatus(battle: otomo) }
+                }
+                .overlay {
+                    OtomoSkillOverlay(activation: otomoSkillActivation, placement: .player)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("あなたのHP \(store.progress.hp) / \(store.progress.maximumHP)")
@@ -401,7 +420,9 @@ struct AdventureEventSheet: View {
                 choices: question.choices,
                 correctAnswerIndex: battle.selectedAnswer != nil ? question.correctAnswerIndex : nil
             ) { index in
+                guard battle.selectedAnswer == nil else { return }
                 store.answer(index)
+                otomoSkillActivation = store.progress.battle?.otomo?.activation
             }
             .shadow(radius: 1)
 
@@ -411,7 +432,12 @@ struct AdventureEventSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .font(.system(size: 20, weight: .bold))
-                            Text(StoryDeveloperMode.battleFeedback(correct: correct, normal: correct ? "正解！ \(store.progress.playerAttack)ダメージ！" : "惜しい！ \(battle.attack)ダメージを受けた"))
+                            Text(StoryDeveloperMode.battleFeedback(
+                                correct: correct,
+                                normal: correct
+                                    ? "正解！ \(battle.playerAttackForReaction ?? store.progress.playerAttack)ダメージ！"
+                                    : "惜しい！ \(battle.otomo?.lastIncoming ?? battle.attack)ダメージを受けた"
+                            ))
                                 .font(.system(size: 16, weight: .bold))
                         }
                         .foregroundColor(correct ? Color(hex: "11998e") : Color(hex: "f5576c"))
@@ -652,6 +678,7 @@ struct AdventureBattleView: View {
     @State private var effectSequence = 0
     @State private var visualComboCount = 0
     @State private var attackImpact: QuizAttackImpact?
+    @State private var otomoSkillActivation: OtomoSkillActivation?
     @State private var monsterLungeID: UUID?
     // 学習モードと同じ: 不正解の攻撃を受けたら画面をうっすら赤くし、次の問題まで残す
     @State private var showsIncorrectTint = false
@@ -768,6 +795,11 @@ struct AdventureBattleView: View {
         .quizFinisherPresentation(impact: attackImpact, avatarName: avatarName,
                                   isEnabled: !isExplanationPresented && !isFinishingBattle)
         .animation(.easeInOut(duration: 0.2), value: isExplanationPresented)
+        .onAppear {
+            if battle.otomo?.activation?.step == 0 && battle.selectedAnswer == nil {
+                otomoSkillActivation = battle.otomo?.activation
+            }
+        }
     }
 
     /// 中断した瞬間、回答済みだが解説モーダルを開く前だった場合、再開後の
@@ -795,6 +827,7 @@ struct AdventureBattleView: View {
         // begin the attack after 0.5 seconds, then open the explanation only
         // after that attack has had time to play.
         isResolvingAnswer = true
+        otomoSkillActivation = nil
         let isCorrect = index == question.correctAnswerIndex
         attackEffectIsCorrect = isCorrect
         monsterLungeID = isCorrect ? nil : UUID()
@@ -817,6 +850,7 @@ struct AdventureBattleView: View {
                 return
             }
 
+            otomoSkillActivation = store.progress.battle?.otomo?.activation
             effectSequence += 1
             visualComboCount = isCorrect ? visualComboCount + 1 : 0
             attackImpact = isCorrect ? QuizAttackImpact(damage: nil, isBoosted: false,
@@ -927,7 +961,8 @@ struct AdventureBattleView: View {
                     isIdleEnabled: battle.enemyHP > 0 && !isExplanationPresented,
                     lungeID: monsterLungeID,
                     isMotionEnabled: !isExplanationPresented,
-                    usesPoseArtwork: true
+                    usesPoseArtwork: true,
+                    showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0
                 )
                 .frame(width: isSmallDevice() ? 124 : 165, height: isSmallDevice() ? 116 : 150)
             }
@@ -935,7 +970,8 @@ struct AdventureBattleView: View {
             // レイアウトが広がり、HPバーや選択肢が動いてしまう。
             .overlay {
                 ZStack {
-                    if isAttackEffectVisible && attackEffectIsCorrect, let attackImpact {
+                    if isAttackEffectVisible && attackEffectIsCorrect, let attackImpact,
+                       (otomoSkillActivation?.followup ?? 0) == 0 {
                         // 学習モードと同じ、味方の攻撃エフェクト
                         QuizAnimatedBattleEffect(
                             eventID: attackImpact.id.uuidString,
@@ -956,6 +992,10 @@ struct AdventureBattleView: View {
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+            }
+            .overlay {
+                OtomoSkillOverlay(activation: otomoSkillActivation, placement: .enemy,
+                                  delay: attackImpact?.hitDelay ?? 0, isEnabled: !isExplanationPresented)
             }
             VStack(spacing: 5) {
                 HStack(spacing: 8) {
@@ -985,6 +1025,7 @@ struct AdventureBattleView: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(.white)
                 Spacer(minLength: 8)
+                if let otomo = store.progress.battle?.otomo { OtomoSkillStatus(battle: otomo) }
                 healthPill("\(store.progress.hp)/\(store.progress.maximumHP)", reserving: "\(store.progress.maximumHP)/\(store.progress.maximumHP)")
             }
             ProgressBar3(value: Double(store.progress.hp), maxValue: Double(store.progress.maximumHP), color: Color("hpUserColor"))
@@ -994,11 +1035,16 @@ struct AdventureBattleView: View {
         // 学習モードと同じ、HPバーの上に重なる敵の攻撃エフェクト。
         // overlay なので表示されてもレイアウトは変わらない。
         .overlay {
-            if isAttackEffectVisible && !attackEffectIsCorrect {
-                QuizPlayerDamageEffectView(sequence: effectSequence, damage: store.progress.battle?.attack,
+            let damage = store.progress.battle?.otomo?.lastIncoming ?? store.progress.battle?.attack
+            if isAttackEffectVisible && !attackEffectIsCorrect, let damage, damage > 0 {
+                QuizPlayerDamageEffectView(sequence: effectSequence, damage: damage,
                                            isMotionEnabled: !isExplanationPresented)
                     .offset(y: 15)
             }
+        }
+        .overlay {
+            OtomoSkillOverlay(activation: otomoSkillActivation, placement: .player,
+                              delay: attackImpact?.hitDelay ?? 0, isEnabled: !isExplanationPresented)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("あなたのHP \(store.progress.hp) / \(store.progress.maximumHP)")

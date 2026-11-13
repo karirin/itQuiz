@@ -4,10 +4,10 @@ import SwiftUI
 struct QuizBackgroundView: View {
     let imageName: String
     var isMotionEnabled = true
+    var scalesToFill = false
 
     var body: some View {
-        Image(imageName)
-            .resizable()
+        artwork
             .overlay {
                 QuizBackgroundAtmosphere(imageName: imageName, isMotionEnabled: isMotionEnabled)
             }
@@ -15,6 +15,17 @@ struct QuizBackgroundView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        if scalesToFill {
+            Color.clear.overlay(alignment: .top) {
+                R2Artwork(imageName).scaledToFill()
+            }
+        } else {
+            R2Artwork(imageName)
+        }
     }
 }
 
@@ -54,14 +65,23 @@ private struct QuizBackgroundAtmosphere: View {
     }
 
     var body: some View {
+        let arena = LeagueArenaAtmosphere(rawValue: imageName)
         Color.clear.overlay {
             if isAnimating {
                 TimelineView(.animation(minimumInterval: 1.0 / 24)) { timeline in
                     Canvas { context, size in
                         let time = timeline.date.timeIntervalSinceReferenceDate
-                        let style = QuizBackgroundMotionStyle.resolve(imageName)
-                        drawParticles(in: context, size: size, time: time, style: style)
-                        drawWater(in: context, size: size, time: time)
+                        if let arena {
+                            arena.draw(in: context, size: size, time: time,
+                                       artwork: context.resolve(Image(imageName)))
+                            if arena == .bronze {
+                                drawParticles(in: context, size: size, time: time, style: .forest)
+                            }
+                        } else {
+                            let style = QuizBackgroundMotionStyle.resolve(imageName)
+                            drawParticles(in: context, size: size, time: time, style: style)
+                            drawWater(in: context, size: size, time: time)
+                        }
                     }
                 }
             }

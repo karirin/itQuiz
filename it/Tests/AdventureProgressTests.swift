@@ -402,16 +402,22 @@ enum AdventureProgressTests {
         check(grown.arrive(at: 21) && grown.arrive(at: 22) && grown.startBattle(questions: [question]),
               "Growth fixture should start at the vine slime")
         check(grown.battle?.maximumEnemyHP == 180 && grown.battle?.attack == 35, "New encounters should snapshot the stronger enemy")
-        check(grown.answer(1) == false && grown.hp == 175, "Enemy damage must use the encounter's attack")
+        check(grown.answer(1) == false && grown.hp == 193 && grown.battle?.otomo?.activation?.prevented == 18,
+              "The encounter's 35 damage should be reduced once by Necky's skill")
+        let originalGrowth = grown.battle?.otomoGrowth
+        check(originalGrowth?.award?.name == "ネッキー" && originalGrowth?.award?.experience == 5,
+              "The participating companion gains XP for the accepted answer")
         check(!grown.updatePlayerStats(dragon) && grown.maximumHP == 210 && grown.playerAttack == 58,
               "Companion changes cannot alter a battle already in progress")
         var grownResume = try JSONDecoder().decode(AdventureProgress.self, from: JSONEncoder().encode(grown))
         check(grownResume.isValid && grownResume == grown, "HP above 100 and frozen combat stats must remain saveable")
         check(grownResume.advanceBattle() == .question && grownResume.answer(0) == true && grownResume.battle?.enemyHP == 122,
               "Resuming a battle must keep the original player attack")
+        check(grownResume.battle?.otomoGrowth?.id == originalGrowth?.id && grownResume.battle?.otomoGrowth?.award?.experience == 15,
+              "A resumed encounter keeps its reward ID and adds XP for each accepted answer")
         grownResume.retreat()
-        check(grownResume.updatePlayerStats(dragon) && grownResume.hp == 455 && grownResume.playerAttack == 88,
-              "Companion changes outside combat should preserve 35 missing HP")
+        check(grownResume.updatePlayerStats(dragon) && grownResume.hp == 473 && grownResume.playerAttack == 88,
+              "Companion changes outside combat should preserve 17 missing HP")
         check(grownResume.potionHealing == 245 && grownResume.usePotion() && grownResume.hp == 490,
               "Potions should heal half of maximum HP without exceeding it")
         check(!grownResume.usePotion(), "Full health must never consume another potion")
@@ -430,7 +436,9 @@ enum AdventureProgressTests {
         legacyJSON.removeValue(forKey: "playerStats")
         legacyJSON["hp"] = 100
         var legacyBattle = legacyJSON["battle"] as! [String: Any]
-        for key in ["enemyMaximumHP", "enemyAttack", "playerAttackForReaction", "selectedAnswer"] { legacyBattle.removeValue(forKey: key) }
+        for key in ["enemyMaximumHP", "enemyAttack", "playerAttackForReaction", "selectedAnswer", "otomo", "otomoGrowth"] {
+            legacyBattle.removeValue(forKey: key)
+        }
         legacyBattle["enemyHP"] = 60
         legacyJSON["battle"] = legacyBattle
         var legacyCombat = try JSONDecoder().decode(AdventureProgress.self, from: JSONSerialization.data(withJSONObject: legacyJSON))

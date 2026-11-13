@@ -41,6 +41,7 @@ final class ChapterMapStore: ObservableObject {
     @Published private(set) var battleError: String?
     @Published private(set) var isDeliveringRewards = false
     @Published private(set) var rewardMessage: String?
+    @Published private(set) var otomoAward: OtomoExperienceAward?
     @Published private var latestPlayerStats: AdventurePlayerStats?
 
     let world: ChapterMapWorld
@@ -76,7 +77,7 @@ final class ChapterMapStore: ObservableObject {
             loadError = nil
             applyLatestPlayerStats()
 #if DEBUG
-            if progress.restoreHealthForDebug() { save() }
+            if StoryDeveloperMode.usesBattleCheats && progress.restoreHealthForDebug() { save() }
 #endif
             visualNodeID = progress.currentNodeID
             selectedNodeID = defaultSelection()
@@ -353,7 +354,7 @@ final class ChapterMapStore: ObservableObject {
 
     func answer(_ index: Int) {
 #if DEBUG
-        let result = progress.answerForDebug(index)
+        let result = StoryDeveloperMode.usesBattleCheats ? progress.answerForDebug(index) : progress.answer(index)
 #else
         let result = progress.answer(index)
 #endif
@@ -372,6 +373,10 @@ final class ChapterMapStore: ObservableObject {
 
     func nextQuestion() {
         let nodeID = progress.currentNodeID
+        if !isPreview, let battle = progress.battle, battle.selectedAnswer != nil,
+           battle.enemyHP == 0 || progress.hp == 0 {
+            otomoAward = battle.otomoGrowth?.enqueueReward(userID: accountID)
+        }
         switch progress.advanceBattle() {
         case .question: break
         case .victory:

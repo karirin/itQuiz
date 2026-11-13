@@ -20,6 +20,7 @@ struct ReviewSessionResult {
 /// Replaces the regular quiz result for problem reviews started from the recovery home.
 struct ReviewSessionResultScreen: View {
     let result: ReviewSessionResult
+    var otomoAward: OtomoExperienceAward? = nil
     let onFinish: (ReviewHomeAction?) -> Void
     var now = Date()
 
@@ -45,6 +46,7 @@ struct ReviewSessionResultScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                if let otomoAward { OtomoExperienceResultCard(award: otomoAward) }
                 if outcome.masteredCount > 0 { masteredCard }
                 if !nextDates.isEmpty || outcome.retryCount > 0 { nextReviewSection }
                 if !relatedTopics.isEmpty { relatedSection }

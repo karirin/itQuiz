@@ -68,8 +68,8 @@ struct StoryDialogueView: View {
         }
         .background {
             GeometryReader { geometry in
-                Image(background)
-                    .resizable().scaledToFill()
+                R2Artwork(background)
+                    .scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .scaleEffect(1.4, anchor: backgroundAnchor)
                     .blur(radius: 1.5)

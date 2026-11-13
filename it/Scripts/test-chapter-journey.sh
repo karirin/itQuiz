@@ -6,6 +6,9 @@ trap 'rm -rf "$JOURNEY_TEST_DIR"' EXIT HUP INT TERM
 xcrun swiftc \
   "$JOURNEY_ROOT/Story/AdventureWorld.swift" \
   "$JOURNEY_ROOT/Story/AdventureStory.swift" \
+  "$JOURNEY_ROOT/Quiz/OtomoSkill.swift" \
+  "$JOURNEY_ROOT/Quiz/OtomoBattle.swift" \
+  "$JOURNEY_ROOT/Quiz/OtomoProgress.swift" \
   "$JOURNEY_ROOT/Story/AdventureProgress.swift" \
   "$JOURNEY_ROOT/Story/ChapterTwoStory.swift" \
   "$JOURNEY_ROOT/Story/ChapterTwoProgress.swift" \

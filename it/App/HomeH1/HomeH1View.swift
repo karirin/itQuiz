@@ -106,7 +106,7 @@ private struct HomeH1PreviewHost: View {
     var userName = "ユーザー名"
     var suggestions: [HomeOtomoSuggestion] = [
         .learning(.savedITReview(DailyReviewProgress(incorrectCount: 12, questionCount: 5, answeredCount: 0))),
-        .learning(.scheduledReview(count: 8))
+        .studyTip(.theme)
     ]
     @State private var index = 0
     @State private var isPresentingMenu = false
@@ -115,13 +115,13 @@ private struct HomeH1PreviewHost: View {
         TabView {
             HomeH1View(
                 status: HomeH1Status(userName: userName, level: 12, experience: 64, maxExperience: 100,
-                                     coins: 300, otomoName: "ネッキー", hp: 120, attack: 40),
+                                     coins: 300, otomoName: "ネッキー", hp: 120, attack: 40, otomoLevel: 5),
                 avatarName: "",
                 suggestion: suggestions[index % suggestions.count],
                 canShowNextSuggestion: suggestions.count > 1,
                 isSubscribed: true,
                 otomoLineContext: HomeOtomoLineContext(date: Date(), otomoName: "ネッキー", loginStreak: 5),
-                menuState: HomeMenuState(missionClaimableCount: 2, incomingBattleCount: 1,
+                menuState: HomeMenuState(missionClaimableCount: 2,
                                          guildName: "ITクエスト団", guildProgress: 0.6, guildProgressLabel: "達成60%"),
                 isPresentingMenu: $isPresentingMenu,
                 registerName: {}, showUpdates: {}, startSuggestion: {},

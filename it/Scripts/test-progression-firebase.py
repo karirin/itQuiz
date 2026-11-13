@@ -65,6 +65,7 @@ final class GuildManager {
     func recordDungeonStep() {}
 }
 '''
+source += (ROOT / 'Quiz/OtomoProgress.swift').read_text()
 source += (ROOT / 'Quiz/ProgressionReward.swift').read_text()
 source += '''
 final class AuthManager {
@@ -81,6 +82,7 @@ final class AuthManager {
     func intValue(from value: Any?) -> Int { ProgressionRewardMutation.integer(value) }
     func setInventoryCount(_ value: Int, for type: InventoryItemType) {}
     func saveTitleForUser(userId: String, title: String) { titles.append(title) }
+    func publishOtomoExperience(for award: OtomoExperienceAward, in data: [String: Any], userID: String) {}
     func recordDungeonStep(position: Int) {}
 '''
 auth = (ROOT / 'Managers/AuthManager.swift').read_text()

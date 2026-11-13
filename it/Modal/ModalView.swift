@@ -23,6 +23,8 @@ struct ModalView: View {
     var exitTitle = "ホームに戻る"
     var onExit: (() -> Void)? = nil
     var onHelp: (() -> Void)? = nil
+    var allowsExit = true
+    var isPauseMenu = true
     @Environment(\.presentationMode) var presentationMode
     
     // アニメーション用
@@ -50,12 +52,12 @@ struct ModalView: View {
                     )
                     
                     VStack(spacing: 8) {
-                        Image(systemName: "pause.circle.fill")
+                        Image(systemName: isPauseMenu ? "pause.circle.fill" : "gearshape.fill")
                             .font(.system(size: 40))
                             .foregroundColor(.white)
                             .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
                         
-                        Text("一時停止")
+                        Text(isPauseMenu ? "一時停止" : "設定")
                             .font(.system(size: 20, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                     }
@@ -66,19 +68,21 @@ struct ModalView: View {
                 // メニューボタン
                 VStack(spacing: 12) {
                     // ホームに戻るボタン
-                    MenuButton(
-                        icon: "house.fill",
-                        title: exitTitle,
-                        iconColor: Color(hex: "FF6B6B"),
-                        action: {
-                            generateHapticFeedback()
-                            if let onExit { onExit() }
-                            else { isPresenting = false }
-                            audioManager.playReturnSound()
-                        }
-                    )
-                    .scaleEffect(buttonScale[0] ? 1 : 0.8)
-                    .opacity(buttonScale[0] ? 1 : 0)
+                    if allowsExit {
+                        MenuButton(
+                            icon: "house.fill",
+                            title: exitTitle,
+                            iconColor: Color(hex: "FF6B6B"),
+                            action: {
+                                generateHapticFeedback()
+                                if let onExit { onExit() }
+                                else { isPresenting = false }
+                                audioManager.playReturnSound()
+                            }
+                        )
+                        .scaleEffect(buttonScale[0] ? 1 : 0.8)
+                        .opacity(buttonScale[0] ? 1 : 0)
+                    }
                     
                     // 解説画面表示/非表示ボタン
                     MenuButton(

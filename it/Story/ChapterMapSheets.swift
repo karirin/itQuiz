@@ -182,6 +182,7 @@ struct ChapterMapEventSheet: View {
             hero(node, kicker: nil)
             Text("勝利！").font(.system(size: 30, weight: .bold, design: .serif))
             rewardBox("\(node.coins) コイン")
+            if let award = store.otomoAward { rewardBox("\(award.name)  +\(award.experience) EXP") }
             if node.kind == .boss {
                 message("\(world.node(ChapterMapWorld.exitNodeID)?.name ?? "次の土地")への道がひらけた。")
             }
@@ -196,6 +197,7 @@ struct ChapterMapEventSheet: View {
             Image(systemName: "heart.slash.fill").font(.system(size: 54)).foregroundColor(Color(hex: "B5523B"))
             Text("力尽きてしまった").font(.system(size: 25, weight: .bold, design: .serif))
             message("1コマ前に戻りました。回復薬を使うか、町や休憩所で休んでから、もう一度挑もう。")
+            if let award = store.otomoAward { rewardBox("\(award.name)  +\(award.experience) EXP") }
             if store.progress.potions > 0 {
                 AdventurePrimaryButton("回復薬を使う · HP＋\(store.progress.potionHealing)", symbol: "cross.case.fill") { store.usePotion() }
                     .disabled(store.progress.hp == store.progress.maximumHP)
@@ -417,6 +419,7 @@ struct ChapterMapBattleView: View {
     @State private var effectSequence = 0
     @State private var visualComboCount = 0
     @State private var attackImpact: QuizAttackImpact?
+    @State private var otomoSkillActivation: OtomoSkillActivation?
     @State private var monsterLungeID: UUID?
     @State private var showsIncorrectTint = false
     @State private var showsDefeatMark = false
@@ -486,6 +489,11 @@ struct ChapterMapBattleView: View {
         .quizFinisherPresentation(impact: attackImpact, avatarName: avatarName,
                                   isEnabled: !isExplanationPresented && !isFinishingBattle)
         .animation(.easeInOut(duration: 0.2), value: isExplanationPresented)
+        .onAppear {
+            if battle.otomo?.activation?.step == 0 && battle.selectedAnswer == nil {
+                otomoSkillActivation = battle.otomo?.activation
+            }
+        }
     }
 
     /// A battle resumed after its answer was saved goes straight to the explanation.
@@ -499,6 +507,7 @@ struct ChapterMapBattleView: View {
         guard !isResolvingAnswer, let battle = store.progress.battle, battle.selectedAnswer == nil,
               let question = battle.currentQuestion, question.choices.indices.contains(index) else { return }
         isResolvingAnswer = true
+        otomoSkillActivation = nil
         let isCorrect = index == question.correctAnswerIndex
         attackEffectIsCorrect = isCorrect
         monsterLungeID = isCorrect ? nil : UUID()
@@ -508,6 +517,7 @@ struct ChapterMapBattleView: View {
             if isCorrect { AudioManager.shared.playAttackSound() } else { AudioManager.shared.playMonsterAttackSound() }
             store.answer(index)
             guard store.progress.battle?.selectedAnswer == index else { isResolvingAnswer = false; return }
+            otomoSkillActivation = store.progress.battle?.otomo?.activation
             effectSequence += 1
             visualComboCount = isCorrect ? visualComboCount + 1 : 0
             attackImpact = isCorrect ? QuizAttackImpact(damage: nil, isBoosted: false, sequence: effectSequence,
@@ -589,12 +599,14 @@ struct ChapterMapBattleView: View {
                 Circle().fill(.white.opacity(0.28)).frame(width: small ? 118 : 150, height: small ? 118 : 150).blur(radius: 1)
                 QuizMonsterImpactView(imageName: store.world.artwork(for: node) ?? "", width: small ? 116 : 150,
                                       impact: attackImpact, isIdleEnabled: battle.enemyHP > 0 && !isExplanationPresented,
-                                      lungeID: monsterLungeID, isMotionEnabled: !isExplanationPresented)
+                                      lungeID: monsterLungeID, isMotionEnabled: !isExplanationPresented,
+                                      showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0)
                     .frame(width: small ? 124 : 165, height: small ? 116 : 150)
             }
             .overlay {
                 ZStack {
-                    if isAttackEffectVisible && attackEffectIsCorrect, let attackImpact {
+                    if isAttackEffectVisible && attackEffectIsCorrect, let attackImpact,
+                       (otomoSkillActivation?.followup ?? 0) == 0 {
                         QuizAnimatedBattleEffect(eventID: attackImpact.id.uuidString, style: attackImpact.style.effectStyle,
                                                  strength: attackImpact.comboStrength, width: small ? 100 : 160,
                                                  startDelay: attackImpact.hitDelay, isMotionEnabled: !isExplanationPresented)
@@ -604,6 +616,10 @@ struct ChapterMapBattleView: View {
                     }
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .overlay {
+                OtomoSkillOverlay(activation: otomoSkillActivation, placement: .enemy,
+                                  delay: attackImpact?.hitDelay ?? 0, isEnabled: !isExplanationPresented)
             }
             VStack(spacing: 5) {
                 HStack(spacing: 8) {
@@ -626,17 +642,23 @@ struct ChapterMapBattleView: View {
                 Text("Lv.\(store.progress.playerStats?.level ?? 1) · 攻撃\(store.progress.playerAttack)")
                     .font(.system(size: 13, weight: .bold)).foregroundColor(.white)
                 Spacer(minLength: 8)
+                if let otomo = store.progress.battle?.otomo { OtomoSkillStatus(battle: otomo) }
                 pill("\(store.progress.hp)/\(store.progress.maximumHP)", reserving: "\(store.progress.maximumHP)/\(store.progress.maximumHP)")
             }
             ProgressBar3(value: Double(store.progress.hp), maxValue: Double(store.progress.maximumHP), color: Color("hpUserColor"))
                 .frame(maxWidth: .infinity).frame(height: 20)
         }
         .overlay {
-            if isAttackEffectVisible && !attackEffectIsCorrect {
-                QuizPlayerDamageEffectView(sequence: effectSequence, damage: store.progress.battle?.attack,
+            let damage = store.progress.battle?.otomo?.lastIncoming ?? store.progress.battle?.attack
+            if isAttackEffectVisible && !attackEffectIsCorrect, let damage, damage > 0 {
+                QuizPlayerDamageEffectView(sequence: effectSequence, damage: damage,
                                            isMotionEnabled: !isExplanationPresented)
                     .offset(y: 15)
             }
+        }
+        .overlay {
+            OtomoSkillOverlay(activation: otomoSkillActivation, placement: .player,
+                              delay: attackImpact?.hitDelay ?? 0, isEnabled: !isExplanationPresented)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("あなたのHP \(store.progress.hp) / \(store.progress.maximumHP)")

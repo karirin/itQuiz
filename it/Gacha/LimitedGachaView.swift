@@ -132,20 +132,17 @@ struct LimitedGachaCard: View {
                 GeometryReader { geometry in
                     ZStack {
                         if UIImage(named: artworkImageName) != nil {
-                            Image(artworkImageName)
-                                .resizable()
+                            R2Artwork(artworkImageName)
                                 .scaledToFill()
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                         } else {
                             // 横長画像のみのイベントは背景を補って全身を残す。
-                            Image(event.bannerImageName)
-                                .resizable()
+                            R2Artwork(event.bannerImageName)
                                 .scaledToFill()
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .blur(radius: 16, opaque: true)
 
-                            Image(event.bannerImageName)
-                                .resizable()
+                            R2Artwork(event.bannerImageName)
                                 .scaledToFit()
                                 .mask(LinearGradient(stops: [
                                     .init(color: .clear, location: 0),

@@ -93,6 +93,7 @@ struct InitialLearningTourProgress {
 struct InitialLearningPlan: Codable, Equatable {
     let completedAt: Date
     let incorrectCount: Int
+    var incorrectTopics: [String]? = nil
 
     var nextLearningTitle: String {
         incorrectCount > 0 ? "今日の問題を、もう一度" : "ITパスポートの新しい3問"
@@ -121,11 +122,15 @@ enum InitialLearningPlanStore {
         return try? JSONDecoder().decode(InitialLearningPlan.self, from: data)
     }
 
+    static func clearGuestPlan(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key(localGuestID))
+    }
+
     @discardableResult
-    static func recordCompletion(userID: String, incorrectCount: Int, now: Date = Date(), defaults: UserDefaults = .standard) -> InitialLearningPlan? {
+    static func recordCompletion(userID: String, incorrectCount: Int, incorrectTopics: [String]? = nil, now: Date = Date(), defaults: UserDefaults = .standard) -> InitialLearningPlan? {
         guard !userID.isEmpty else { return nil }
         if let existing = load(userID: userID, defaults: defaults) { return existing }
-        let plan = InitialLearningPlan(completedAt: now, incorrectCount: min(max(incorrectCount, 0), 3))
+        let plan = InitialLearningPlan(completedAt: now, incorrectCount: min(max(incorrectCount, 0), 3), incorrectTopics: incorrectTopics)
         guard let data = try? JSONEncoder().encode(plan) else { return nil }
         defaults.set(data, forKey: key(userID))
         return plan
@@ -134,6 +139,12 @@ enum InitialLearningPlanStore {
 
 /// 保存の確認待ちと画面の待機を分け、閉じた画面への遅い応答を無視する。
 struct NameRegistrationSaveState {
+    static func canRegister(over savedName: Any?) -> Bool {
+        if savedName == nil || savedName is NSNull { return true }
+        guard let name = savedName as? String else { return false }
+        return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     enum Status: Equatable {
         case idle, saving, awaitingConfirmation, succeeded, failed
     }

@@ -2,7 +2,7 @@
 //  DemoDataSeeder.swift
 //  it
 //
-//  フレンド/対戦/ギルド画面をすぐ確認できるように、デモ用データをFirebaseへ投入します。DEBUGビルド専用です。
+//  フレンド/ギルド画面をすぐ確認できるように、デモ用データをFirebaseへ投入します。DEBUGビルド専用です。
 //
 
 #if DEBUG
@@ -25,7 +25,6 @@ enum DemoDataSeeder {
 
             seedFakeUsers(fake1: fake1, fake2: fake2, fake3: fake3)
             seedFriends(myUid: userId, myName: myName, fake1: fake1, fake2: fake2, fake3: fake3)
-            seedBattles(myUid: userId, myName: myName, fake1: fake1, fake2: fake2)
             seedGuild(myUid: userId, myName: myName, fake1: fake1, fake2: fake2, fake3: fake3) {
                 completion(true)
             }
@@ -70,112 +69,6 @@ enum DemoDataSeeder {
         ]
         // fake2 の助っ人はまだ借りていない状態にして「助っ人」ボタンが押せる見た目にする
         updates["helperUsage/\(myUid)/\(dayKey)/\(fake2)"] = NSNull()
-
-        db.updateChildValues(updates)
-    }
-
-    // MARK: - 対戦
-
-    private static func seedBattles(myUid: String, myName: String, fake1: String, fake2: String) {
-        let questions = Array(BattleCategory.itPassport.questionPool.shuffled().prefix(5))
-        guard !questions.isEmpty else { return }
-        let questionsData: [[String: Any]] = questions.map { quiz in
-            [
-                "question": quiz.question,
-                "choices": quiz.choices,
-                "correctAnswerIndex": quiz.correctAnswerIndex,
-                "explanation": quiz.explanation
-            ]
-        }
-        let now = ServerValue.timestamp()
-
-        let incomingBattleId = "demoBattleIncoming_\(myUid.prefix(6))"
-        let outgoingBattleId = "demoBattleOutgoing_\(myUid.prefix(6))"
-        let finishedBattleId = "demoBattleFinished_\(myUid.prefix(6))"
-
-        let sampleAnswers: [[String: Any]] = [
-            ["correct": true, "seconds": 4.2],
-            ["correct": true, "seconds": 6.1],
-            ["correct": false, "seconds": 9.8],
-            ["correct": true, "seconds": 5.0],
-            ["correct": true, "seconds": 3.7]
-        ]
-        let winningAnswers: [[String: Any]] = [
-            ["correct": true, "seconds": 3.0],
-            ["correct": true, "seconds": 4.5],
-            ["correct": true, "seconds": 5.2],
-            ["correct": false, "seconds": 10.0],
-            ["correct": true, "seconds": 4.8]
-        ]
-
-        let updates: [String: Any] = [
-            // 招待(相手からの挑戦、まだ自分は未プレイ)
-            "battles/\(incomingBattleId)": [
-                "category": BattleCategory.itPassport.rawValue,
-                "questions": questionsData,
-                "challengerUid": fake1,
-                "challengerName": "はやぶさ",
-                "challengerAvatar": "ドラゴンキング",
-                "challengerAnswers": sampleAnswers,
-                "opponentUid": myUid,
-                "opponentName": myName,
-                "status": "waiting_opponent",
-                "createdAt": now
-            ],
-            "userBattles/\(myUid)/\(incomingBattleId)": [
-                "role": "opponent",
-                "status": "waiting_opponent",
-                "opponentName": "はやぶさ",
-                "category": BattleCategory.itPassport.rawValue,
-                "createdAt": now
-            ],
-
-            // 対戦中(自分が送った挑戦、相手の応答待ち)
-            "battles/\(outgoingBattleId)": [
-                "category": BattleCategory.security.rawValue,
-                "questions": questionsData,
-                "challengerUid": myUid,
-                "challengerName": myName,
-                "challengerAvatar": NSNull(),
-                "challengerAnswers": winningAnswers,
-                "opponentUid": fake2,
-                "opponentName": "みずき",
-                "status": "waiting_opponent",
-                "createdAt": now
-            ],
-            "userBattles/\(myUid)/\(outgoingBattleId)": [
-                "role": "challenger",
-                "status": "waiting_opponent",
-                "opponentName": "みずき",
-                "category": BattleCategory.security.rawValue,
-                "createdAt": now
-            ],
-
-            // 結果(自分の勝利、報酬未受け取り)
-            "battles/\(finishedBattleId)": [
-                "category": BattleCategory.fundamentalInfo.rawValue,
-                "questions": questionsData,
-                "challengerUid": myUid,
-                "challengerName": myName,
-                "challengerAvatar": NSNull(),
-                "challengerAnswers": winningAnswers,
-                "opponentUid": fake1,
-                "opponentName": "はやぶさ",
-                "opponentAnswers": sampleAnswers,
-                "status": "finished",
-                "winnerUid": myUid,
-                "challengerLeaguePoints": 15,
-                "opponentLeaguePoints": 0,
-                "createdAt": now
-            ],
-            "userBattles/\(myUid)/\(finishedBattleId)": [
-                "role": "challenger",
-                "status": "finished",
-                "opponentName": "はやぶさ",
-                "category": BattleCategory.fundamentalInfo.rawValue,
-                "createdAt": now
-            ]
-        ]
 
         db.updateChildValues(updates)
     }

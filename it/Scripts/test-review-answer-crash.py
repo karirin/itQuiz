@@ -133,7 +133,7 @@ final class DataSnapshot {
     }
 }
 struct Color { static let gray = Color(); static let black = Color(); func opacity(_ n: Double) -> Color { self } }
-struct QuizResult { var question: String; var userAnswer: String; var correctAnswer: String; var explanation: String; var isCorrect: Bool }
+struct QuizResult { var question: String; var userAnswer: String; var correctAnswer: String; var explanation: String; var isCorrect: Bool; var grantsOtomoExperience = true }
 struct QuizAttackImpact {
     static let delay = 0.1
     var hitDelay = 0.1

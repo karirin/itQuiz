@@ -63,6 +63,8 @@ struct QuizMonsterImpactView: View {
     var lungeID: UUID? = nil
     var isMotionEnabled: Bool = true
     var usesPoseArtwork: Bool = false
+    var showsImpactOverlay = true
+    var showsImpactArtwork = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -103,7 +105,7 @@ struct QuizMonsterImpactView: View {
                     y: reduceMotion || !isRecoiling ? 0 : -3 - recoilStrength)
             // Overlays keep the question and answer layout still during impact.
             .overlay {
-                if let impact {
+                if showsImpactOverlay, showsImpactArtwork, let impact {
                     QuizAnimatedBattleEffect(
                         eventID: impact.id.uuidString,
                         style: impact.style.effectStyle,
@@ -115,7 +117,7 @@ struct QuizMonsterImpactView: View {
                 }
             }
             .overlay {
-                if let impact, let damage = impact.damage, damage > 0 {
+                if showsImpactOverlay, let impact, let damage = impact.damage, damage > 0 {
                     Text("−\(damage)")
                         .font(.system(size: width < 120 ? 32 : 42, weight: .black, design: .rounded))
                         .monospacedDigit()

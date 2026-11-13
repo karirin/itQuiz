@@ -32,6 +32,7 @@ struct ModalExplanationView: View {
         /// 渡すと「正解/不正解」の横にブックマークボタンを出す。
         var bookmarkQuestion: QuizQuestion? = nil
         @ObservedObject var bookmarkStore = QuestionBookmarkStore.shared
+        var isCorrect: Bool? = nil
         
         var body: some View {
             ZStack {
@@ -89,7 +90,7 @@ struct ModalExplanationView: View {
                             )
                         }
                         HStack{
-                            if userAnswer == correctAnswer {
+                            if isCorrect ?? (userAnswer == correctAnswer) {
                                 Circle()
                                     .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                                     .opacity(0.7)

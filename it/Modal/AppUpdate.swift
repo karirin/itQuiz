@@ -19,12 +19,16 @@ struct AppUpdate: Identifiable {
         version.map { "バージョン \($0)" } ?? "期間限定イベント"
     }
 
-    /// 開催開始日時をIDに含め、翌月・翌年の再開催は新しいお知らせにする。
+    /// 開催回ごとのIDを使い、翌月・翌年の再開催は新しいお知らせにする。
     static func eventUpdates(at date: Date) -> [AppUpdate] {
         LimitedGachaEvent.active(at: date).map { event in
-            let start = event.interval(containingYearOrMonthOf: date).start
+            let period = event.interval(containingYearOrMonthOf: date)
+            // 極煌祭は延長前の開始日をIDに使い、既読・表示済みのお知らせを引き継ぐ。
+            let idDate = event == .divineFestival
+                ? LimitedGachaEvent.calendar.date(byAdding: .day, value: -7, to: period.end)!
+                : period.start
             return AppUpdate(
-                id: "limited-gacha-\(event.id)-\(Int64(start.timeIntervalSince1970))",
+                id: "limited-gacha-\(event.id)-\(Int64(idDate.timeIntervalSince1970))",
                 version: nil,
                 title: "「\(event.title)」開催中！",
                 introduction: "期間限定のイベントガチャが登場しました。ガチャ画面から参加できます。",

@@ -38,8 +38,8 @@ struct StoryAdventureView: View {
             return AdventurePlayerStats(level: 1, companionName: "ネッキー", companionHP: 20, companionAttack: 20)
         }
         return AdventurePlayerStats(level: authManager.level, companionName: selectedCompanion?.name,
-                                    companionHP: selectedCompanion?.health ?? 0,
-                                    companionAttack: selectedCompanion?.attack ?? 0)
+                                    companionHP: selectedCompanion?.effectiveHealth ?? 0,
+                                    companionAttack: selectedCompanion?.effectiveAttack ?? 0)
     }
     private var avatarName: String { store.progress.playerStats?.companionName ?? "ネッキー" }
     private var coinBalance: Int { store.isPreview ? store.progress.earnedCoins : authManager.availableMoney }

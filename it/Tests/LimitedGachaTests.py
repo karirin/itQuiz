@@ -119,29 +119,31 @@ for year in [2024, 2026, 2027, 2028, 2032, 2100] {
         let first = calendar.date(from: DateComponents(year: year, month: month, day: 1))!
         let days = calendar.range(of: .day, in: .month, for: first)!.count
         let startDay: Int
+        let lastDay: Int
         switch month {
-        case 1: startDay = 11
-        case 10: startDay = 4
-        case 12: startDay = 1
-        default: startDay = days - 6
+        case 1: (startDay, lastDay) = (4, 17)
+        case 4: (startDay, lastDay) = (22, 30)
+        case 8: (startDay, lastDay) = (24, 31)
+        case 10: (startDay, lastDay) = (1, 10)
+        case 12: (startDay, lastDay) = (1, 7)
+        default: (startDay, lastDay) = (days - 13, days)
         }
         let start = calendar.date(from: DateComponents(year: year, month: month, day: startDay))!
-        let end = calendar.date(byAdding: .day, value: 7, to: start)!
+        let end = calendar.date(byAdding: .day, value: lastDay, to: first)!
         let event = LimitedGachaEvent.divineFestival
         let interval = event.interval(containingYearOrMonthOf: first)
-        check(interval.start == start && interval.end == end, "Wrong monthly festival week")
-        check(interval.duration == 7 * 86400, "Festival must last seven complete days")
+        check(interval.start == start && interval.end == end, "Wrong monthly festival period")
         check(event.isActive(at: start), "Festival must open at JST midnight")
         check(event.isActive(at: end.addingTimeInterval(-0.001)), "Festival must include its final instant")
         if start > first {
             check(!event.isActive(at: start.addingTimeInterval(-1)), "Festival opens early")
         }
         if calendar.component(.month, from: end) == month {
-            check(!event.isActive(at: end), "Festival must close at the end of its week")
+            check(!event.isActive(at: end), "Festival must close at the end of its period")
         }
         for day in 1...days {
             let instant = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
-            check(event.isActive(at: instant) == (start <= instant && instant < end), "Festival must run exactly one full week per month")
+            check(event.isActive(at: instant) == (start <= instant && instant < end), "Festival must run only on the scheduled days")
             check(event.interval(containingYearOrMonthOf: instant) == interval, "Displayed festival period must stay consistent throughout the month")
         }
     }
@@ -149,12 +151,12 @@ for year in [2024, 2026, 2027, 2028, 2032, 2100] {
 check(LimitedGachaEvent.active(at: date("2026-10-30T18:00:00+09:00")) == [.halloween], "Halloween must replace the festival")
 check(LimitedGachaEvent.active(at: date("2026-01-30T18:00:00+09:00")) == [.setsubun], "Setsubun must replace the festival")
 check(LimitedGachaEvent.active(at: date("2026-06-30T18:00:00+09:00")) == [.divineFestival], "Festival must run in months without a seasonal overlap")
-check(LimitedGachaEvent.active(at: date("2026-01-11T00:00:00+09:00")) == [.divineFestival], "January festival must run before Setsubun")
+check(LimitedGachaEvent.active(at: date("2026-01-04T00:00:00+09:00")) == [.divineFestival], "January festival must run before Setsubun")
 check(LimitedGachaEvent.active(at: date("2026-10-10T23:59:59+09:00")) == [.divineFestival], "October festival must run before Halloween")
 check(LimitedGachaEvent.active(at: date("2026-12-07T23:59:59+09:00")) == [.divineFestival], "December festival must run before Christmas")
-check(LimitedGachaEvent.active(at: date("2026-12-08T00:00:00+09:00")) == [.christmas], "Christmas must immediately follow its festival week")
+check(LimitedGachaEvent.active(at: date("2026-12-08T00:00:00+09:00")) == [.christmas], "Christmas must immediately follow the festival")
 check(LimitedGachaEvent.active(at: date("2026-12-29T00:00:00+09:00")).isEmpty, "Festival must not reopen after Christmas")
-check(LimitedGachaEvent.divineFestival.periodText(at: date("2026-10-04T00:00:00+09:00")) == "10月4日〜10月10日 23:59（日本時間）", "Shifted festival period must match all seven days")
+check(LimitedGachaEvent.divineFestival.periodText(at: date("2026-10-01T00:00:00+09:00")) == "10月1日〜10月10日 23:59（日本時間）", "Displayed festival period must match the shortened October schedule")
 for year in [2026, 2028] {
     var day = calendar.date(from: DateComponents(year: year, month: 1, day: 1))!
     while calendar.component(.year, from: day) == year {

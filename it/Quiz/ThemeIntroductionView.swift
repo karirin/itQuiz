@@ -5,9 +5,7 @@ struct ThemeIntroductionContent: View {
     let topic: WeaknessCourseTopic
     let progress: CourseProgress?
     let canAccess: Bool
-    let hasActiveSession: Bool
     let subscribed: Bool
-    let freeClaimTopicID: String?
     let subscriptionResolved: Bool
     let startTitle: String
     let onStart: () -> Void
@@ -26,7 +24,6 @@ struct ThemeIntroductionContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                header
                 statusCard
                 if canAccess {
                     lessonCard
@@ -41,32 +38,6 @@ struct ThemeIntroductionContent: View {
         }
         .background(RecoveryStyle.background)
         .safeAreaInset(edge: .bottom) { footer }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                RecoveryIconTile(symbol: topic.symbol, tint: canAccess ? .theme : .neutral, size: 52)
-                RecoveryTagRow(tags: tags)
-            }
-            Text(topic.title).font(.largeTitle.bold()).foregroundStyle(RecoveryStyle.text)
-                .accessibilityAddTraits(.isHeader)
-            RecoveryStepFlow(steps: ["説明を読む", "3問練習", "翌日おさらい", "3日後にもう一度", "マスター"], tint: .theme)
-        }
-    }
-
-    private var tags: [RecoveryTag] {
-        var tags: [RecoveryTag] = [.theme]
-        if !canAccess { tags.append(.premium) }
-        else if isMastered { tags.append(RecoveryTag(text: "マスター", icon: "checkmark.seal.fill", tint: .done)) }
-        else if hasActiveSession { tags.append(RecoveryTag(text: "途中で中断中", icon: "pause.circle", tint: .neutral)) }
-        else if isDue { tags.append(RecoveryTag(text: "今日：おさらい\(checkupNumber)", icon: "calendar", tint: .theme)) }
-        if canAccess && !subscribed && freeClaimTopicID == topic.id {
-            tags.append(RecoveryTag(text: "無料で学習中", tint: .done))
-        }
-        return tags
     }
 
     // MARK: Status
@@ -256,8 +227,7 @@ struct ThemeIntroductionPreview: View {
         }()
         return NavigationStack {
             ThemeIntroductionContent(topic: topic, progress: progress, canAccess: kind != "locked",
-                                     hasActiveSession: false, subscribed: false,
-                                     freeClaimTopicID: kind == "locked" ? "memory" : topic.id,
+                                     subscribed: false,
                                      subscriptionResolved: true,
                                      startTitle: kind == "due" ? "おさらいを始める" : "3問を練習する",
                                      onStart: {}, onUnlock: {}, onClose: {})

@@ -227,6 +227,10 @@ struct ChapterMapProgress: Codable, Equatable {
         guard !validQuestions.isEmpty else { return false }
         battle = AdventureBattle(nodeID: currentNodeID, questions: validQuestions, enemyHP: currentNode.enemyHP,
                                  enemyMaximumHP: currentNode.enemyHP, enemyAttack: currentNode.enemyAttack,
+                                 otomo: OtomoSkill(companionName: playerStats?.companionName).map {
+                                     OtomoBattle(skill: $0, maxHP: maximumHP)
+                                 },
+                                 otomoGrowth: playerStats?.companionName.map(OtomoBattleGrowth.init(name:)),
                                  playerAttackForReaction: playerAttack)
         return true
     }
@@ -237,7 +241,9 @@ struct ChapterMapProgress: Codable, Equatable {
               let question = next.currentQuestion, question.choices.indices.contains(index) else { return nil }
         let correct = index == question.correctAnswerIndex
         next.selectedAnswer = index
-        if correct { next.enemyHP = max(0, next.enemyHP - playerAttack) } else { hp = max(0, hp - next.attack) }
+        let maxHP = maximumHP
+        let attack = playerAttack
+        next.resolveAnswer(correct: correct, playerHP: &hp, maximumHP: maxHP, playerAttack: attack)
         battle = next
         return correct
     }

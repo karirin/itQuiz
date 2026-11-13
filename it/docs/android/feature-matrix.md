@@ -82,9 +82,9 @@
 | S03 | あいさつ・応援・フレンドポイント | 必須 | 日別の実行履歴と効果を維持 | 同日の連打・複数端末で上限を回避しない | [フレンド管理][friends] |
 | S04 | 助っ人を借りる・消費・履歴・お礼 | 必須 | 利用先、当日制限、選択中の助っ人を再現 | ダンジョン・ギルド戦で使え、使用後の消費とお礼が一致 | [フレンド管理][friends] |
 | S05 | ランキング | 必須 | レベル・回答数（月間）・連続ログイン・ダンジョンの4分類を移植 | 両OSで同じユーザー集合を比較。旧ランク値との用途を区別 | [ランキング][ranking] |
-| S06 | 週間リーグ・昇降格・確定結果・報酬 | 必須 | 同じシーズン・グループ・ポイント・確定処理を使用 | 日本時間4時の週境界、同点、報酬再受取を検証 | [リーグ画面][league-view]・[サービス][league]・[サーバー][functions] |
-| S07 | リーグ参加者へのHP対戦と回数制限 | 必須 | 相手選択・準備・戦闘・結果・ポイントを移植 | 同じ問題と能力で比較し、相手別1日3回の扱いと決着の一意性を維持 | [対戦画面][battle-view]・[対戦管理][battle] |
-| S08 | 対戦招待・承諾・拒否・取消・失効・履歴 | 必須 | リーグ内の招待と結果の入口を維持 | 両OS間で状態更新でき、終了済み対戦を再実行できない | [リーグ画面][league-view]・[対戦管理][battle] |
+| S06 | リーグ戦・累積LP・ランク | 必須 | 同じランクとLP、直近の防衛戦での減点をサーバーから取得 | 挑戦して勝つと加点され、防衛で負けると10 LP減る（下限0 LP）。100・300・600・1000 LPを境にランクが変わる | [リーグ画面][league-view]・[サービス][league]・[サーバー][league-server] |
+| S07 | 同じランク帯の相手とのHP対戦 | 必須 | 防衛データ・戦力差・勝利時のLPを表示し、共通の対戦APIを使う | 相手が不在でも開始でき、HPが0になった時点で決着する | [リーグ画面][league-view]・[サーバー][league-server] |
+| S08 | 途中離脱・対戦結果・旧報酬の受取 | 必須 | 途中離脱は敗北として確定し、最後の結果と確定済みの週間リーグ報酬を取得 | 途中離脱で最大10 LP減る。回答や離脱の再送でLPが二重に増減せず、旧報酬は1度だけ受け取れる | [サービス][league]・[サーバー][league-server] |
 | S09 | ギルド検索・作成・加入・招待コード・脱退 | 必須 | 既存の所属・検索索引を共有 | 1ユーザーの所属が矛盾しない | [ギルド画面][guild-view]・[管理][guild] |
 | S10 | ギルド管理・メンバー・リーダー移譲・除名・解散 | 必須 | 権限と確認操作を移植 | 管理者以外が管理操作できず、所属索引も整合 | [ギルド画面][guild-view]・[管理][guild] |
 | S11 | ギルドボス・召喚・協力戦・貢献 | 必須 | 共有HP、参加、攻撃、報酬を移植 | 同時攻撃時もHPと貢献が整合し、終了後に追加報酬を付けない | [ギルド戦][guild-battle]・[管理][guild] |
@@ -100,7 +100,7 @@
 | O03 | 加入状態の確認中と広告抑制 | 必須 | 未確認・無料・有料を区別 | 確認失敗を無料扱いにせず、確認中は広告を表示しない | [課金状態][billing] |
 | O04 | バナー・インタースティシャル | 置換 | Android用広告枠と同じ提示条件 | 初回体験を遮らず、通信・読込失敗で進行を止めない | [起動SDK][app]・[広告][interstitial]・[バナー][banner] |
 | O05 | リワード広告と追加報酬 | 置換 | 視聴完了と付与を分離して管理 | スキップ・失敗では付与せず、完了コールバックの重複でも一度 | [リワード][reward-ad]・[結果][quiz-result] |
-| O06 | 復習・交流・対戦・リーグ・ギルドの通知 | 置換 | FCM、Androidの通知許可・チャネル・タップ遷移 | 許可拒否で学習可能。対象UID・期限・画面状態を確認して遷移 | [通知][push]・[サーバー][functions] |
+| O06 | 復習・交流・ギルドの通知 | 置換 | FCM、Androidの通知許可・チャネル・タップ遷移 | 許可拒否で学習可能。対象UID・期限・画面状態を確認して遷移 | [通知][push]・[サーバー][functions] |
 | O07 | 通知設定 | 必須 | アカウント別の通知種別設定と端末のOS許可を区別 | 別端末のOS許可をコピーしない | [通知][push] |
 | O08 | アカウント連携・復元・引き継ぎ | 置換 | 匿名開始、Apple認証、UID確認、端末記録の引き継ぎ画面 | 元のUIDでクラウドデータを表示。既存別アカウントを黙って合算しない | [Apple連携][account]・[保存仕様](persistence-and-transfer.md) |
 | O09 | アカウント削除 | 必須 | 認証・個人データ・関連索引を対象とする削除処理へ整理 | 部分削除を完了扱いせず、削除後に保留書込を再送しない | [現行削除][settings]・[認証][auth]・[保存仕様](persistence-and-transfer.md) |
@@ -194,10 +194,9 @@
 [friends]: ../../Managers/FriendManager.swift
 [functions]: ../../../functions/index.js
 [ranking]: ../../Ranking/RankingView.swift
-[league-view]: ../../Ranking/WeeklyLeagueView.swift
-[league]: ../../Ranking/WeeklyLeagueService.swift
-[battle-view]: ../../User/BattleView.swift
-[battle]: ../../Managers/BattleManager.swift
+[league-view]: ../../Ranking/RankedLeagueView.swift
+[league]: ../../Ranking/RankedLeagueService.swift
+[league-server]: ../../../functions/ranked-league.js
 [guild-view]: ../../Guerrilla/GuildView.swift
 [guild]: ../../Managers/GuildManager.swift
 [guild-battle]: ../../Guerrilla/GuildBossBattleView.swift

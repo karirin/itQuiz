@@ -69,7 +69,7 @@ enum SocialTheme: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .friend: return "フレンド"
-        case .battle: return "対戦"
+        case .battle: return "リーグ戦"
         case .guild: return "ギルド"
         }
     }
@@ -1204,87 +1204,6 @@ extension View {
     /// 承認・受け取りなどの成功を、画面を止めずに知らせる。
     func socialToast(message: Binding<String?>, tone: SocialTone = .success) -> some View {
         modifier(SocialToastModifier(message: message, tone: tone))
-    }
-}
-
-// MARK: - 3画面を行き来するショートカット
-
-/// フレンド/ギルド/対戦を1つのソーシャル体験として繋ぐ。今いる画面は出さない。
-struct SocialShortcutBar: View {
-    let current: SocialTheme
-
-    @ObservedObject private var friendManager = FriendManager.shared
-    @ObservedObject private var battleManager = BattleManager.shared
-
-    private var others: [SocialTheme] {
-        SocialTheme.allCases.filter { $0 != current }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SocialSectionTitle(theme: current, icon: "square.grid.2x2.fill", title: "ほかのソーシャル機能")
-
-            HStack(spacing: 10) {
-                ForEach(others) { theme in
-                    NavigationLink {
-                        destination(for: theme)
-                    } label: {
-                        shortcutLabel(theme)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(theme.displayName)を開く")
-                }
-            }
-        }
-        .socialCard()
-    }
-
-    @ViewBuilder
-    private func destination(for theme: SocialTheme) -> some View {
-        switch theme {
-        case .friend: FriendListView().appNavigationBackButton()
-        case .battle: WeeklyLeagueView().appNavigationBackButton()
-        case .guild: GuildEntryView().appNavigationBackButton()
-        }
-    }
-
-    private func badge(for theme: SocialTheme) -> Int {
-        switch theme {
-        case .friend: return friendManager.incomingRequests.count
-        case .battle: return battleManager.incomingBattles.count
-        case .guild: return 0
-        }
-    }
-
-    private func shortcutLabel(_ theme: SocialTheme) -> some View {
-        HStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(theme.gradient)
-                    .frame(width: 30, height: 30)
-                Image(systemName: theme.symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
-            }
-            Text(theme.displayName)
-                .font(.footnote.weight(.semibold))
-                .foregroundColor(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if badge(for: theme) > 0 {
-                SocialCountBadge(count: badge(for: theme))
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(.secondary)
-        }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: SocialMetrics.tapTarget)
-        .background(theme.softFill)
-        .cornerRadius(DesignTokens.Radius.md)
-        .contentShape(Rectangle())
     }
 }
 

@@ -16,6 +16,7 @@ func isIPad() -> Bool {
 
 struct AnswerSelectionView: View {
     let choices: [String]
+    private let canSelect: (Int) -> Bool
     var action: (Int) -> Void
     var correctAnswerIndex: Int?
     var preservesDisabledAppearance: Bool
@@ -25,10 +26,12 @@ struct AnswerSelectionView: View {
     @State private var resultSequence = 0
     @State private var appearAnimation: [Bool] = []
 
-    init(choices: [String], correctAnswerIndex: Int?, preservesDisabledAppearance: Bool = false, action: @escaping (Int) -> Void) {
+    init(choices: [String], correctAnswerIndex: Int?, preservesDisabledAppearance: Bool = false,
+         canSelect: @escaping (Int) -> Bool = { _ in true }, action: @escaping (Int) -> Void) {
         self.choices = choices
         self.correctAnswerIndex = correctAnswerIndex
         self.preservesDisabledAppearance = preservesDisabledAppearance
+        self.canSelect = canSelect
         self.action = action
         self._appearAnimation = State(initialValue: Array(repeating: false, count: choices.count))
     }
@@ -46,7 +49,8 @@ struct AnswerSelectionView: View {
                     isVisible: appearAnimation.indices.contains(index) ? appearAnimation[index] : false,
                     preservesDisabledAppearance: preservesDisabledAppearance
                 ) {
-                    guard correctAnswerIndex == nil, tappedIndex == nil else { return }
+                    // A tap rejected by the battle must leave this question selectable.
+                    guard correctAnswerIndex == nil, tappedIndex == nil, canSelect(index) else { return }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.55)) {
                         tappedIndex = index

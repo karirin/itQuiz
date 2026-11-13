@@ -37,16 +37,12 @@ struct HomeH1Background: View {
                 anchorY: anchorY.map { $0 - geometry.frame(in: .global).minY }
             )
             ZStack {
-                Image(imageName)
-                    .resizable()
-                    .interpolation(.high)
+                R2Artwork(imageName)
 
                 // 朝焼け・夕焼け・月明かりは絵そのものを使い、色のフィルターを重ねない。
                 // 下の画像を不透明に保ち、切り替え中も背景に隙間を作らない。
                 if appearance.blend.from != appearance.blend.to && appearance.blend.progress > 0 {
-                    Image(appearance.theme.imageName(for: appearance.blend.to, defaultImageName: defaultImageName))
-                        .resizable()
-                        .interpolation(.high)
+                    R2Artwork(appearance.theme.imageName(for: appearance.blend.to, defaultImageName: defaultImageName))
                         .opacity(appearance.blend.progress)
                 }
             }

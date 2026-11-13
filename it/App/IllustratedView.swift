@@ -627,6 +627,9 @@ struct DetailOverlayView: View {
                             color: .blue
                         )
                     }
+                    if let skill = OtomoSkill(companionName: item.name) {
+                        OtomoSkillDetailsView(skill: skill)
+                    }
                 }
             }
             .padding(24)

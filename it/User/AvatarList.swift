@@ -39,27 +39,33 @@ struct AvatarListView: View {
         _isPresenting = isPresenting
     }
 
+    @EnvironmentObject private var connectivity: ConnectivityMonitor
+
+    private var displayedAvatars: [Avatar] {
+        connectivity.isConnected ? authManager.avatars : (authManager.offlineOwnedAvatars ?? [])
+    }
+
     private var usedAvatar: Avatar? {
-        authManager.avatars.first { $0.usedFlag == 1 }
+        displayedAvatars.first { $0.usedFlag == 1 }
     }
 
     /// ステージに出すおとも。プレビュー中の名前が一覧から消えたら使用中に戻す。
     private var stageAvatar: Avatar? {
-        if let previewName, let avatar = authManager.avatars.first(where: { $0.name == previewName }) {
+        if let previewName, let avatar = displayedAvatars.first(where: { $0.name == previewName }) {
             return avatar
         }
-        return usedAvatar ?? authManager.avatars.first
+        return usedAvatar ?? displayedAvatars.first
     }
 
     private var sortedAvatars: [Avatar] {
         // 使用中は常に先頭。残りは選んだ順で並べ、同じなら名前順。
-        authManager.avatars.sorted { lhs, rhs in
+        displayedAvatars.sorted { lhs, rhs in
             if (lhs.usedFlag == 1) != (rhs.usedFlag == 1) { return lhs.usedFlag == 1 }
             let (l, r): (Int, Int)
             switch sortOrder {
             case .rarity: (l, r) = (Self.rarityRank(lhs.name), Self.rarityRank(rhs.name))
-            case .attack: (l, r) = (lhs.attack, rhs.attack)
-            case .health: (l, r) = (lhs.health, rhs.health)
+            case .attack: (l, r) = (lhs.effectiveAttack, rhs.effectiveAttack)
+            case .health: (l, r) = (lhs.effectiveHealth, rhs.effectiveHealth)
             }
             return l != r ? l > r : lhs.name < rhs.name
         }
@@ -69,7 +75,9 @@ struct AvatarListView: View {
         VStack(spacing: 12) {
             header
 
-            if selectedTab == 0 {
+            if !connectivity.isConnected && authManager.offlineOwnedAvatars == nil {
+                OfflineUnavailableView(featureName: "おとも一覧")
+            } else if selectedTab == 0 || !connectivity.isConnected {
                 otomoTab
                     .transition(.opacity)
             } else {
@@ -81,7 +89,14 @@ struct AvatarListView: View {
         .padding(.top, 8)
         .background(HomeH1Palette.subtleSurface.ignoresSafeArea())
         .onAppear {
-            authManager.fetchAvatars {}
+            if connectivity.isConnected { authManager.fetchAvatars {} }
+        }
+        .onChange(of: connectivity.isConnected) { isConnected in
+            if isConnected {
+                authManager.fetchAvatars {}
+            } else {
+                isPresentingCatalog = false
+            }
         }
         .fullScreenCover(isPresented: $isPresentingCatalog) {
             NavigationView {
@@ -95,7 +110,7 @@ struct AvatarListView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text(selectedTab == 0 ? "おとも一覧" : "持ち物")
+            Text(selectedTab == 0 || !connectivity.isConnected ? "おとも一覧" : "持ち物")
                 .font(.system(size: 24, weight: .heavy, design: .rounded))
                 .foregroundStyle(HomeH1Palette.ink)
 
@@ -103,7 +118,7 @@ struct AvatarListView: View {
 
             HStack(spacing: 0) {
                 tabButton(title: "おとも", index: 0)
-                tabButton(title: "持ち物", index: 1)
+                tabButton(title: "持ち物", index: 1).disabled(!connectivity.isConnected)
             }
             .padding(3)
             .background(HomeH1Palette.surface, in: Capsule())
@@ -199,13 +214,14 @@ struct AvatarListView: View {
                         if let rarity = Self.rarity(for: avatar.name) {
                             rarityChip(rarity)
                         }
+                        growthChip(avatar.otomoProgress)
                     }
 
                     Spacer(minLength: 8)
 
                     VStack(alignment: .trailing, spacing: 6) {
-                        statChip(symbol: "heart.fill", value: avatar.health, color: HomeH1Palette.hp)
-                        statChip(symbol: "bolt.fill", value: avatar.attack, color: HomeH1Palette.attack)
+                        statChip(symbol: "heart.fill", value: avatar.effectiveHealth, color: HomeH1Palette.hp)
+                        statChip(symbol: "bolt.fill", value: avatar.effectiveAttack, color: HomeH1Palette.attack)
                         if avatar.count > 1 {
                             statChip(symbol: "square.stack.fill", value: avatar.count, color: HomeH1Palette.ink, prefix: "×")
                         }
@@ -229,10 +245,30 @@ struct AvatarListView: View {
     private func stageAccessibilityLabel(_ avatar: Avatar) -> String {
         var parts = [avatar.name]
         if let rarity = Self.rarity(for: avatar.name) { parts.append(rarity.displayString) }
-        parts.append("HP\(avatar.health)")
-        parts.append("攻撃\(avatar.attack)")
+        let growth = avatar.otomoProgress
+        parts.append("レベル\(growth.level)")
+        parts.append(growth.remaining == 0 ? "レベルMAX" : "次のレベルまで\(growth.remaining)EXP")
+        parts.append("HP\(avatar.effectiveHealth)")
+        parts.append("攻撃\(avatar.effectiveAttack)")
         if avatar.count > 1 { parts.append("\(avatar.count)体") }
         return parts.joined(separator: "、")
+    }
+
+    private func growthChip(_ growth: OtomoProgress) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Lv.\(growth.level)")
+                .font(.system(size: 14, weight: .heavy, design: .rounded))
+            ProgressView(value: growth.fraction)
+                .tint(HomeH1Palette.experienceFill)
+                .frame(width: 78)
+            Text(growth.remaining == 0 ? "レベルMAX" : "次まで \(growth.remaining) EXP")
+                .font(.system(size: 10, weight: .bold))
+        }
+        .foregroundStyle(HomeH1Palette.ink)
+        .monospacedDigit()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(HomeH1Palette.surface, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func statChip(symbol: String, value: Int, color: Color, prefix: String = "") -> some View {
@@ -289,11 +325,12 @@ struct AvatarListView: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
             }
             .buttonStyle(HomeH1PressableStyle(fill: HomeH1Palette.primaryButton))
-            .disabled(isSwitching)
+            .disabled(isSwitching || !connectivity.isConnected)
         }
     }
 
     private func switchAvatar(to avatar: Avatar) {
+        guard connectivity.isConnected else { return }
         generateHapticFeedback()
         isSwitching = true
         authManager.switchAvatar(to: avatar) { success in
@@ -312,7 +349,7 @@ struct AvatarListView: View {
 
     private var gridHeader: some View {
         HStack {
-            Text("もっているおとも \(authManager.avatars.count)体")
+            Text("もっているおとも \(displayedAvatars.count)体")
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(HomeH1Palette.ink.opacity(0.75))
 
@@ -360,9 +397,14 @@ struct AvatarListView: View {
                     .scaledToFit()
                     .frame(width: 54, height: 54)
 
+                Text("Lv.\(avatar.otomoProgress.level)")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(HomeH1Palette.ink)
+
                 HStack(spacing: 6) {
-                    miniStat(symbol: "heart.fill", value: avatar.health, color: HomeH1Palette.hp)
-                    miniStat(symbol: "bolt.fill", value: avatar.attack, color: HomeH1Palette.attack)
+                    miniStat(symbol: "heart.fill", value: avatar.effectiveHealth, color: HomeH1Palette.hp)
+                    miniStat(symbol: "bolt.fill", value: avatar.effectiveAttack, color: HomeH1Palette.attack)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -427,6 +469,7 @@ struct AvatarListView: View {
     /// 最後のマス。まだ持っていないおともを図鑑で見られるようにする。
     private var catalogItem: some View {
         Button {
+            guard connectivity.isConnected else { return }
             generateHapticFeedback()
             audioManager.playSound()
             isPresentingCatalog = true
@@ -495,5 +538,6 @@ struct ScaleButtonStyle: ButtonStyle {
 struct AvatarListView_Previews: PreviewProvider {
     static var previews: some View {
         AvatarListView(isPresenting: .constant(false))
+            .environmentObject(ConnectivityMonitor.shared)
     }
 }

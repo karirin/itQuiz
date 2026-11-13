@@ -300,7 +300,7 @@ struct QuizIncorrectAnswerListView: View {
     @State private var reviewBaseline: ReviewSessionBaseline?
     @State private var lastOutcome: ReviewSessionOutcome?
     @State private var pendingHomeAction: ReviewHomeAction?
-    @State private var navigationPath: [ReviewHomeRoute] = []
+    @State private var navigationPath: [ReviewHomeRoute]
     @State private var isDataLoaded = false
     @State private var loadErrorMessage: String?
     @State private var isRunningQuiz = false
@@ -328,9 +328,11 @@ struct QuizIncorrectAnswerListView: View {
         learningContext: LearningEntryContext? = nil,
         courseStore: WeaknessCourseStore? = nil,
         previewSnapshot: WeaknessReviewSnapshot? = nil,
-        isTabRoot: Bool = false
+        isTabRoot: Bool = false,
+        startsAtTopics: Bool = false
     ) {
         self._isPresenting = isPresenting
+        self._navigationPath = State(initialValue: startsAtTopics ? [.topics] : [])
         self.questionIdPrefix = questionIdPrefix
         self.learningContext = learningContext
         self.courseStore = courseStore ?? .shared

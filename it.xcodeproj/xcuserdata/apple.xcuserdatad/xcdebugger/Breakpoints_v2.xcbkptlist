@@ -32,7 +32,7 @@
             endingColumnNumber = "9223372036854775807"
             startingLineNumber = "642"
             endingLineNumber = "642"
-            landmarkName = "ScrollOffsetKey"
+            landmarkName = "StoryView"
             landmarkType = "14">
          </BreakpointContent>
       </BreakpointProxy>
@@ -48,7 +48,7 @@
             endingColumnNumber = "9223372036854775807"
             startingLineNumber = "209"
             endingLineNumber = "209"
-            landmarkName = "addAvatarToUser(avatar:completion:)"
+            landmarkName = "saveUserToDatabase(userName:completion:)"
             landmarkType = "7">
          </BreakpointContent>
       </BreakpointProxy>

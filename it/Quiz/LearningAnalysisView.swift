@@ -261,14 +261,10 @@ private struct AnalysisPracticeView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationView {
-            QuizView(quizzes: session.questions, quizLevel: session.level,
-                     authManager: AuthManager.shared, audioManager: AudioManager.shared,
-                     isPresenting: $isPresenting, interstitial: interstitial)
-                .navigationBarBackButtonHidden(true)
-        }
-        .navigationViewStyle(.stack)
-        .onChange(of: isPresenting) { if !$0 { dismiss() } }
+        QuizView(quizzes: session.questions, quizLevel: session.level,
+                 authManager: AuthManager.shared, audioManager: AudioManager.shared,
+                 isPresenting: $isPresenting, interstitial: interstitial)
+            .onChange(of: isPresenting) { if !$0 { dismiss() } }
     }
 }
 

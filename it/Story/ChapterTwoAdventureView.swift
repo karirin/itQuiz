@@ -119,7 +119,7 @@ struct ChapterTwoAdventureView: View {
         }
         .background {
             GeometryReader { geometry in
-                Image("StoryChapter2Background").resizable().scaledToFill()
+                R2Artwork("StoryChapter2Background").scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                     .overlay(LinearGradient(colors: [deepSea.opacity(0.65), deepSea.opacity(0.18), deepSea.opacity(0.75)],
                                             startPoint: .top, endPoint: .bottom))

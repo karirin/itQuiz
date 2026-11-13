@@ -6,6 +6,7 @@ struct HomeOtomoLineContext: Equatable {
     var otomoName: String
     var loginStreak: Int
     var calendar: Calendar = .current
+    var chatterOffset: Int = 0
 
     var speechStyle: HomeOtomoSpeechStyle { .forOtomo(named: otomoName) }
 
@@ -36,9 +37,14 @@ enum HomeOtomoLines {
     /// 連続ログインを祝う日数。この日だけは学習の誘いより先に祝う。
     static let streakMilestones: Set<Int> = [3, 7, 14, 30, 50, 100, 200, 365]
 
+    static func isStreakMilestone(_ streak: Int) -> Bool {
+        streakMilestones.contains(streak) || (streak > 0 && streak % 100 == 0)
+    }
+
     static func line(for suggestion: HomeOtomoSuggestion, isSubscribed: Bool, context: HomeOtomoLineContext) -> String {
-        pick(from: candidates(for: suggestion, isSubscribed: isSubscribed, context: context),
-             key: suggestion.id, context: context)
+        let offset = suggestion == .studyTip(.chatter) ? context.chatterOffset : 0
+        return pick(from: candidates(for: suggestion, isSubscribed: isSubscribed, context: context),
+                    key: suggestion.id, day: context.dayNumber, offset: offset)
     }
 
     /// 提案ごとのセリフの候補。件数を伝える提案は、言い回しが変わっても件数が分かるようにする。
@@ -68,6 +74,12 @@ enum HomeOtomoLines {
                 "ねえ、キミのこと何て呼べばいい？",
                 "名前を教えてくれたら、もっと仲良くなれるかも！",
             ])
+        case .studyTip(let topic):
+            return context.speechStyle.studyLines(for: topic, isSubscribed: isSubscribed)
+        case .termQuiz(let quiz):
+            return [quiz.question]
+        case .loginMilestone(let streak):
+            return milestoneLines(streak, context: context)
         }
     }
 
@@ -116,9 +128,13 @@ enum HomeOtomoLines {
 
     private static func streakCelebration(_ context: HomeOtomoLineContext) -> String? {
         let streak = context.loginStreak
-        guard streakMilestones.contains(streak) || (streak > 0 && streak % 100 == 0) else { return nil }
+        guard isStreakMilestone(streak) else { return nil }
+        return milestoneLines(streak, context: context).first
+    }
+
+    private static func milestoneLines(_ streak: Int, context: HomeOtomoLineContext) -> [String] {
         return context.speechStyle.lines(for: .milestone(streak),
-                                         fallback: ["\(streak)日連続！キミの努力、ちゃんと見てるよ"]).first
+                                         fallback: ["\(streak)日連続！キミの努力、ちゃんと見てるよ"])
     }
 
     private static func streakLines(_ context: HomeOtomoLineContext) -> [String] {
@@ -146,38 +162,8 @@ enum HomeOtomoLines {
 
     /// オトモの性格が見えるひとこと。学習の案内が要らない提案にだけ混ぜる。
     private static func chatterLines(_ context: HomeOtomoLineContext) -> [String] {
-        var lines = context.speechStyle.lines(for: .chatter, fallback: [
-            "ボクね、ネットワークの問題がいちばん好き！",
-            "CPUって、ボクの頭みたいなものかな？",
-            "ITパスポート、キミなら絶対取れるよ！",
-            // キミとの冒険や、オトモの日常。
-            "キミと歩くと、いつもの道も冒険だね",
-            "宝箱を見つけたら、一緒に開けようね！",
-            "ボクの宝物？キミとの冒険の思い出だよ",
-            "強い敵の前だと、ボクもちょっとドキドキ",
-            "次の冒険、おやつも持っていこうよ！",
-            "ボクもかっこいい必殺技、考え中なんだ",
-            "キミのとなり、なんだか落ち着くんだ",
-            "冒険の地図って、見てるだけでワクワク！",
-            // ITの言葉から広がる、オトモらしい想像。
-            "クラウドって聞くと、空を見ちゃうんだ",
-            "ボクの気持ちも、キミに通信できたらなあ",
-            "パスワードは秘密！ボクも口はかたいよ",
-            "ボクのメモリ、楽しい思い出でいっぱい！",
-            "バグって虫のこと？ちょっと探してくる！",
-            "ボクがロボットなら、おやつで充電したい",
-            "セキュリティの門番、ボクにもできるかな",
-            "アップデートしたら、ボクも空を飛べる？",
-            // 何気ないひとことや、相棒への親しみ。
-            "さっきの雲、宝箱の形に見えたんだ！",
-            "おやつを半分こするなら、大きい方あげる",
-            "ボク、ほめられるとすぐうれしくなるんだ",
-            "ひなたぼっこしてたら、眠くなっちゃった",
-            "キミが来るまで、鼻歌うたってたんだ",
-            "ボクの夢？キミの自慢のオトモになること",
-            "たまにはのんびり、おしゃべりもいいね",
-            "今日の小さな発見、ボクにも教えて！",
-        ])
+        var lines = context.speechStyle.conversationLines
+        lines += context.speechStyle.learningChatter + context.speechStyle.terminologyChatter
         // 長い名前だと吹き出しに収まらないので、短い名前のときだけ話す。
         let name = context.otomoName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty && name.count <= 6 {
@@ -187,11 +173,11 @@ enum HomeOtomoLines {
     }
 
     /// 日付と提案の種類から1つ選ぶ。提案ごとにずらし、切り替えても同じ番号のセリフが並ばないようにする。
-    private static func pick(from lines: [String], key: String, context: HomeOtomoLineContext) -> String {
+    private static func pick(from lines: [String], key: String, day: Int, offset: Int) -> String {
         guard !lines.isEmpty else { return "" }
         // hashValueは起動ごとに変わるため、文字コードの和で安定した値にする。
         let keyOffset = key.unicodeScalars.reduce(0) { $0 + Int($1.value) }
-        let index = (context.dayNumber + keyOffset) % lines.count
+        let index = (day + keyOffset + offset) % lines.count
         return lines[(index + lines.count) % lines.count]
     }
 }

@@ -271,12 +271,17 @@ struct GuerrillaRewardPlanner {
     }
 }
 
-struct Avatar: Equatable {
+struct Avatar: Codable, Equatable {
     var name: String
     var attack: Int
     var health: Int
     var usedFlag: Int
     var count: Int
+    var otomoExperience: Int? = nil
+
+    var otomoProgress: OtomoProgress { OtomoProgress(experience: otomoExperience ?? 0) }
+    var effectiveAttack: Int { otomoProgress.stat(attack) }
+    var effectiveHealth: Int { otomoProgress.stat(health) }
 }
 
 enum UserInitializationResult: Equatable {
@@ -368,6 +373,8 @@ class AuthManager: ObservableObject {
             if oldValue?.uid != user?.uid {
                 stopDungeonBattlePlayerPreload()
                 levelUpEvent = nil
+                avatarSelectionRevision += 1
+                avatars = []
             }
         }
     }
@@ -381,6 +388,8 @@ class AuthManager: ObservableObject {
     @Published var userStoryCsFlag: Int = 0
     @Published var adminFlag: Int = 0
     @Published var avatars: [Avatar] = []
+    private var isSavingAvatarSelection = false
+    private var avatarSelectionRevision = 0
     @Published var rankUp: Bool = false
     @Published var rankDown: Bool = false
     @Published var levelUpEvent: ProgressionLevelUp?
@@ -463,38 +472,13 @@ class AuthManager: ObservableObject {
         
         let currentTime = Date().timeIntervalSince1970 // Unixタイムスタンプ
 
-        lastActiveRef.setValue(currentTime) { error, _ in
-            if let error = error {
-                print("FirebaseへのlastActiveTimeの保存に失敗しました: \(error.localizedDescription)")
-                completion(false)
-            } else {
-                print("FirebaseにlastActiveTimeを保存しました。時刻: \(currentTime)")
-                completion(true)
-            }
-        }
-    }
-
-    // Firebaseから最後のアクティブ時刻を取得
-    func fetchLastActiveTimeFromFirebase(completion: @escaping (TimeInterval?) -> Void) {
-        guard let userId = currentUserId else {
-            completion(nil)
-            return
-        }
-
-        let lastActiveRef = Database.database().reference()
-            .child("storys")
-            .child(userId)
-            .child("lastActiveTime")
-
-        lastActiveRef.observeSingleEvent(of: .value) { snapshot in
-            if let lastActiveTimestamp = snapshot.value as? TimeInterval {
-                print("FirebaseからlastActiveTimeを取得しました。時刻: \(lastActiveTimestamp)")
-                completion(lastActiveTimestamp)
-            } else {
-                print("FirebaseからlastActiveTimeの取得に失敗しました。デフォルト値を使用します。")
-                completion(nil)
-            }
-        }
+        // A direct child write cancels pending transactions on the dungeon node.
+        lastActiveRef.runTransactionBlock({ current in
+            current.value = max(current.value as? TimeInterval ?? 0, currentTime)
+            return .success(withValue: current)
+        }, andCompletionBlock: { error, committed, _ in
+            completion(error == nil && committed)
+        }, withLocalEvents: false)
     }
     
     func deleteUserAccount(completion: @escaping (Bool, Error?) -> Void) {
@@ -502,6 +486,7 @@ class AuthManager: ObservableObject {
         // Older releases/server rules keep their existing deletion behavior until rollout.
         guard LocalCloudBackupCoordinator.isEnabled else {
             Database.database().reference().child("users").child(userId).removeValue { error, _ in
+                if error == nil { UserDefaults.standard.removeObject(forKey: self.ownedAvatarsKey(userId)) }
                 completion(error == nil, error)
             }
             return
@@ -518,7 +503,10 @@ class AuthManager: ObservableObject {
                     if let error {
                         LocalCloudBackupCoordinator.shared.accountDeletionFailed(userID: userId)
                         completion(false, error)
-                    } else { completion(true, nil) }
+                    } else {
+                        UserDefaults.standard.removeObject(forKey: self.ownedAvatarsKey(userId))
+                        completion(true, nil)
+                    }
                 }
             }
         }
@@ -654,7 +642,8 @@ class AuthManager: ObservableObject {
                        let health = avatarData["health"] as? Int,
                        let usedFlag = avatarData["usedFlag"] as? Int,
                        let count = avatarData["count"] as? Int {
-                        let avatar = Avatar(name: name, attack: attack, health: health, usedFlag: usedFlag, count: count)
+                        let avatar = Avatar(name: name, attack: attack, health: health, usedFlag: usedFlag, count: count,
+                                            otomoExperience: avatarData[OtomoProgress.experienceKey] as? Int)
                         usedAvatars.append(avatar)
                     }
                 }
@@ -754,8 +743,12 @@ class AuthManager: ObservableObject {
             }
             let userRef = Database.database().reference().child("users").child(userId)
             userRef.observeSingleEvent(of: .value, with: { (snapshot) in
-                if let data = snapshot.value as? [String: Any],
-                   let userName = data["userName"] as? String,
+                let data = snapshot.value as? [String: Any]
+                let userName = data.flatMap { fields -> String? in
+                    let savedName = fields["userName"]
+                    return savedName == nil ? "" : savedName as? String
+                }
+                if let data, let userName,
                    let avatarsData = data["avatars"] as? [String:[String: Any]],
                    let userMoney = data["userMoney"] as? Int,
                    let userHp = data["userHp"] as? Int,
@@ -774,7 +767,7 @@ class AuthManager: ObservableObject {
                     }
                 } else {
                     DispatchQueue.main.async {
-                        completion(nil, nil, nil, nil, nil, nil)
+                        completion(userName, nil, nil, nil, nil, nil)
                     }
                 }
             }, withCancel: { error in
@@ -830,24 +823,30 @@ class AuthManager: ObservableObject {
         }
     }
     
-    func updateUserName(userName: String, completion: @escaping (Bool) -> Void) {
-        guard let userId = user?.uid else {
+    func registerUserName(_ proposedName: String, completion: @escaping (Bool) -> Void) {
+        let name = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let userId = currentUserId else {
             completion(false)
             return
         }
-        
-        let userRef = Database.database().reference().child("users").child(userId)
-        let updates = ["userName": userName]
-        
-        userRef.updateChildValues(updates) { error, _ in
-            if let error = error {
-                print("Failed to update userName: \(error.localizedDescription)")
-                completion(false)
-            } else {
-                print("Successfully updated userName.")
-                completion(true)
+
+        let reference = Database.database().reference().child("users").child(userId)
+        reference.runTransactionBlock({ current in
+            guard self.currentUserId == userId else { return .abort() }
+            // An empty local cache must be compared with the server before registering.
+            guard var profile = current.value as? [String: Any] else {
+                return .success(withValue: current)
             }
-        }
+            guard NameRegistrationSaveState.canRegister(over: profile["userName"]) else { return .abort() }
+            profile["userName"] = name
+            current.value = profile
+            return .success(withValue: current)
+        }, andCompletionBlock: { error, committed, snapshot in
+            DispatchQueue.main.async {
+                let savedName = snapshot?.childSnapshot(forPath: "userName").value as? String
+                completion(error == nil && committed && savedName == name && self.currentUserId == userId)
+            }
+        }, withLocalEvents: false)
     }
     
     func updateUserCsFlag(userId: String, userCsFlag: Int, completion: @escaping (Bool) -> Void) {
@@ -960,32 +959,92 @@ class AuthManager: ObservableObject {
         }
     }
     
+    var offlineOwnedAvatars: [Avatar]? {
+        guard R2ArtworkCatalog.isPrototype else { return nil }
+        return cachedOwnedAvatars
+    }
+
+    var cachedOwnedAvatars: [Avatar]? {
+        guard let userId = currentUserId,
+              let data = UserDefaults.standard.data(forKey: ownedAvatarsKey(userId)) else { return nil }
+        return try? JSONDecoder().decode([Avatar].self, from: data)
+    }
+
+    private func ownedAvatarsKey(_ userId: String) -> String {
+        "offlineOwnedAvatars.v1.\(userId)"
+    }
+
+    private func saveOfflineOwnedAvatars(_ confirmed: [Avatar], userId: String) {
+        guard currentUserId == userId,
+              let data = try? JSONEncoder().encode(preservingOtomoExperience(in: confirmed, from: cachedOwnedAvatars ?? [])) else { return }
+        UserDefaults.standard.set(data, forKey: ownedAvatarsKey(userId))
+    }
+
+    private func ownedAvatar(from data: [String: Any]) -> Avatar? {
+        guard let name = data["name"] as? String,
+              let attack = data["attack"] as? Int, let health = data["health"] as? Int else { return nil }
+        return Avatar(name: name, attack: attack, health: health,
+                      usedFlag: data["usedFlag"] as? Int ?? 0, count: data["count"] as? Int ?? 1,
+                      otomoExperience: data[OtomoProgress.experienceKey] as? Int)
+    }
+
+    /// Growth only increases. A late profile read must not undo a confirmed award.
+    private func preservingOtomoExperience(in avatars: [Avatar], from confirmed: [Avatar]) -> [Avatar] {
+        let experience = Dictionary((avatars + confirmed).compactMap { avatar in
+            avatar.otomoExperience.map { (avatar.name, $0) }
+        }, uniquingKeysWith: max)
+        return avatars.map { avatar in
+            var updated = avatar
+            updated.otomoExperience = experience[avatar.name]
+            return updated
+        }
+    }
+
+    private func publishOtomoExperience(for award: OtomoExperienceAward, in data: [String: Any], userID: String) {
+        guard let rows = data["avatars"] as? [String: [String: Any]] else { return }
+        let saved = rows.keys.sorted().compactMap { rows[$0].flatMap(ownedAvatar(from:)) }
+        let growth = saved.filter { $0.name == award.name }
+        let updated = preservingOtomoExperience(in: avatars.isEmpty ? saved : avatars, from: growth)
+        if avatars != updated { avatars = updated }
+        if let cachedOwnedAvatars {
+            saveOfflineOwnedAvatars(preservingOtomoExperience(in: cachedOwnedAvatars, from: growth), userId: userID)
+        } else if saved.count == rows.count {
+            saveOfflineOwnedAvatars(saved, userId: userID)
+        }
+    }
+
     func fetchAvatars(completion: @escaping () -> Void) {
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA") {
+            NSLog("R2_QA_AVATAR_FETCH %@", currentUserId == nil ? "no-account" : "account")
+        }
+#endif
         guard let userId = currentUserId else {
             DispatchQueue.main.async {
                 completion()
             }
             return
         }
+        let selectionRevision = avatarSelectionRevision
         let userRef = Database.database().reference().child("users").child(userId).child("avatars")
         userRef.observeSingleEvent(of: .value, with: { (snapshot: DataSnapshot) in
-            var newAvatars: [Avatar] = []
-            for child in snapshot.children {
-                if let childSnapshot = child as? DataSnapshot,
-                   let avatarData = childSnapshot.value as? [String: Any],
-                   let name = avatarData["name"] as? String,
-                   let attack = avatarData["attack"] as? Int,
-                   let health = avatarData["health"] as? Int,
-                   let usedFlag = avatarData["usedFlag"] as? Int,
-                   let count = avatarData["count"] as? Int {
-                    let avatar = Avatar(name: name, attack: attack, health: health, usedFlag: usedFlag, count: count)
-                    newAvatars.append(avatar)
-                }
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA") {
+                NSLog("R2_QA_AVATAR_RESULT %d", Int(snapshot.childrenCount))
+            }
+#endif
+            let newAvatars = snapshot.children.compactMap { child -> Avatar? in
+                guard let data = (child as? DataSnapshot)?.value as? [String: Any] else { return nil }
+                return self.ownedAvatar(from: data)
             }
             DispatchQueue.main.async {
-                // 同じ取得結果で全タブのObservableObject購読先を再描画しない。
-                if self.avatars != newAvatars {
-                    self.avatars = newAvatars
+                if self.currentUserId == userId, self.avatarSelectionRevision == selectionRevision,
+                   !self.isSavingAvatarSelection {
+                    let updated = self.preservingOtomoExperience(in: newAvatars, from: self.avatars + (self.cachedOwnedAvatars ?? []))
+                    if self.avatars != updated { self.avatars = updated }
+                    if newAvatars.count == Int(snapshot.childrenCount) {
+                        self.saveOfflineOwnedAvatars(updated, userId: userId)
+                    }
                 }
                 completion()
             }
@@ -998,66 +1057,65 @@ class AuthManager: ObservableObject {
     }
     
     func updateUsedFlag(for avatar: Avatar, to newValue: Int) -> Avatar {
-        return Avatar(name: avatar.name, attack: avatar.attack, health: avatar.health, usedFlag: newValue, count: avatar.count)
+        var updated = avatar
+        updated.usedFlag = newValue
+        return updated
     }
     
     func switchAvatar(to newAvatar: Avatar, completion: @escaping (Bool) -> Void) {
-        guard let userId = user?.uid else {
-            completion(false) // user IDがnilなので、失敗としてfalseを返します。
+        guard let userId = currentUserId, !isSavingAvatarSelection,
+              let selectedIndex = avatars.firstIndex(where: { $0.name == newAvatar.name }) else {
+            completion(false)
             return
         }
-        
-        let avatarsRef = Database.database().reference()
-            .child("users")
-            .child(userId)
-            .child("avatars")
-        
-        avatarsRef.observeSingleEvent(of: .value) { snapshot in
-            for child in snapshot.children {
-                guard let childSnapshot = child as? DataSnapshot else { continue }
-                let avatarKey = childSnapshot.key
-                let avatarRef = avatarsRef.child(avatarKey)
-                avatarRef.updateChildValues(["usedFlag": 0])
-            }
-            
-            if let avatarKey = snapshot.children.allObjects.first(where: { (child) -> Bool in
-                guard let childSnapshot = child as? DataSnapshot,
-                      let avatarData = childSnapshot.value as? [String: Any],
-                      let name = avatarData["name"] as? String else { return false }
-                return name == newAvatar.name
-            }) as? DataSnapshot {
-                let avatarRef = avatarsRef.child(avatarKey.key)
-                avatarRef.updateChildValues(["usedFlag": 1]) { (error, ref) in
-                    if let error = error {
-                        print("Failed to update avatar: \(error.localizedDescription)")
-                        completion(false) // 更新に失敗したので、falseを返します。
-                    } else {
-                        print("Successfully updated avatar.")
-                        let userRef = Database.database().reference().child("users").child(userId)
-                        let profileUpdates: [String: Any] = [
-                            "usedAvatarName": newAvatar.name,
-                            "featuredAvatar": [
-                                "name": newAvatar.name,
-                                "attack": newAvatar.attack,
-                                "health": newAvatar.health
-                            ]
-                        ]
-                        userRef.updateChildValues(profileUpdates) { profileError, _ in
-                            guard profileError == nil else {
-                                completion(false)
-                                return
-                            }
-                            GuildManager.shared.updateMyAvatarName(newAvatar.name)
-                            self.fetchAvatars {
-                                completion(true) // 更新に成功したので、trueを返します。
-                            }
-                        }
-                    }
+
+        // ホームと一覧へ即時反映し、保存中に届いた古い読み込みでは上書きしない。
+        let previousAvatars = avatars
+        isSavingAvatarSelection = true
+        avatarSelectionRevision += 1
+        avatars = avatars.enumerated().map { index, avatar in
+            updateUsedFlag(for: avatar, to: index == selectedIndex ? 1 : 0)
+        }
+
+        let finish: (Bool) -> Void = { success in
+            DispatchQueue.main.async {
+                guard self.currentUserId == userId else {
+                    self.isSavingAvatarSelection = false
+                    completion(false)
+                    return
                 }
-            } else {
-                completion(false) // 新しいアバターが見つからなかったので、falseを返します。
+                self.avatarSelectionRevision += 1
+                self.isSavingAvatarSelection = false
+                if !success { self.avatars = self.preservingOtomoExperience(in: previousAvatars, from: self.avatars) }
+                if success {
+                    let confirmed = (self.cachedOwnedAvatars ?? self.avatars).map { avatar in
+                        self.updateUsedFlag(for: avatar, to: avatar.name == newAvatar.name ? 1 : 0)
+                    }
+                    self.saveOfflineOwnedAvatars(confirmed, userId: userId)
+                    GuildManager.shared.updateMyAvatarName(newAvatar.name)
+                }
+                completion(success)
             }
         }
+        let userRef = Database.database().reference().child("users").child(userId)
+        userRef.child("avatars").observeSingleEvent(of: .value, with: { snapshot in
+            guard self.currentUserId == userId,
+                  let owned = snapshot.value as? [String: Any],
+                  let selectedKey = owned.keys.sorted().first(where: {
+                      (owned[$0] as? [String: Any])?["name"] as? String == newAvatar.name
+                  }) else {
+                finish(false)
+                return
+            }
+            // 全員の選択フラグを一度に保存し、未選択や複数選択の中間状態を作らない。
+            var updates: [String: Any] = [:]
+            for (key, value) in owned where value is [String: Any] {
+                updates["avatars/\(key)/usedFlag"] = key == selectedKey ? 1 : 0
+            }
+            updates["usedAvatarName"] = newAvatar.name
+            updates["featuredAvatar"] = ["name": newAvatar.name, "attack": newAvatar.attack, "health": newAvatar.health]
+            userRef.updateChildValues(updates) { error, _ in finish(error == nil) }
+        }, withCancel: { _ in finish(false) })
     }
     
     func addRankMatchPoints(for userId: String, points: Int, onSuccess: @escaping () -> Void, onFailure: @escaping (Error?) -> Void) {
@@ -1141,9 +1199,10 @@ class AuthManager: ObservableObject {
     /// Persist before attempting a network write, including offline quiz completions.
     @discardableResult
     func enqueueQuizReward(sessionID: String, userID: String, experience: Int, coins: Int,
-                           items: [InventoryReward] = []) -> Bool {
+                           items: [InventoryReward] = [], otomoAward: OtomoExperienceAward? = nil) -> Bool {
         guard let reward = ProgressionReward(id: "quiz-" + sessionID, userID: userID,
-                                             experience: experience, coins: coins, items: items) else { return false }
+                                             experience: experience, coins: coins, items: items,
+                                             otomoAward: otomoAward) else { return false }
         return ProgressionRewardOutbox.enqueue(reward)
     }
 
@@ -1187,6 +1246,9 @@ class AuthManager: ObservableObject {
                         for item in reward.items {
                             self.setInventoryCount(self.intValue(from: data[item.type.userFieldKey]), for: item.type)
                         }
+                        if let award = reward.otomoAward {
+                            self.publishOtomoExperience(for: award, in: data, userID: reward.userID)
+                        }
                         let localKey = reward.userID + ":" + reward.id
                         if self.publishedProgressionRewards.insert(localKey).inserted,
                            let receipts = data[ProgressionRewardMutation.receiptsKey] as? [String: Any],
@@ -1222,27 +1284,26 @@ class AuthManager: ObservableObject {
     /// Read level and companions together so story battles never start with a partial profile.
     func fetchAdventurePlayerStats(completion: @escaping (AdventurePlayerStats?) -> Void) {
         guard let userId = currentUserId else { completion(nil); return }
+        let selectionRevision = avatarSelectionRevision
         let userRef = Database.database().reference().child("users").child(userId)
         userRef.observeSingleEvent(of: .value, with: { [weak self] snapshot in
             guard let data = snapshot.value as? [String: Any] else { completion(nil); return }
             let level = max(1, data["level"] as? Int ?? 1)
             let avatarData = data["avatars"] as? [String: [String: Any]] ?? [:]
-            let avatars = avatarData.keys.sorted().compactMap { key -> Avatar? in
-                guard let item = avatarData[key], let name = item["name"] as? String,
-                      let attack = item["attack"] as? Int, let health = item["health"] as? Int else { return nil }
-                return Avatar(name: name, attack: attack, health: health,
-                              usedFlag: item["usedFlag"] as? Int ?? 0, count: item["count"] as? Int ?? 1)
-            }
-            let companion = avatars.first { $0.usedFlag == 1 }
-            let stats = AdventurePlayerStats(level: level, companionName: companion?.name,
-                                             companionHP: companion?.health ?? 0,
-                                             companionAttack: companion?.attack ?? 0)
             DispatchQueue.main.async {
-                guard self?.currentUserId == userId else { completion(nil); return }
-                self?.level = level
-                self?.experience = data["experience"] as? Int ?? 0
-                self?.avatars = avatars
-                completion(stats)
+                guard let self, self.currentUserId == userId else { completion(nil); return }
+                if self.avatarSelectionRevision == selectionRevision, !self.isSavingAvatarSelection {
+                    let avatars = avatarData.keys.sorted().compactMap { avatarData[$0].flatMap(self.ownedAvatar(from:)) }
+                    let updated = self.preservingOtomoExperience(in: avatars, from: self.avatars + (self.cachedOwnedAvatars ?? []))
+                    if self.avatars != updated { self.avatars = updated }
+                    if avatars.count == avatarData.count { self.saveOfflineOwnedAvatars(updated, userId: userId) }
+                }
+                self.level = level
+                self.experience = data["experience"] as? Int ?? 0
+                let companion = self.avatars.first { $0.usedFlag == 1 }
+                completion(AdventurePlayerStats(level: level, companionName: companion?.name,
+                                                companionHP: companion?.effectiveHealth ?? 0,
+                                                companionAttack: companion?.effectiveAttack ?? 0))
             }
         }, withCancel: { _ in DispatchQueue.main.async { completion(nil) } })
     }
@@ -2582,6 +2643,13 @@ extension AuthManager {
                         return
                     }
 
+                    if R2ArtworkCatalog.isPrototype,
+                       let rows = userData["avatars"] as? [String: [String: Any]] {
+                        let confirmed = rows.keys.sorted().compactMap { rows[$0].flatMap(self.ownedAvatar(from:)) }
+                        if confirmed.count == rows.count {
+                            self.saveOfflineOwnedAvatars(confirmed, userId: userId)
+                        }
+                    }
                     self.money = self.intValue(from: userData["userMoney"])
                     if let ticketType {
                         self.setInventoryCount(

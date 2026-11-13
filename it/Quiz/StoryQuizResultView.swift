@@ -64,12 +64,13 @@ struct StoryQuizResultView: View {
     @State private var battleUserID: String?
     @State private var showAdFreeUpsellToast = false
     private let sourceQuestions: [QuizQuestion]
+    private let otomoAward: OtomoExperienceAward?
     @State private var isPresentingMistakeRetry = false
     @State private var pendingMistakeRetryAfterPurchase = false
     @State private var shouldExitAfterMistakeRetry = false
     @State private var levelBeforeLevelUp: Int?
 
-    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, itemRewards: [InventoryReward], elapsedTime: TimeInterval, quizLevel: QuizLevel, victoryFlag: Binding<Bool>, isUserStoryFlag: Binding<Bool>, viewModel: PositionViewModel, interstitial: Interstitial, sourceQuestions: [QuizQuestion] = [], battleID: String = UUID().uuidString, battleUserID: String? = nil, battleStartPosition: Int? = nil, rewardMultiplier: Int? = nil) {
+    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, itemRewards: [InventoryReward], elapsedTime: TimeInterval, quizLevel: QuizLevel, victoryFlag: Binding<Bool>, isUserStoryFlag: Binding<Bool>, viewModel: PositionViewModel, interstitial: Interstitial, sourceQuestions: [QuizQuestion] = [], battleID: String = UUID().uuidString, battleUserID: String? = nil, battleStartPosition: Int? = nil, rewardMultiplier: Int? = nil, otomoAward: OtomoExperienceAward? = nil) {
         _results = State(initialValue: results)
         self.authManager = authManager
         self.interstitial = interstitial
@@ -85,6 +86,7 @@ struct StoryQuizResultView: View {
         _isUserStoryFlag = isUserStoryFlag
         self.viewModel = viewModel
         self.sourceQuestions = sourceQuestions
+        self.otomoAward = otomoAward
         _settlementID = State(initialValue: battleID)
         _battleStartPosition = State(initialValue: battleStartPosition ?? viewModel.userPosition)
         _battleUserID = State(initialValue: battleUserID ?? authManager.currentUserId)
@@ -240,6 +242,7 @@ struct StoryQuizResultView: View {
                     experience: playerExperience,
                     coins: playerMoney
                 ) {
+                    if let otomoAward { OtomoExperienceResultCard(award: otomoAward) }
                     battleRewardsCard
                     if shouldShowReviewUpsell {
                         ResultReviewUpsellCard(

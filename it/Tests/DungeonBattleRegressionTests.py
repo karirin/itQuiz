@@ -12,6 +12,7 @@ def block(text, marker):
 monster = (ROOT/'Quiz/StoryQuizView.swift').read_text()
 rival = (ROOT/'Quiz/StoryUserQuizView.swift').read_text()
 result = (ROOT/'Quiz/StoryQuizResultView.swift').read_text()
+answers = (ROOT/'App/AnswerSelectionView.swift').read_text()
 if '--before-audit' in sys.argv:
     before = ROOT / 'Investigations/2026-10-29-dungeon-audit'
     monster = (before / 'StoryQuizView.before.swift.txt').read_text()
@@ -21,9 +22,9 @@ if '--before-audit' in sys.argv:
 assert '.onDisappear {' not in result
 assert 'settleBattleIfNeeded()' in block(result, 'private func finishResultExit()')
 for s in [monster,rival]:
-    assert '.disabled(!isBattleReady || showCompletionMessage || hasAnswered || showCountdown' in s
-    assert 'guard isBattleReady, !showCompletionMessage, !hasAnswered' in s
-    assert 'didClear: victoryFlag' in s
+    if '--before-audit' not in sys.argv:
+        assert '.disabled(!canRunQuestionTimer)' in s
+        assert 'canSelect: canAcceptAnswer' in s
     assert 'navigateToQuizResultView = true' not in block(s,'func moveToNextQuiz()')
 
 support = r'''
@@ -71,7 +72,7 @@ final class AuthManager {
  func fetchUserInfo(completion: @escaping (String?, [[String:Any]]?, Int?, Int?, Int?, Int?) -> Void) { fetches += 1; pending.append(completion) }
  var hasPreloadedProfile = false
  func fetchDungeonBattlePlayer(completion: @escaping (String?, [[String:Any]]?, Int?, Int?, Int?, Int?) -> Void) {
-  if hasPreloadedProfile { completion("Player", [["attack":20,"health":20]], 100, 120, 24, 0) }
+  if hasPreloadedProfile { completion("Player", [["name":"ネッキー","attack":20,"health":20]], 100, 120, 24, 0) }
   else { fetchUserInfo(completion: completion) }
  }
  func resolve(tutorial: Int = 0, valid: Bool = true) { let callbacks = pending; pending.removeAll(); for c in callbacks { if valid { c("Player", [["attack":20,"health":20]], 100, 120, 24, tutorial) } else { c(nil,nil,nil,nil,nil,nil) } } }
@@ -81,8 +82,11 @@ final class AuthManager {
  func subtractRankMatchPoints(for id: String, points: Int, onSuccess: () -> Void, onFailure: (Error) -> Void) { ranks[id,default:0] -= points }
  func addExperience(points: Int, onSuccess: () -> Void, onFailure: (Error) -> Void) { experience += points }
  func addMoney(amount: Int) { money += amount }; func addItems(_ rewards:[Int]) { items += rewards }
- func enqueueQuizReward(sessionID: String, userID: String, experience: Int, coins: Int, items: [Int] = []) {
+ @discardableResult
+ func enqueueQuizReward(sessionID: String, userID: String, experience: Int, coins: Int,
+                        items: [Int] = [], otomoAward: OtomoExperienceAward? = nil) -> Bool {
   self.experience += experience; money += coins; self.items += items
+  return true
  }
 }
 final class Progress {
@@ -108,6 +112,7 @@ properties = r'''
  @Box var hasInitializedBattle = false
  @Box var hasLoggedLearningSetStart = false
  @Box var leagueSessionId = UUID().uuidString
+ var quizSessionID: String { leagueSessionId }
  @Box var learningSessionUserID: String? = "player"
  @Box var battleStartPosition: Int?
  let viewModel = Progress()
@@ -168,7 +173,6 @@ properties = r'''
  let backgroundName = "background"
  func startCountdown() { countdowns += 1 }
  func applyTimeoutComboPenalty() {}
- func applyMonsterDamage() { playerHP -= monsterAttack }
  var currentQuiz: Question { quizzes.first ?? Question() }
  func persistQuizStatsIfPossible() { savedStats += 1 }
  func fetchNumberOfIncorrectAnswers(userId:String, completion:(Int)->Void) { completion(0) }
@@ -178,12 +182,27 @@ properties = r'''
 '''
 support += 'enum DungeonExpansion { static let monstersByName: [String: Monster] = [:] }\n'
 source = support + monster[monster.index('struct Monster:'):monster.index('struct StoryQuizView:')]
+source += '\n' + (ROOT/'Quiz/OtomoProgress.swift').read_text()
+source += '\nstruct QuizResult {\n' + block((ROOT/'Quiz/QuizResultView.swift').read_text(), 'struct QuizResult {') + '\n}\n'
+if 'private var otomoTurn:' in monster:
+    source += '\n' + (ROOT/'Quiz/OtomoSkill.swift').read_text() + '\n' + (ROOT/'Quiz/OtomoBattle.swift').read_text()
 for name,text in [('MonsterProbe',monster),('RivalProbe',rival)]:
     source += 'struct '+name+' {\n'+properties
+    if 'earnedOtomoAward' in text:
+        source += '@Box var earnedOtomoAward: OtomoExperienceAward?\n@Box var quizResults: [QuizResult] = []\n'
+    if 'private var otomoTurn:' in text:
+        source += '@Box var otomoBattle: OtomoBattle?\n@Box var otomoSkillActivation: OtomoSkillActivation?\n'
+        for property_name, return_type in [('otomoTurn', 'OtomoBattleTurn'), ('appliesOtomoSkills', 'Bool')]:
+            source += f'var {property_name}: {return_type} {{\n' + block(text, f'private var {property_name}:') + '\n}\n'
+        source += 'func applyMonsterDamage(timedOut: Bool = false) {\n' + block(text, 'private func applyMonsterDamage(') + '\n}\n'
+    else:
+        source += 'func applyMonsterDamage() { playerHP -= monsterAttack }\n'
     source += 'func appear() {\n'+block(text,'.onAppear {\n            isBattleVisible = true')+'\n}\n'
     source += 'func moveToNextQuiz() {\n'+block(text,'func moveToNextQuiz()')+'\n}\n'
     # Execute the production entry gate and selection updates before feedback/services.
     selection = block(text, 'func answerSelectionAction(index: Int)')
+    if 'private func canAcceptAnswer(index: Int)' in text:
+        source += 'func canAcceptAnswer(index: Int) -> Bool {\n' + block(text, 'private func canAcceptAnswer(index: Int)') + '\n}\n'
     source += 'func selectBeforeFeedback(index: Int) {\n' + selection[:selection.index('let isAnswerCorrect')] + '\n}\n'
     source += 'func prepareBattlePlayer() {\n'+block(text,'private func prepareBattlePlayer()')+'\n}\n'
     wrong = block(text, 'func answerSelectionAction(index: Int)')
@@ -223,7 +242,44 @@ source += '''
 var checks = 0
 func check(_ value: Bool, _ description: String) { checks += 1; precondition(value, description) }
 '''
+if '--before-audit' not in sys.argv:
+    tap = block(answers, 'preservesDisabledAppearance: preservesDisabledAppearance\n                )')
+    source += '''
+struct UIImpactFeedbackGenerator {
+ enum Style { case light }
+ init(style: Style) {}
+ func impactOccurred() {}
+}
+struct Animation { static func spring(response: Double, dampingFraction: Double) -> Self { Self() } }
+func withAnimation(_ animation: Animation?, _ action: () -> Void) { action() }
+final class AnswerTapProbe {
+ var correctAnswerIndex: Int?
+ var tappedIndex: Int?
+ let reduceMotion = true
+ let canSelect: (Int) -> Bool
+ let action: (Int) -> Void
+ init(canSelect: @escaping (Int) -> Bool, action: @escaping (Int) -> Void) {
+  self.canSelect = canSelect; self.action = action
+ }
+ func tap(_ index: Int) {
+''' + tap + '''
+ }
+}
+'''
 for kind in ['MonsterProbe','RivalProbe']:
+    if '--before-audit' not in sys.argv:
+        source += f'''
+let interrupted{kind} = {kind}(); interrupted{kind}.authManager.hasPreloadedProfile = true; interrupted{kind}.appear()
+let answerTap{kind} = AnswerTapProbe(canSelect: interrupted{kind}.canAcceptAnswer,
+                                     action: interrupted{kind}.selectBeforeFeedback)
+interrupted{kind}.scenePhase = .inactive
+answerTap{kind}.tap(0)
+check(answerTap{kind}.tappedIndex == nil && !interrupted{kind}.hasAnswered, "a tap rejected during deactivation does not lock the answer")
+interrupted{kind}.scenePhase = .active
+answerTap{kind}.tap(1)
+check(answerTap{kind}.tappedIndex == 1 && interrupted{kind}.selectedAnswerIndex == 1,
+      "the same question accepts a tap when the app is active again")
+'''
     source += f'''
 let explanation{kind} = {kind}()
 explanation{kind}.isBattleReady = true
@@ -375,6 +431,22 @@ let lost{kind} = {kind}(); lost{kind}.playerHP = 0; lost{kind}.moveToNextQuiz();
 check(!lost{kind}.victoryFlag, "player defeat remains a loss")
 let invalid{kind} = {kind}(); invalid{kind}.quizzes = []; invalid{kind}.moveToNextQuiz(); invalid{kind}.complete(true)
 check(!invalid{kind}.victoryFlag, "missing questions do not produce a victory")
+'''
+if 'private var otomoTurn:' in monster:
+    source += '''
+let otomo = MonsterProbe()
+otomo.authManager.hasPreloadedProfile = true
+otomo.appear()
+check(otomo.otomoBattle?.skill == .necky, "the preloaded companion starts its own skill state")
+otomo.remainingSeconds = 1
+otomo.timer?.fire()
+check(otomo.playerHP == 130 && otomo.otomoSkillActivation == nil, "timeout preserves its regular penalty")
+otomo.deliverWrongDamage()
+check(otomo.playerHP == 125 && otomo.otomoSkillActivation?.prevented == 5,
+      "the next real miss still uses the first-miss guard")
+otomo.appear()
+otomo.deliverWrongDamage()
+check(otomo.playerHP == 115 && otomo.otomoSkillActivation == nil, "reappearing does not reset skill uses")
 '''
 source += '''
 for victory in [false,true] {

@@ -27,7 +27,9 @@ struct StoryUserModalView: View {
     @State private var scale: CGFloat = 0.85
     @State private var opacity: Double = 0
     @State private var avatarScale: CGFloat = 0.8
+    @State private var isClosing = false
     var user: User
+    let expectedPosition: Int
     let onStartBattle: () -> Void
 
     var body: some View {
@@ -184,30 +186,31 @@ struct StoryUserModalView: View {
     }
 
     private func startBattle() {
-        generateHapticFeedback()
-        audioManager.playKetteiSound()
-        withAnimation(.easeOut(duration: 0.2)) {
-            scale = 0.85
-            opacity = 0
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            isPresented = false
-            onStartBattle()
-        }
+        closeEncounter(startingBattle: true)
     }
 
-    // 追加（閉じる処理は「元の処理」を維持している）
     private func dismissModal() {
+        closeEncounter(startingBattle: false)
+    }
+
+    private func closeEncounter(startingBattle: Bool) {
+        guard isPresented, !isClosing else { return }
+        isClosing = true
         generateHapticFeedback()
-        audioManager.playCancelSound()
+        if startingBattle { audioManager.playKetteiSound() } else { audioManager.playCancelSound() }
 
         withAnimation(.easeOut(duration: 0.2)) {
             scale = 0.85
             opacity = 0
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard isPresented else { return }
             isPresented = false
-            viewModel.incrementPosition()
+            if startingBattle {
+                onStartBattle()
+            } else {
+                viewModel.incrementPosition(from: expectedPosition)
+            }
         }
     }
     
@@ -245,6 +248,7 @@ struct StoryView_Previews: PreviewProvider {
             viewModel: PositionViewModel.shared, isPresented: .constant(true),
             audioManager: AudioManager.shared,
             user: selectedUser,
+            expectedPosition: 1,
             onStartBattle: {}
         )
     }

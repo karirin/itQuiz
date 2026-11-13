@@ -136,9 +136,7 @@ struct WeaknessCourseFlow: View {
                 } else {
                     ThemeIntroductionContent(
                         topic: topic, progress: progress, canAccess: canAccess,
-                        hasActiveSession: store.state.activeSession?.topicID == topic.id,
                         subscribed: appState.isSubscribed,
-                        freeClaimTopicID: store.state.cloud.freeClaim?.topicID,
                         subscriptionResolved: appState.hasResolvedSubscriptionState,
                         startTitle: startTitle,
                         onStart: start,

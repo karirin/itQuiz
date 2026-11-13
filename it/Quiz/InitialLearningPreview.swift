@@ -70,7 +70,7 @@ struct InitialLearningPreview: View {
                 }
             case 2:
                 InitialPracticeCompletionView(correctCount: correctCount, questionCount: 3,
-                    plan: plan, onContinue: { phase = 3 }, continueTitle: "次へ進む")
+                    plan: plan, hour: $hour, onEnable: { phase = 4 }, onSkip: { phase = 5 })
             case 3:
                 ChangeNameView(
                     isPresented: Binding(get: { phase == 3 }, set: { if !$0 { phase = phaseAfterNameRegistration } }),
@@ -79,9 +79,7 @@ struct InitialLearningPreview: View {
                     saveName: { _, completion in completion(true) }
                 )
             case 4:
-                FirstLearningReminderCard(plan: plan, hour: $hour, isRequesting: false,
-                    canEnableNotifications: true, errorMessage: nil,
-                    onEnable: { phase = 5 }, onSkip: { phase = 5 })
+                InitialReminderConfirmationView(plan: plan, hour: hour, onHome: { phase = 5 })
             default:
                 VStack(spacing: 22) {
                     Image("ネッキー").resizable().scaledToFit().frame(height: 150)

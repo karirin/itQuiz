@@ -1503,6 +1503,9 @@ struct GachaCatalogDetailOverlay: View {
                             color: .blue
                         )
                     }
+                    if let skill = OtomoSkill(companionName: entry.item.name) {
+                        OtomoSkillDetailsView(skill: skill)
+                    }
                 }
             }
             .padding(24)

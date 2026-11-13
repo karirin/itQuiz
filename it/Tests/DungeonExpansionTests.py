@@ -81,6 +81,13 @@ final class TileModel {
     var showUserStoryAlert = false
     var showStaminaAlert = false
     var selectedUser: String?
+    var rivalEncounterPosition: Int?
+    var moves = 0
+    var moveSucceeds = true
+    func incrementPosition(from position: Int, completion: ((Bool) -> Void)? = nil) {
+        moves += 1
+        completion?(moveSucceeds)
+    }
 }
 struct Rival { let user = "rival" }
 struct Audio { func playTittleSound() {}; func playSound() {} }
@@ -91,10 +98,12 @@ final class TileProbe {
     var monster: Int? = 0
     var boss: Int? = 0
     var otherUser: Rival?
-    var onArrowTap: (() -> Void)?
+    var position = 2
+    var userPosition = 1
     func triggerHaptic() {}
 '''
-support += declaration(story, "func handleDownArrowTap()") + "\n}\n"
+support += declaration(story, "func handleDownArrowTap()") + "\n"
+support += declaration(story, "func handleTreasureTap(") + "\n}\n"
 
 # Compile every original floor as well as the new rows, checking the real map connection.
 container = story[story.index("struct PlatformsContainer:"):]
@@ -197,18 +206,14 @@ check(DungeonExpansionQuestions.level(for: nil, fallback: .appliedTechnology) ==
 for id in [1, 30, 31, 60] {
     let tile = TileProbe()
     tile.treasure = id
-    var moves = 0
-    tile.onArrowTap = { moves += 1 }
     tile.handleDownArrowTap()
-    check(moves == 1 && tile.viewModel.coin == id && tile.viewModel.showCoinAlert, "Chest arrows advance exactly once")
+    check(tile.viewModel.moves == 1 && tile.viewModel.coin == id && tile.viewModel.showCoinAlert, "Chest arrows advance exactly once")
 }
 for id in [1152, 1299, 105, 115] {
     let tile = TileProbe()
     if (101...115).contains(id) { tile.boss = id } else { tile.monster = id }
-    var moves = 0
-    tile.onArrowTap = { moves += 1 }
     tile.handleDownArrowTap()
-    check(moves == 0 && tile.viewModel.showMonsterAlert, "Battle tiles wait for victory before moving")
+    check(tile.viewModel.moves == 0 && tile.viewModel.showMonsterAlert, "Battle tiles wait for victory before moving")
     check(tile.viewModel.monsterName == DungeonExpansion.encounterName(for: id), "Encounter IDs reach the battle")
 }
 let blockedTile = TileProbe()
@@ -216,6 +221,12 @@ blockedTile.viewModel.canEnterDungeon = false
 blockedTile.treasure = 60
 blockedTile.handleDownArrowTap()
 check(blockedTile.viewModel.showStaminaAlert && !blockedTile.viewModel.showCoinAlert, "Insufficient stamina cannot open a chest")
+let staleChest = TileProbe()
+staleChest.treasure = 60
+staleChest.viewModel.moveSucceeds = false
+staleChest.handleDownArrowTap()
+check(staleChest.viewModel.moves == 1 && !staleChest.viewModel.showCoinAlert,
+      "A chest cannot grant rewards when Firebase rejects the move")
 for monster in DungeonExpansion.monstersByName.values {
     print("ASSET:\(DungeonExpansion.artworkName(for: monster.name))")
 }

@@ -93,7 +93,7 @@ struct RankMatchFirstView: View {
                 }
                 .padding()
                 Spacer()
-                Text("ランクマッチについて")
+                Text("リーグ戦について")
                 Spacer()
                 Button(action:{
                     presentationMode.wrappedValue.dismiss()
@@ -131,7 +131,7 @@ struct RankMatchSecondView: View {
                 }
                 .padding()
                 Spacer()
-                Text("ランクマッチについて")
+                Text("リーグ戦について")
                 Spacer()
                 Button(action:{
                     presentationMode.wrappedValue.dismiss()

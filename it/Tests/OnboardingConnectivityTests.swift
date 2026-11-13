@@ -1,12 +1,14 @@
 import Foundation
 
 private final class ProfileReader {
+    struct Avatar { let name: String; let usedFlag: Int }
     typealias Completion = (String?, [[String: Any]]?, Int?, Int?, Int?, Int?) -> Void
     var profileReads = 0
     var otherReads = 0
     var currentUserId: String? = "new-user"
     var userFlag = 0
     var completion: Completion?
+    var cachedOwnedAvatars: [Avatar]?
 
     func fetchUserInfo(completion: @escaping Completion) {
         profileReads += 1
@@ -23,6 +25,50 @@ private final class Connection {
     var isConnected = true
 }
 
+private final class MutableProfile {
+    var value: Any?
+    init(_ value: Any?) { self.value = value }
+}
+
+private struct TransactionResult {
+    let data: MutableProfile?
+    static func abort() -> Self { Self(data: nil) }
+    static func success(withValue data: MutableProfile) -> Self { Self(data: data) }
+}
+
+private struct ProfileSnapshot {
+    let value: Any?
+    func childSnapshot(forPath key: String) -> Self {
+        Self(value: (value as? [String: Any])?[key])
+    }
+}
+
+private final class Database {
+    static let fixture = Database()
+    static func database() -> Database { fixture }
+    var saved: [String: Any]?
+    var retry: (() -> Void)?
+    func reference() -> Database { self }
+    func child(_ key: String) -> Database { self }
+
+    func runTransactionBlock(_ change: @escaping (MutableProfile) -> TransactionResult,
+                             andCompletionBlock finish: @escaping (Error?, Bool, ProfileSnapshot?) -> Void,
+                             withLocalEvents: Bool) {
+        precondition(!withLocalEvents)
+        precondition(change(MutableProfile(nil)).data?.value == nil)
+        retry = {
+            let result = change(MutableProfile(self.saved))
+            if let update = result.data?.value as? [String: Any] { self.saved = update }
+            finish(nil, result.data != nil, ProfileSnapshot(value: self.saved))
+        }
+    }
+}
+
+private final class NameRegistrationProbe {
+    var currentUserId: String? = "player"
+    // PRODUCTION_NAME_REGISTRATION
+}
+
 private final class QuizPlayerProbe {
     let authManager = ProfileReader()
     let connectivity = Connection()
@@ -34,6 +80,7 @@ private final class QuizPlayerProbe {
     var monsterType = 0
     var userName = ""
     var avator: [[String: Any]] = []
+    var otomoNameAtStart: String?
     var userMoney = 0
     var userHp = 100
     var userMaxHp = 100
@@ -77,10 +124,12 @@ struct OnboardingConnectivityTests {
               "3問後の操作案内も通信待ちで止めない")
 
         let offline = QuizPlayerProbe()
+        offline.authManager.cachedOwnedAvatars = [.init(name: "ネッキー", usedFlag: 1)]
         offline.connectivity.isConnected = false
         offline.prepare()
         check(offline.isQuizReady && offline.authManager.profileReads == 0,
               "通常演習のオフライン開始を維持する")
+        check(offline.otomoNameAtStart == "ネッキー", "オフライン開始時は保存済みの同行オトモを記録する")
 
         // 通常のオンライン演習は、従来どおりプロフィールの能力値を利用する。
         let normal = QuizPlayerProbe()
@@ -129,6 +178,36 @@ struct OnboardingConnectivityTests {
               "前のリクエストの応答で再試行を上書きしない")
         check(save.finish(requestID: retry, success: true) && save.submittedName == "再試行後",
               "現在のリクエストと送信した名前だけを反映する")
+
+        let registration = NameRegistrationProbe()
+        let database = Database.fixture
+        func register(_ name: String, profile: [String: Any]?, beforeRetry: () -> Void = {}) -> Bool? {
+            database.saved = profile
+            var result: Bool?
+            registration.registerUserName(name) { result = $0 }
+            beforeRetry()
+            database.retry?()
+            database.retry = nil
+            let deadline = Date(timeIntervalSinceNow: 1)
+            while result == nil && Date() < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+            return result
+        }
+        check(register("新しい名前", profile: ["userName": "登録済み", "level": 20]) == false,
+              "キャッシュが空でも保存済みの名前を上書きしない")
+        check(database.saved?["userName"] as? String == "登録済み", "登録済みの名前を保持する")
+        check(register("新しい名前", profile: ["userName": ""]) {
+            database.saved?["userName"] = "別端末で登録済み"
+        } == false, "再接続前に別端末から登録された名前を上書きしない")
+        check(database.saved?["userName"] as? String == "別端末で登録済み", "別端末の名前を保持する")
+        check(register(" IT太郎 ", profile: ["userName": "", "level": 2]) == true,
+              "名前が未登録のプロフィールには保存できる")
+        check(database.saved?["userName"] as? String == "IT太郎" && database.saved?["level"] as? Int == 2,
+              "新しい名前だけを保存する")
+        check(register("旧データ", profile: ["level": 3]) == true, "名前のない既存データにも登録できる")
+        check(register("部分アカウント", profile: nil) == false && database.saved == nil,
+              "プロフィールが存在しなければ名前だけのアカウントを作成しない")
 
         print("Onboarding connectivity checks passed (\(checks) checks)")
     }

@@ -6,6 +6,9 @@ trap 'rm -rf "$MAP_TEST_DIR"' EXIT HUP INT TERM
 xcrun swiftc \
   "$MAP_ROOT/Story/AdventureWorld.swift" \
   "$MAP_ROOT/Story/AdventureStory.swift" \
+  "$MAP_ROOT/Quiz/OtomoSkill.swift" \
+  "$MAP_ROOT/Quiz/OtomoBattle.swift" \
+  "$MAP_ROOT/Quiz/OtomoProgress.swift" \
   "$MAP_ROOT/Story/AdventureProgress.swift" \
   "$MAP_ROOT/Story/ChapterTwoStory.swift" \
   "$MAP_ROOT/Story/ChapterTwoProgress.swift" \

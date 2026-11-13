@@ -94,8 +94,8 @@ struct ChapterMapScreen: View {
             return AdventurePlayerStats(level: 1, companionName: avatarName, companionHP: 20, companionAttack: 20)
         }
         return AdventurePlayerStats(level: authManager.level, companionName: selectedCompanion?.name,
-                                    companionHP: selectedCompanion?.health ?? 0,
-                                    companionAttack: selectedCompanion?.attack ?? 0)
+                                    companionHP: selectedCompanion?.effectiveHealth ?? 0,
+                                    companionAttack: selectedCompanion?.effectiveAttack ?? 0)
     }
     private var companionName: String { store.progress.playerStats?.companionName ?? avatarName }
     private var coinLabel: String {

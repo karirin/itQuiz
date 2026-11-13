@@ -15,6 +15,14 @@ struct QuizResult {
     var explanation: String
     var isCorrect: Bool
     var showExplanation: Bool = false
+    var grantsOtomoExperience = true
+
+    static func otomoAward(name: String?, results: [QuizResult]) -> OtomoExperienceAward? {
+        let experience = results.reduce(0) { total, result in
+            total + (result.grantsOtomoExperience ? OtomoExperienceAward.experience(forCorrectAnswer: result.isCorrect) : 0)
+        }
+        return OtomoExperienceAward(name: name, experience: experience)
+    }
 }
 
 struct QuizTotal {
@@ -131,12 +139,13 @@ struct QuizResultView: View {
     private let retryQuestions: [QuizQuestion]
     /// 「別の問題で」。nil のときは別の問題に切り替えられない入口（日課・復習など）
     private let onStartNewSet: (() -> Void)?
+    private let otomoAward: OtomoExperienceAward?
     @State private var isPresentingMistakeRetry = false
     @State private var pendingMistakeRetryAfterPurchase = false
     @State private var shouldExitAfterMistakeRetry = false
     @State private var levelBeforeLevelUp: Int?
 
-    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, elapsedTime: TimeInterval, quizBossLevel: QuizBossLevel, quizLevel: QuizLevel, interstitial: Interstitial, isCleared: Bool? = nil, isFreeReviewPreview: Bool = false, isInitialDiagnostic: Bool = false, learningContext: LearningEntryContext? = nil, reviewResultContext: ReviewResultContext? = nil, sessionDuration: TimeInterval = 0, retryQuestions: [QuizQuestion] = [], onStartNewSet: (() -> Void)? = nil) {
+    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, elapsedTime: TimeInterval, quizBossLevel: QuizBossLevel, quizLevel: QuizLevel, interstitial: Interstitial, isCleared: Bool? = nil, isFreeReviewPreview: Bool = false, isInitialDiagnostic: Bool = false, learningContext: LearningEntryContext? = nil, reviewResultContext: ReviewResultContext? = nil, sessionDuration: TimeInterval = 0, retryQuestions: [QuizQuestion] = [], onStartNewSet: (() -> Void)? = nil, otomoAward: OtomoExperienceAward? = nil) {
         _results = State(initialValue: results)
         self.authManager = authManager
         self.interstitial = interstitial
@@ -155,6 +164,7 @@ struct QuizResultView: View {
         self.sessionDuration = sessionDuration
         self.retryQuestions = retryQuestions
         self.onStartNewSet = onStartNewSet
+        self.otomoAward = otomoAward
     }
     
     // 正解率を計算
@@ -182,12 +192,10 @@ struct QuizResultView: View {
             
             Group {
             if isInitialDiagnostic {
-                InitialPracticeCompletionView(
+                ReviewReminderOptInView(
                     correctCount: correctAnswersCount, questionCount: results.count,
                     plan: initialLearningPlan,
-                    onContinue: { handleResultExit(action: "initial_practice_complete") },
-                    continueTitle: UserDefaults.standard.bool(forKey: "onboarding.needsNameRegistration")
-                        ? "次へ進む" : "ホームの使い方を見る"
+                    onFinished: { handleResultExit(action: "initial_practice_complete") }, otomoAward: otomoAward
                 )
             } else if let reviewResultContext {
                 // 苦手克服から始めた解き直しは、専用の結果画面を出す。表示以外の処理は共通。
@@ -196,7 +204,7 @@ struct QuizResultView: View {
                 normalResultScreen
             }
             }
-            .interactiveSwipeBackEnabled(onBack: { handleResultExit(action: "swipe_back") })
+            .interactiveSwipeBackEnabled(!isInitialDiagnostic, onBack: { handleResultExit(action: "swipe_back") })
             .background {
                 if !isInitialDiagnostic && appState.shouldShowAds {
                     adViewControllerRepresentable
@@ -260,9 +268,11 @@ struct QuizResultView: View {
             if reviewResultContext != nil || isInitialDiagnostic {
                 // 専用の結果画面では獲得モーダルを出さない。レビュー依頼はそのまま判定する。
                 hasShownExperienceModal = true
-            } else {
+            } else if !hasShownExperienceModal {
                 // モーダルを少し遅れて表示
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    guard isPresenting, !isHandlingResultExit, !hasShownExperienceModal else { return }
+                    hasShownExperienceModal = true
                     showModal = true
                 }
             }
@@ -271,9 +281,6 @@ struct QuizResultView: View {
             !isInitialDiagnostic && !hasClaimedRewardedCoinBonus && !isHandlingResultExit
                 && connectivity.isConnected && appState.shouldShowAds
         )
-        .onChange(of: showModal) { isShowing in
-            if isShowing { hasShownExperienceModal = true }
-        }
         .achievementReviewRequest(
             isEligible: $shouldRequestReviewAfterCelebration,
             canPresent: hasShownExperienceModal && canPresentReviewRequest,
@@ -286,32 +293,6 @@ struct QuizResultView: View {
         }
     }
     
-    private var initialPracticeCompletionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("はじめての3問、おつかれさま！", systemImage: "checkmark.seal.fill")
-                .font(.headline)
-                .foregroundStyle(.blue)
-            Text(incorrectAnswersCount > 0
-                 ? "間違えた問題は保存しました。ホームの「今日の復習」から、もう一度挑戦できます。"
-                 : "3問とも正解です！ 次は「学習モード」で、資格や分野を選んでみましょう。")
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            Button {
-                handleResultExit(action: "initial_practice_complete")
-            } label: {
-                Label("ホームで学習を続ける", systemImage: "house.fill")
-                    .font(.subheadline.bold())
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("onboarding.finishPractice")
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    // MARK: - Normal Result (学習レポート)
     private var normalResultScreen: some View {
         VStack(spacing: 0) {
             resultNavigationBar
@@ -357,6 +338,7 @@ struct QuizResultView: View {
     /// 復習の課金導線・コイン2倍・プレミアム。目立ちすぎないよう白カードでまとめる
     @ViewBuilder
     private var resultSupplements: some View {
+        if let otomoAward { OtomoExperienceResultCard(award: otomoAward) }
         if isFreeReviewPreview {
             reviewPreviewCompletionCard
         }
@@ -467,7 +449,7 @@ struct QuizResultView: View {
     @ViewBuilder
     private func reviewResultScreen(_ context: ReviewResultContext) -> some View {
         if let reviewResult {
-            ReviewSessionResultScreen(result: reviewResult) { action in
+            ReviewSessionResultScreen(result: reviewResult, otomoAward: otomoAward) { action in
                 context.finish(action)
                 handleResultExit(action: "review_result")
             }
@@ -1002,9 +984,15 @@ struct QuizResultView: View {
         guard !hasLoggedGrowthCompletion else { return }
         hasLoggedGrowthCompletion = true
         if isInitialDiagnostic {
+            InitialLearningTour.shared.skipAutomaticPresentation()
+            UserDefaults.standard.set(false, forKey: "onboarding.needsNameRegistration")
+            let userID = authManager.currentUserId
+            if let userID {
+                InitialPracticeContent.saveMissingReviewQuestions(topics: initialIncorrectTopics, userID: userID)
+            }
             _ = InitialLearningPlanStore.recordCompletion(
-                userID: authManager.currentUserId ?? InitialLearningPlanStore.localGuestID,
-                incorrectCount: results.count - correctAnswersCount
+                userID: userID ?? InitialLearningPlanStore.localGuestID,
+                incorrectCount: results.count - correctAnswersCount, incorrectTopics: initialIncorrectTopics
             )
         }
         GrowthAnalytics.logLearningSetComplete(
@@ -1025,7 +1013,16 @@ struct QuizResultView: View {
 
     private var initialLearningPlan: InitialLearningPlan {
         InitialLearningPlanStore.load(userID: authManager.currentUserId ?? InitialLearningPlanStore.localGuestID)
-            ?? InitialLearningPlan(completedAt: Date(), incorrectCount: results.count - correctAnswersCount)
+            ?? InitialLearningPlanStore.load(userID: InitialLearningPlanStore.localGuestID)
+            ?? InitialLearningPlan(completedAt: Date(), incorrectCount: results.count - correctAnswersCount,
+                                   incorrectTopics: initialIncorrectTopics)
+    }
+
+    private var initialIncorrectTopics: [String] {
+        let incorrectQuestions = Set(results.filter { !$0.isCorrect }.map(\.question))
+        return zip(InitialPracticeContent.questions, InitialPracticeContent.reviewTopics).compactMap { question, topic in
+            incorrectQuestions.contains(question.question) ? topic : nil
+        }
     }
 
     private var interstitialExclusionReason: String? {
@@ -1628,5 +1625,24 @@ struct QuizResultView_Previews: PreviewProvider {
         )
         .environmentObject(AppState())
         .environmentObject(ConnectivityMonitor.shared)
+    }
+}
+
+extension InitialPracticeContent {
+    @MainActor @discardableResult
+    static func saveMissingReviewQuestions(topics: [String], userID: String) -> Bool {
+        guard !topics.isEmpty else { return true }
+        let saved = Set(LocalIncorrectAnswerStore.questions(userId: userID, category: .itPassport).map(\.dailyReviewKey))
+        for (question, topic) in zip(questions, reviewTopics)
+            where topics.contains(topic) && !saved.contains(question.dailyReviewKey) {
+            let result = LocalIncorrectAnswerStore.save(
+                IncorrectAnswer(userId: userID, quizQuestion: question.question, choices: question.choices,
+                                correctAnswerIndex: question.correctAnswerIndex, explanation: question.explanation,
+                                sourceQuizLevel: QuizLevel.itBasic.description),
+                quizLevel: .itBasic
+            )
+            guard result.succeeded else { return false }
+        }
+        return true
     }
 }

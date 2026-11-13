@@ -6,15 +6,16 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "Quiz/QuizView.swift").read_text()
+RESULT_SOURCE = (ROOT / "Quiz/QuizResultView.swift").read_text()
 
 
-def block(marker):
-    opening = SOURCE.index("{", SOURCE.index(marker))
+def block(marker, source=SOURCE):
+    opening = source.index("{", source.index(marker))
     depth, end = 1, opening + 1
     while depth:
-        depth += (SOURCE[end] == "{") - (SOURCE[end] == "}")
+        depth += (source[end] == "{") - (source[end] == "}")
         end += 1
-    return SOURCE[opening + 1:end - 1]
+    return source[opening + 1:end - 1]
 
 
 appearance = block(".onAppear {\n                isQuizVisible = true")
@@ -48,12 +49,14 @@ final class Timer {
     func invalidate() { valid = false }
 }
 struct Question { let question: String; var recommendedTimeLimit: Int { 30 } }
-struct Result { let question: String }
 enum QuizLevel { case itBasic }
 final class AuthManager {
     let currentUserId: String? = "player"
-    func enqueueQuizReward(sessionID: String, userID: String, experience: Int, coins: Int) {
+    var awards: [OtomoExperienceAward] = []
+    func enqueueQuizReward(sessionID: String, userID: String, experience: Int, coins: Int, otomoAward: OtomoExperienceAward? = nil) -> Bool {
         self.experience += experience; money += coins
+        if let otomoAward { awards.append(otomoAward) }
+        return true
     }
     var rewardFlag = 1
     var experience = 0
@@ -101,7 +104,9 @@ final class Probe {
     var reviewUnansweredReason: Int?
     var timer: Timer?
     var remainingSeconds = 30
-    var quizResults: [Result] = []
+    var quizResults: [QuizResult] = []
+    var otomoNameAtStart: String?
+    var earnedOtomoAward: OtomoExperienceAward?
     var quizzes = [Question(question: "one"), Question(question: "two")]
     var replacementQuizzes: [Question]?
     var activeQuizzes: [Question] { replacementQuizzes ?? quizzes }
@@ -109,7 +114,7 @@ final class Probe {
     var answerCount = 0
     var correctAnswerCount = 0
     var hasPersistedQuizStats = false
-    var leagueSessionId = UUID().uuidString
+    var quizSessionID = UUID().uuidString
     var showMonsterDownImage = false
     var showAttackImage = false
     var monsterLungeID: UUID?
@@ -128,7 +133,11 @@ final class Probe {
     let quizLevel = QuizLevel.itBasic
     var learningContext: Int?
     func configureMonster(for type: Int) { monsterHP = type == 1 ? 80 : 120 }
-    func persistQuizStatsIfPossible() { persisted += 1 }
+    func persistQuizStatsIfPossible() {
+        guard !hasPersistedQuizStats else { return }
+        hasPersistedQuizStats = true
+        persisted += 1
+    }
     func pauseTimer() { timer?.invalidate() }
     func recordUnansweredReview(_ reason: Reason) {}
     enum Reason { case timedOut }
@@ -149,6 +158,21 @@ for function in ["resumeTimer", "startTimer", "moveToNextQuiz", "startNewQuestio
     probe += f"func {function}() {{\n{block('func ' + function + '()')}\n}}\n"
 probe += "func complete(_ newValue: Bool) {\n"
 probe += block(".onChange(of: showCompletionMessage)").replace(" newValue in", "", 1)
+probe += "\n}\n}\n"
+probe += (ROOT / "Quiz/OtomoProgress.swift").read_text()
+probe += "\nstruct QuizResult {\n" + block("struct QuizResult {", RESULT_SOURCE) + "\n}\n"
+result_appearance = block(".onAppear {\n            presentPendingLevelUp()", RESULT_SOURCE)
+probe += r'''
+final class ResultProbe {
+    let reviewResultContext: Int? = nil
+    let isInitialDiagnostic = false
+    var isPresenting = true
+    var isHandlingResultExit = false
+    var hasShownExperienceModal = false
+    var showModal = false
+    func appear() {
+'''
+probe += result_appearance[result_appearance.index("if reviewResultContext != nil || isInitialDiagnostic {"):]
 probe += "\n}\n}\n"
 probe += r'''
 // Enter twice while the asynchronous user fetch is still pending.
@@ -174,12 +198,20 @@ for kind in 0..<4 {
     p.showHomeModal = false; p.showSubFlag = false
 }
 // Win, show the ad, click out of the app, and reappear repeatedly.
+p.otomoNameAtStart = "ネッキー"
+p.quizResults = [
+    QuizResult(question: "one", userAnswer: "A", correctAnswer: "A", explanation: "", isCorrect: true),
+    QuizResult(question: "two", userAnswer: "B", correctAnswer: "A", explanation: "", isCorrect: false),
+    QuizResult(question: "three", userAnswer: "時間切れ", correctAnswer: "A", explanation: "", isCorrect: false,
+               grantsOtomoExperience: false)
+]
 p.monsterHP = 0; p.showCompletionMessage = true; p.complete(true)
+DispatchQueue.main.flush()
 let earnedExperience = p.authManager.experience
 let earnedMoney = p.authManager.money
 let timers = Timer.created
 for _ in 0..<3 {
-    p.isQuizVisible = false; p.navigateToQuizResultView = false; p.appear()
+    p.isQuizVisible = false; p.appear()
     p.startTimer(); p.resumeTimer(); p.moveToNextQuiz(); p.complete(true)
     assert(p.navigateToQuizResultView && p.showCompletionMessage)
     assert(p.monsterHP == 0 && p.monsterType == 2 && p.playerHP == 90)
@@ -187,21 +219,28 @@ for _ in 0..<3 {
 }
 assert(p.persisted == 1 && p.authManager.experience == earnedExperience)
 assert(p.authManager.money == earnedMoney)
+assert(p.authManager.awards.map(\.experience) == [15] && p.earnedOtomoAward?.name == "ネッキー")
 // Only the explicit result action starts another set.
 p.isQuizVisible = false
 p.startNewQuestionSet(); p.complete(false)
 assert(!p.showCompletionMessage && !p.navigateToQuizResultView)
 assert(!p.hasHandledCompletion && p.currentQuizIndex == 0)
+assert(p.earnedOtomoAward == nil)
 assert(p.monsterType == 1 && p.monsterHP == 80 && p.playerHP == 140)
 assert(p.remainingSeconds == 30)
 p.appear()
 assert(p.initializations == 1 && p.remainingSeconds == 30 && p.timer?.valid == true)
 DispatchQueue.main.flush()
-assert(!p.navigateToQuizResultView, "old delayed completion cannot reopen the result")
+assert(!p.navigateToQuizResultView)
 p.monsterHP = 0; p.showCompletionMessage = true; p.complete(true)
 assert(p.persisted == 2 && p.authManager.experience == earnedExperience * 2)
 DispatchQueue.main.flush()
 assert(p.navigateToQuizResultView)
+let restarted = Probe(); restarted.appear(); restarted.resolveUserInfo()
+restarted.showCompletionMessage = true; restarted.complete(true)
+restarted.startNewQuestionSet()
+DispatchQueue.main.flush()
+assert(!restarted.navigateToQuizResultView, "old delayed completion cannot reopen the result")
 // A late stats fetch or countdown cannot start a hidden or completed timer.
 let hidden = Probe(); hidden.appear(); hidden.isQuizVisible = false
 let beforeHidden = Timer.created
@@ -215,22 +254,49 @@ assert(Timer.created == beforeCompleted)
 completed.isPresenting = false; completed.navigateToQuizResultView = false
 completed.appear(); completed.complete(true); DispatchQueue.main.flush()
 assert(!completed.navigateToQuizResultView)
-// Losing and short-set completion use the same terminal state.
+// Losing and question exhaustion open the result immediately and submit one reward.
 for defeat in [false, true] {
     let terminal = Probe(); terminal.appear(); terminal.resolveUserInfo()
-    terminal.showCompletionMessage = true
+    terminal.quizzes = (1...5).map { Question(question: String($0)) }
+    terminal.currentQuizIndex = 4
     if defeat { terminal.playerHP = 0 }
+    terminal.moveToNextQuiz()
+    assert(terminal.showCompletionMessage && terminal.navigateToQuizResultView)
     terminal.complete(true); terminal.appear(); terminal.complete(true)
     assert(terminal.persisted == 1 && terminal.navigateToQuizResultView)
+    assert(DispatchQueue.main.pending.isEmpty, "immediate results cannot queue another transition")
     if defeat { assert(terminal.authManager.experience == 5 && terminal.authManager.money == 5) }
 }
-print("Quiz ad return: lifecycle, terminal state, rewards, late callbacks and explicit retry passed")
+
+// Two appearances before the delay elapses must not queue two visible popups.
+let result = ResultProbe()
+result.appear(); result.appear()
+DispatchQueue.main.pending.removeFirst()()
+assert(result.showModal)
+result.showModal = false
+DispatchQueue.main.flush()
+assert(!result.showModal, "a pending callback cannot reopen a closed reward popup")
+for _ in 0..<3 {
+    result.appear(); DispatchQueue.main.flush()
+    assert(!result.showModal, "a closed reward popup stays closed")
+}
+let exiting = ResultProbe()
+exiting.appear()
+exiting.isHandlingResultExit = true
+exiting.isPresenting = false
+DispatchQueue.main.flush()
+assert(!exiting.showModal)
+let nextSet = ResultProbe()
+nextSet.appear(); DispatchQueue.main.flush()
+assert(nextSet.showModal, "a new set can show its own reward")
+print("Quiz lifecycle, reward popup, result exit, late callbacks and explicit retry passed")
 '''
 
 # SwiftUI's value-type view permits implicit self in escaping closures. The
 # reference-type probe needs an explicit capture while retaining the same body.
 probe = probe.replace("repeats: true) { timer in", "repeats: true) { [self] timer in")
 probe = probe.replace(".now() + 2.0) {", ".now() + 2.0) { [self] in")
+probe = probe.replace(".now() + 0.5) {", ".now() + 0.5) { [self] in")
 
 with tempfile.TemporaryDirectory(prefix="quiz-ad-return-") as temporary:
     path = Path(temporary)

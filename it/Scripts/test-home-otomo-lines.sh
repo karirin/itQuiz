@@ -10,6 +10,7 @@ xcrun swiftc \
   "$REVIEW_APP_ROOT/Quiz/DailyReviewStore.swift" \
   "$REVIEW_APP_ROOT/Quiz/DailyQuickQuizStore.swift" \
   "$REVIEW_APP_ROOT/Quiz/LearningEntryContext.swift" \
+  "$REVIEW_APP_ROOT/Quiz/LearningLibraryAccessPolicy.swift" \
   "$REVIEW_APP_ROOT/Gacha/LimitedGachaEvent.swift" \
   "$REVIEW_APP_ROOT/App/HomeH1/HomeOtomoSuggestion.swift" \
   "$REVIEW_APP_ROOT/App/HomeH1/HomeOtomoSpeechStyle.swift" \

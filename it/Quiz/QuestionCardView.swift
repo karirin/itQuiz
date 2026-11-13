@@ -4,7 +4,7 @@ import SwiftUI
 struct QuestionCardView: View {
     let question: String
     let selectedAnswerIndex: Int?
-    let correctAnswerIndex: Int
+    let correctAnswerIndex: Int?
     var maximumHeight: CGFloat = 270
     @State private var appearAnimation = false
     @State private var contentHeight: CGFloat = 0

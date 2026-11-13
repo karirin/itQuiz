@@ -7,14 +7,17 @@ struct ProgressionReward: Codable, Equatable, Identifiable {
     let experience: Int
     let coins: Int
     let items: [InventoryReward]
+    let otomoAward: OtomoExperienceAward?
 
-    init?(id: String, userID: String, experience: Int, coins: Int, items: [InventoryReward] = []) {
+    init?(id: String, userID: String, experience: Int, coins: Int, items: [InventoryReward] = [],
+          otomoAward: OtomoExperienceAward? = nil) {
         guard !id.isEmpty, id.utf8.count < 760,
               id.rangeOfCharacter(from: CharacterSet(charactersIn: ".#$[]/")) == nil,
               !userID.isEmpty, experience >= 0, coins >= 0,
-              items.allSatisfy({ $0.amount > 0 }) else { return nil }
+              items.allSatisfy({ $0.amount > 0 }), otomoAward?.isValid ?? true else { return nil }
         self.id = id; self.userID = userID; self.experience = experience
         self.coins = coins; self.items = items
+        self.otomoAward = otomoAward
     }
 }
 
@@ -93,6 +96,19 @@ enum ProgressionRewardMutation {
             guard !overflow else { return nil }
             data[item.type.userFieldKey] = count
         }
+        if let award = reward.otomoAward, award.isValid, var avatars = data["avatars"] as? [String: Any] {
+            // Legacy accounts can have multiple rows for one name. All copies share that growth.
+            let keys = avatars.keys.filter { (avatars[$0] as? [String: Any])?["name"] as? String == award.name }
+            let previous = keys.compactMap { (avatars[$0] as? [String: Any])?[OtomoProgress.experienceKey] as? Int }.max() ?? 0
+            let total = min(OtomoProgress.maximumExperience,
+                            min(max(0, previous), OtomoProgress.maximumExperience) + award.experience)
+            for key in keys {
+                guard var avatar = avatars[key] as? [String: Any] else { continue }
+                avatar[OtomoProgress.experienceKey] = total
+                avatars[key] = avatar
+            }
+            data["avatars"] = avatars
+        }
         receipts[reward.id] = ["previousLevel": previousLevel, "level": level]
         data[receiptsKey] = receipts
         return data
@@ -107,6 +123,47 @@ enum ProgressionRewardMutation {
 
 /// A retry after a lost acknowledgement must never move or charge twice.
 enum DungeonSettlementMutation {
+    static func initialize(_ value: Any?, maxStamina: Int) -> [String: Any]? {
+        var data: [String: Any]
+        if value == nil || value is NSNull { data = [:] }
+        else if let saved = value as? [String: Any] { data = saved }
+        else { return nil }
+        if data["position"] == nil { data["position"] = 1 }
+        if data["stamina"] == nil { data["stamina"] = maxStamina }
+        return data
+    }
+
+    static func move(from expectedPosition: Int, staminaCost: Int,
+                     finalFloor: Int, in data: inout [String: Any]) -> Bool {
+        let position = ProgressionRewardMutation.integer(data["position"], fallback: 0)
+        let stamina = ProgressionRewardMutation.integer(data["stamina"], fallback: -1)
+        guard (1..<finalFloor).contains(expectedPosition), position == expectedPosition,
+              staminaCost >= 0, stamina >= staminaCost else { return false }
+        data["position"] = position + 1
+        data["stamina"] = stamina - staminaCost
+        return true
+    }
+
+    static func recoverStamina(by amount: Int, maximum: Int, in data: inout [String: Any]) -> Bool {
+        let stamina = ProgressionRewardMutation.integer(data["stamina"], fallback: -1)
+        guard (0...maximum).contains(stamina), amount > 0 else { return false }
+        data["stamina"] = stamina + min(amount, maximum - stamina)
+        return true
+    }
+
+    static func recoverElapsedStamina(at now: TimeInterval, interval: TimeInterval,
+                                      maximum: Int, in data: inout [String: Any]) -> Bool {
+        if let lastActive = data["lastActiveTime"] as? TimeInterval {
+            let elapsed = now - lastActive
+            guard elapsed.isFinite else { return false }
+            guard elapsed >= interval else { return true }
+            let amount = Int(min(elapsed / interval, Double(maximum)))
+            guard recoverStamina(by: amount, maximum: maximum, in: &data) else { return false }
+        }
+        data["lastActiveTime"] = now
+        return true
+    }
+
     static func apply(id: String, expectedPosition: Int, victory: Bool, staminaCost: Int,
                       finalFloor: Int, to value: Any?) -> [String: Any]? {
         guard var data = value as? [String: Any], staminaCost >= 0,

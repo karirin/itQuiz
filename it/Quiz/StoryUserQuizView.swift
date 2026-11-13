@@ -25,13 +25,13 @@ struct StoryUserQuizView: View {
     @ObservedObject var viewModel : PositionViewModel
     @ObservedObject var audioManager : AudioManager
     @State private var showModal: Bool = false
-    @State private var showTutorial: Bool = false
     @State private var quizResults: [QuizResult] = []
+    @State private var earnedOtomoAward: OtomoExperienceAward?
     @State private var answerCount: Int = 0
     @State private var incorrectCount: Int = 0
     @State private var incorrectAnswerCount: Int = 0
     @State private var correctAnswerCount: Int = 0
-    @State private var leagueSessionId = UUID().uuidString
+    @State private var quizSessionID = UUID().uuidString
     @State private var learningSessionUserID: String?
     @State private var battleStartPosition: Int?
     @State private var hasPersistedQuizStats = false
@@ -78,10 +78,6 @@ struct StoryUserQuizView: View {
     @State private var showTutorial2 = false
     @State private var showTutorial3 = false
     @State private var showTutorial4 = false
-    @State private var buttonRect: CGRect = .zero
-    @State private var buttonRect1: CGRect = .zero
-    @State private var buttonRect2: CGRect = .zero
-    @State private var buttonRect3: CGRect = .zero
     @State private var bubbleHeight: CGFloat = 0.0
     @State private var startTime = Date()
     @State private var endTime: Date?
@@ -154,18 +150,18 @@ struct StoryUserQuizView: View {
             viewModel: viewModel,
             interstitial: interstitial,
             sourceQuestions: quizzes,
-            battleID: leagueSessionId,
+            battleID: quizSessionID,
             battleUserID: learningSessionUserID,
             battleStartPosition: battleStartPosition,
-            rewardMultiplier: battleRewardMultiplier
+            rewardMultiplier: battleRewardMultiplier,
+            otomoAward: earnedOtomoAward
         )
         .navigationBarBackButtonHidden(true)
     }
 
     private var battleContent: some View {
         ZStack{
-            Image("\(backgroundName)")
-                 .resizable()
+            R2Artwork(backgroundName)
                  .edgesIgnoringSafeArea(.all)
             GeometryReader { geometry in
             let layout = QuizBattleLayoutMetrics(availableHeight: geometry.size.height, isPad: isIPad())
@@ -191,13 +187,11 @@ struct StoryUserQuizView: View {
                     .foregroundColor(.gray)
                     Spacer()
                     TimerView(remainingSeconds: $remainingSeconds)
-                        .background(GeometryReader { geometry in
-                            Color.clear.preference(key: ViewPositionKey3.self, value: [geometry.frame(in: .global)])
-                        })
+                        .dungeonBattleTutorialTarget(7, activeStep: tutorialNum)
                 }
                 .padding(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
-                QuizBattleReadingLayout(metrics: layout) {
+                QuizBattleReadingScrollView(metrics: layout, questionIndex: currentQuizIndex) {
                     // 学習モード(QuizView)と同じ問題カード。○/×マークはカード内で描画される
                     QuestionCardView(
                         question: currentQuiz.question,
@@ -205,9 +199,7 @@ struct StoryUserQuizView: View {
                         correctAnswerIndex: currentQuiz.correctAnswerIndex,
                         maximumHeight: .infinity
                     )
-                    .background(GeometryReader { geometry in
-                        Color.clear.preference(key: ViewPositionKey0.self, value: [geometry.frame(in: .global)])
-                    })
+                    .dungeonBattleTutorialTarget(4, activeStep: tutorialNum)
                     .padding(.horizontal, 16)
                     .layoutValue(key: QuizReadingRoleKey.self, value: .question)
                     QuizReadingMonsterView(maximumSize: layout.monsterSize) { monsterSize in
@@ -291,9 +283,7 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                                 }
                             }
                         }
-                        .background(GeometryReader { geometry in
-                            Color.clear.preference(key: ViewPositionKey2.self, value: [geometry.frame(in: .global)])
-                        })
+                        .dungeonBattleTutorialTarget(6, activeStep: tutorialNum)
                     } else {
                         HStack {
                             VStack{
@@ -312,20 +302,18 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                 QuizAnswerScrollView(questionIndex: currentQuizIndex) {
                     VStack(spacing: 0) {
                         
-                        AnswerSelectionView(choices: currentQuiz.choices, correctAnswerIndex: hasAnswered ? currentQuiz.correctAnswerIndex : nil) { index in
+                        AnswerSelectionView(
+                            choices: currentQuiz.choices,
+                            correctAnswerIndex: hasAnswered ? currentQuiz.correctAnswerIndex : nil,
+                            canSelect: canAcceptAnswer
+                        ) { index in
                             answerSelectionAction(index: index)
                         }
                         .id(currentQuizIndex)
-                        .disabled(!isBattleReady || showCompletionMessage || hasAnswered || showCountdown || showExplanationModal || (4...7).contains(tutorialNum))
-        .onAppear{
-            
-            showTutorial = true
-        }
+                        .disabled(!canRunQuestionTimer)
                         .frame(maxWidth: .infinity)
                         .shadow(radius: 1)
-                        .background(GeometryReader { geometry in
-                            Color.clear.preference(key: ViewPositionKey1.self, value: [geometry.frame(in: .global)])
-                        })
+                        .dungeonBattleTutorialTarget(5, activeStep: tutorialNum)
                         
                         
                         if showCompletionMessage {
@@ -348,18 +336,6 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                     }
             }
             .background(showIncorrectBackground ? Color(.red).opacity(0.1) : Color(.white).opacity(0))
-            .onPreferenceChange(ViewPositionKey0.self) { positions in
-                self.buttonRect = positions.first ?? .zero
-            }
-            .onPreferenceChange(ViewPositionKey1.self) { positions in
-                self.buttonRect1 = positions.first ?? .zero
-            }
-            .onPreferenceChange(ViewPositionKey2.self) { positions in
-                self.buttonRect2 = positions.first ?? .zero
-            }
-            .onPreferenceChange(ViewPositionKey3.self) { positions in
-                self.buttonRect3 = positions.first ?? .zero
-            }
             }
             .allowsHitTesting(!showExplanationModal)
             .accessibilityHidden(showExplanationModal)
@@ -398,56 +374,6 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                 }
             }
 
-// MARK: - Quiz Tutorial Overlays(学習モードと同じ)
-            if tutorialNum == 4 && showTutorial == true {
-                quizTutorialOverlay(
-                    spotlightRect: buttonRect,
-                    cornerRadius: 16,
-                    stepNumber: 4,
-                    icon: "doc.text.fill",
-                    title: "問題が出題されます",
-                    description: "ここに問題文が表示されます",
-                    accentColors: [Color(hex: "667eea"), Color(hex: "764ba2")],
-                    messagePlacement: .below
-                )
-            }
-            if tutorialNum == 5 && showTutorial == true {
-                quizTutorialOverlay(
-                    spotlightRect: buttonRect1,
-                    cornerRadius: 20,
-                    stepNumber: 5,
-                    icon: "hand.tap.fill",
-                    title: "選択肢をタップ",
-                    description: "正解と思うものを選んでください",
-                    accentColors: [Color(hex: "11998e"), Color(hex: "38ef7d")],
-                    messagePlacement: .above
-                )
-            }
-            if tutorialNum == 6 && showTutorial == true {
-                quizTutorialOverlay(
-                    spotlightRect: buttonRect2,
-                    cornerRadius: 16,
-                    stepNumber: 6,
-                    icon: "heart.fill",
-                    title: "バトルのルール",
-                    description: "正解で敵にダメージ、不正解で自分がダメージ\nHPが0になるとゲームオーバーです",
-                    accentColors: [Color(hex: "fa709a"), Color(hex: "fee140")],
-                    messagePlacement: .below
-                )
-            }
-            if tutorialNum == 7 && showTutorial == true {
-                quizTutorialOverlay(
-                    spotlightRect: buttonRect3,
-                    cornerRadius: 30,
-                    stepNumber: 7,
-                    icon: "timer",
-                    title: "制限時間に注意",
-                    description: "時間切れになると自分がダメージを受けます",
-                    accentColors: [Color(hex: "f093fb"), Color(hex: "f5576c")],
-                    messagePlacement: .below
-                )
-            }
-           
             if !isBattleReady && !showCompletionMessage {
                 QuizBattleLoadingView(
                     hasFailed: battleLoadFailed,
@@ -469,6 +395,8 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                    }
                }
 	    }
+        .dungeonBattleTutorial(step: isBattleReady && !showCountdown ? tutorialNum : 0,
+                               onStepChange: setBattleTutorialStep)
         .fontWeight(.bold)
         .onAppear {
             isBattleVisible = true
@@ -595,11 +523,14 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
             persistQuizStatsIfPossible()
 
             if let userID = learningSessionUserID ?? authManager.currentUserId {
-                authManager.enqueueQuizReward(
-                    sessionID: leagueSessionId, userID: userID,
+                let award = QuizResult.otomoAward(name: avator.first?["name"] as? String, results: quizResults)
+                if authManager.enqueueQuizReward(
+                    sessionID: quizSessionID, userID: userID,
                     experience: playerExperience * battleRewardMultiplier,
-                    coins: playerMoney * battleRewardMultiplier
-                )
+                    coins: playerMoney * battleRewardMultiplier, otomoAward: award
+                ) {
+                    earnedOtomoAward = award
+                }
             }
 
             if !victoryFlag {
@@ -825,44 +756,11 @@ extension StoryUserQuizView {
         }
     }
 
-    // MARK: - Quiz Tutorial Overlay Builder(学習モードと同じ)
-    enum TutorialMessagePlacement {
-        case above, below
-    }
-
-    @ViewBuilder
-    private func quizTutorialOverlay(
-        spotlightRect: CGRect,
-        cornerRadius: CGFloat,
-        stepNumber: Int,
-        icon: String,
-        title: String,
-        description: String,
-        accentColors: [Color],
-        messagePlacement: TutorialMessagePlacement
-    ) -> some View {
-        TutorialSpotlight(
-            spotlight: spotlightRect,
-            cornerRadius: cornerRadius,
-            step: stepNumber,
-            icon: icon,
-            title: title,
-            message: description,
-            accent: accentColors,
-            placement: messagePlacement == .below ? .below : .above,
-            onSkip: {
-                generateHapticFeedback()
-                tutorialNum = 0
-                resumeTimer()
-                authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 0) { _ in }
-            }
-        )
-        .onTapGesture {
-            guard !showCountdown, (4...7).contains(tutorialNum) else { return }
-            tutorialNum = tutorialNum == 7 ? 0 : tutorialNum + 1
-            if tutorialNum == 0 { resumeTimer() }
-            authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: tutorialNum) { _ in }
-        }
+    private func setBattleTutorialStep(_ step: Int) {
+        guard isPresenting, !showCountdown, (4...7).contains(tutorialNum),
+              let userID = learningSessionUserID, authManager.currentUserId == userID else { return }
+        tutorialNum = step
+        authManager.updateTutorialNum(userId: userID, tutorialNum: step) { _ in }
     }
 
     private func continueAfterExplanation() {
@@ -880,11 +778,14 @@ extension StoryUserQuizView {
         pauseTimer()
     }
 
-    func answerSelectionAction(index: Int) {
-        guard isBattleReady, !showCompletionMessage, !hasAnswered, !showExplanationModal, quizzes.indices.contains(currentQuizIndex) else { return }
+    private func canAcceptAnswer(index: Int) -> Bool {
+        canRunQuestionTimer && quizzes.indices.contains(currentQuizIndex)
+            && currentQuiz.choices.indices.contains(index)
+            && currentQuiz.choices.indices.contains(currentQuiz.correctAnswerIndex)
+    }
 
-        guard canRunQuestionTimer, currentQuiz.choices.indices.contains(index),
-              currentQuiz.choices.indices.contains(currentQuiz.correctAnswerIndex) else { return }
+    func answerSelectionAction(index: Int) {
+        guard canAcceptAnswer(index: index) else { return }
         selectedAnswerIndex = index
         hasAnswered = true
         timer?.invalidate()
@@ -1051,18 +952,9 @@ extension StoryUserQuizView {
     private func persistQuizStatsIfPossible() {
         guard !hasPersistedQuizStats, let userId = learningSessionUserID ?? authManager.currentUserId,
               authManager.currentUserId == userId,
-              RateManager.shared.recordQuizSession(userId: userId, quizType: quizLevel, sessionId: leagueSessionId,
+              RateManager.shared.recordQuizSession(userId: userId, quizType: quizLevel, sessionId: quizSessionID,
                                                    correctAnswers: correctAnswerCount, totalAnswers: answerCount) else { return }
         hasPersistedQuizStats = true
-        WeeklyLeagueService.shared.recordQuizResult(
-            userId: userId,
-            context: WeeklyLeagueQuizContext(
-                results: quizResults,
-                quizLevel: quizLevel,
-                didClear: victoryFlag
-            ),
-            sessionId: leagueSessionId
-        )
     }
 
     private func saveIncorrectAnswerIfNeeded(_ answer: IncorrectAnswer) {

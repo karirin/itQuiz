@@ -31,6 +31,7 @@ final class AdventureStore: ObservableObject {
     @Published private(set) var loadError: String?
     @Published private(set) var isDeliveringRewards = false
     @Published private(set) var rewardMessage: String?
+    @Published private(set) var otomoAward: OtomoExperienceAward?
 
     let accountID: String
     let isPreview: Bool
@@ -229,7 +230,7 @@ final class AdventureStore: ObservableObject {
             applyLatestPlayerStats()
             migrateStoryForExistingSave()
 #if DEBUG
-            if progress.restoreHealthForDebug() { save() }
+            if StoryDeveloperMode.usesBattleCheats && progress.restoreHealthForDebug() { save() }
 #endif
             visualNodeID = progress.currentNodeID
             selectedNodeID = progress.currentNodeID == 0 ? 1 : progress.currentNodeID
@@ -378,7 +379,7 @@ final class AdventureStore: ObservableObject {
 
     func answer(_ index: Int, playsFeedbackSound: Bool = true) {
 #if DEBUG
-        let result = progress.answerForDebug(index)
+        let result = StoryDeveloperMode.usesBattleCheats ? progress.answerForDebug(index) : progress.answer(index)
 #else
         let result = progress.answer(index)
 #endif
@@ -400,6 +401,10 @@ final class AdventureStore: ObservableObject {
 
     func nextQuestion() {
         let nodeID = progress.currentNodeID
+        if !isPreview, let battle = progress.battle, battle.selectedAnswer != nil,
+           battle.enemyHP == 0 || progress.hp == 0 {
+            otomoAward = battle.otomoGrowth?.enqueueReward(userID: accountID)
+        }
         switch progress.advanceBattle() {
         case .question: break
         case .victory:
@@ -468,6 +473,16 @@ final class AdventureStore: ObservableObject {
                 }
             }
         }
+    }
+}
+
+extension OtomoBattleGrowth {
+    func enqueueReward(userID: String) -> OtomoExperienceAward? {
+        let auth = AuthManager.shared
+        guard auth.currentUserId == userID, let award,
+              auth.enqueueQuizReward(sessionID: "story-otomo-\(id.uuidString)", userID: userID,
+                                     experience: 0, coins: 0, otomoAward: award) else { return nil }
+        return award
     }
 }
 

@@ -29,6 +29,8 @@ struct AdventureBattle: Codable, Equatable {
     // Missing snapshots belong to an old, interrupted battle. Keep its original balance.
     var enemyMaximumHP: Int?
     var enemyAttack: Int?
+    var otomo: OtomoBattle?
+    var otomoGrowth: OtomoBattleGrowth?
     var maximumEnemyHP: Int { enemyMaximumHP ?? (nodeID == 9 ? 90 : 60) }
     var attack: Int { enemyAttack ?? 20 }
 
@@ -50,6 +52,24 @@ struct AdventureBattle: Codable, Equatable {
     var wasCorrect: Bool? {
         guard let selectedAnswer, let currentQuestion else { return nil }
         return selectedAnswer == currentQuestion.correctAnswerIndex
+    }
+
+    mutating func resolveAnswer(correct: Bool, playerHP: inout Int, maximumHP: Int, playerAttack: Int) {
+        otomoGrowth?.recordAnswer(correct: correct)
+        let previousEnemyHP = enemyHP
+        if var otomo {
+            let turn = OtomoBattleTurn(hp: playerHP, maxHP: maximumHP, attack: playerAttack,
+                                       enemyHP: enemyHP, enemyMaxHP: maximumEnemyHP, enemyID: nodeID)
+            let outcome = correct ? otomo.correct(turn, damage: playerAttack) : otomo.miss(turn, damage: attack)
+            playerHP = outcome.hp
+            enemyHP = outcome.enemyHP
+            self.otomo = otomo
+        } else if correct {
+            enemyHP = max(0, enemyHP - playerAttack)
+        } else {
+            playerHP = max(0, playerHP - attack)
+        }
+        if correct { playerAttackForReaction = previousEnemyHP - enemyHP }
     }
 }
 
@@ -268,6 +288,10 @@ struct AdventureProgress: Codable, Equatable {
         guard !validQuestions.isEmpty else { return false }
         battle = AdventureBattle(nodeID: currentNodeID, questions: validQuestions, enemyHP: currentNode.enemyHP,
                                  enemyMaximumHP: currentNode.enemyHP, enemyAttack: currentNode.enemyAttack,
+                                 otomo: OtomoSkill(companionName: playerStats?.companionName).map {
+                                     OtomoBattle(skill: $0, maxHP: maximumHP)
+                                 },
+                                 otomoGrowth: playerStats?.companionName.map(OtomoBattleGrowth.init(name:)),
                                  playerAttackForReaction: playerAttack)
         return true
     }
@@ -278,7 +302,9 @@ struct AdventureProgress: Codable, Equatable {
               let question = next.currentQuestion, question.choices.indices.contains(index) else { return nil }
         let correct = index == question.correctAnswerIndex
         next.selectedAnswer = index
-        if correct { next.enemyHP = max(0, next.enemyHP - playerAttack) } else { hp = max(0, hp - next.attack) }
+        let maxHP = maximumHP
+        let attack = playerAttack
+        next.resolveAnswer(correct: correct, playerHP: &hp, maximumHP: maxHP, playerAttack: attack)
         battle = next
         return correct
     }

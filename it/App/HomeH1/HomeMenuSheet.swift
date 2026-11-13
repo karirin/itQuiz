@@ -2,7 +2,7 @@ import SwiftUI
 
 /// メニューから開く画面。遷移はContentViewの既存の入口（openSocialFeatureなど）が担当する。
 enum HomeMenuDestination: String, Identifiable {
-    case mission, weeklyLeague, gacha, ranking, companionDex, title, friend, guild, bookmarks, glossary
+    case mission, rankedLeague, gacha, ranking, companionDex, title, friend, guild, bookmarks, glossary
 
     var id: String { rawValue }
 }
@@ -10,17 +10,16 @@ enum HomeMenuDestination: String, Identifiable {
 /// メニューの各項目に出す通知数と進捗。
 struct HomeMenuState: Equatable {
     var missionClaimableCount = 0
-    var incomingBattleCount = 0
     var friendNotificationCount = 0
     var guildNotificationCount = 0
     var guildName: String?
     var guildProgress: Double?
     var guildProgressLabel: String?
 
-    /// メニューボタンの赤いバッジ。シートにある週間リーグ・フレンド・ギルドの合計。
+    /// メニューボタンの赤いバッジ。シートにあるフレンド・ギルドの合計。
     /// ミッションはホームにボタンがあるので、そちらのバッジに出す。
     var totalBadgeCount: Int {
-        incomingBattleCount + friendNotificationCount + guildNotificationCount
+        friendNotificationCount + guildNotificationCount
     }
 }
 
@@ -35,11 +34,11 @@ struct HomeMenuSheet: View {
                 // ガチャ・ミッションはホームにボタンがあるので、ここには置かない。
                 section("毎日やること") {
                     wideCard(
-                        title: "週間リーグ",
-                        subtitle: state.incomingBattleCount > 0 ? "きみの番です" : "今週の順位を確認",
+                        title: "リーグ戦",
+                        subtitle: "5問で腕試し",
                         icon: "HomeWeeklyLeagueIcon",
-                        badge: state.incomingBattleCount,
-                        destination: .weeklyLeague
+                        badge: 0,
+                        destination: .rankedLeague
                     )
                 }
 
@@ -209,7 +208,7 @@ struct HomeMenuSheet: View {
 #Preview("メニュー") {
     Color.clear.sheet(isPresented: .constant(true)) {
         HomeMenuSheet(
-            state: HomeMenuState(missionClaimableCount: 2, incomingBattleCount: 1, friendNotificationCount: 0,
+            state: HomeMenuState(missionClaimableCount: 2, friendNotificationCount: 0,
                                  guildNotificationCount: 1, guildName: "ITクエスト団", guildProgress: 0.6,
                                  guildProgressLabel: "達成60%"),
             select: { _ in }

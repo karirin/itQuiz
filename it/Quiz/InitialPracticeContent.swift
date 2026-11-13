@@ -4,6 +4,7 @@ import Foundation
 enum InitialPracticeContent {
     static let practiceVersion = "it_passport_basics_v1"
     static let stepTitles = ["経営戦略", "情報セキュリティ", "ネットワーク"]
+    static let reviewTopics = ["SWOT分析", "情報セキュリティの3要素", "DNS"]
     static let learningTopics = [
         "SWOT分析で経営環境を整理する",
         "情報セキュリティの3要素を知る",

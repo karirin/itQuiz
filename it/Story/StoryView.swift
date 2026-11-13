@@ -169,6 +169,20 @@ struct QuizStoryData: Identifiable {
 }
 
 // PositionViewModel の定義
+// A one-second display tick should not invalidate the dungeon map and the battle.
+final class DungeonRecoveryCountdown: ObservableObject {
+    @Published private(set) var secondsRemaining = 0
+
+    fileprivate func update(_ seconds: Int) {
+        guard secondsRemaining != seconds else { return }
+        secondsRemaining = seconds
+    }
+
+    var formattedTime: String {
+        String(format: "%02d:%02d", secondsRemaining / 60, secondsRemaining % 60)
+    }
+}
+
 class PositionViewModel: ObservableObject {
     // MARK: - Published Properties
     @Published var userPosition: Int = 1
@@ -181,10 +195,13 @@ class PositionViewModel: ObservableObject {
     @Published var showMonsterAlert: Bool = false
     @Published var showUserStoryAlert: Bool = false
     @Published var showUserStoryQuiz: Bool = false
-    @Published var isPositionFetched: Bool = false
+    @Published private(set) var isPositionFetched = false
+    @Published private(set) var isMoving = false
+    @Published var showMovementError = false
+    var rivalEncounterPosition: Int?
     @Published var showMonsterQuizList = false
     @Published var avatarName: String = ""
-    @Published var recoverySecondsRemaining: Int = 0
+    let recoveryCountdown = DungeonRecoveryCountdown()
     @Published var activeBoosts: [DungeonBoost] = []
     @Published var latestBattleSnapshot: DungeonBattleSnapshot? = nil
     private let authManager = AuthManager.shared
@@ -192,7 +209,11 @@ class PositionViewModel: ObservableObject {
     
     // MARK: - Private Properties
     private var dbRef: DatabaseReference
-    private var handle: DatabaseHandle?
+    private var progressObservation: (reference: DatabaseReference, handle: DatabaseHandle)?
+    private var progressUserID: String?
+    private var initializingProgressForUserID: String?
+    private var recoveringStaminaForUserID: String?
+    private var activeMoveID: UUID?
     private var cancellables = Set<AnyCancellable>()
     private var staminaRecoveryCancellable: AnyCancellable?
     private var recoveryCountdownCancellable: AnyCancellable?
@@ -248,12 +269,12 @@ class PositionViewModel: ObservableObject {
         
         // 認証されたユーザーの監視
         authManager.$user
-            .compactMap { $0?.uid }
-            .sink { [weak self] userId in
-                guard let self = self else { return }
-                self.fetchPosition(for: userId)
-                self.fetchUserStamina(for: userId)
-                self.fetchAvatars(for: userId)
+            .map { $0?.uid }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] userID in
+                self?.observeDungeonProgress(for: userID)
+                if let userID { self?.fetchAvatars(for: userID) }
             }
             .store(in: &cancellables)
         
@@ -264,219 +285,148 @@ class PositionViewModel: ObservableObject {
     // MARK: - Deinitializer
     deinit {
         staminaRecoveryCancellable?.cancel()
-        // Remove observer when the view model is deallocated
-        if let userId = authManager.currentUserId, let handle = handle {
-            dbRef.child("storys").child(userId).child("position").removeObserver(withHandle: handle)
-        }
-    }
-    
-    // MARK: - Stamina Recovery
-    private func recoverStamina() {
-        guard stamina < Constants.maxStamina else { return }
-        
-        DispatchQueue.main.async {
-            self.stamina += Constants.staminaRecoveryAmount
-            // 最大スタミナを超えないようにする
-            if self.stamina > Constants.maxStamina {
-                self.stamina = Constants.maxStamina
-            }
-            // 加算後の値を保存する（非同期ブロックの外で保存すると1つ前の値が書き込まれる）
-            self.updateStaminaInFirebase()
-            self.refreshRecoveryCountdown()
-        }
-    }
-    
-    // スタミナ回復のためのメソッド
-    func recoverStaminaOnAppLaunch(completion: @escaping (Bool) -> Void) {
-        stopStaminaRecoveryTimer()
-        authManager.fetchLastActiveTimeFromFirebase { [weak self] lastActiveTimestamp in
-            guard let self = self else {
-                completion(false)
-                return
-            }
-            // 起動直後は stamina が初期値(100)のままのことがあり、そのまま計算すると回復分が失われる。
-            // 保存済みの値を読み込んでから回復量を計算する。
-            self.fetchLatestStamina {
-                self.applyOfflineRecovery(lastActiveTimestamp: lastActiveTimestamp, completion: completion)
-            }
+        if let progressObservation {
+            progressObservation.reference.removeObserver(withHandle: progressObservation.handle)
         }
     }
 
-    private func fetchLatestStamina(completion: @escaping () -> Void) {
-        guard let userId = authManager.currentUserId else {
-            DispatchQueue.main.async { completion() }
+    // MARK: - Stamina Recovery
+
+    private func recoverStamina() {
+        guard isPositionFetched, stamina < Constants.maxStamina,
+              let userID = authManager.currentUserId, recoveringStaminaForUserID != userID else { return }
+        recoveringStaminaForUserID = userID
+        recoverStamina(by: Constants.staminaRecoveryAmount) { [weak self] _ in
+            guard self?.recoveringStaminaForUserID == userID else { return }
+            self?.recoveringStaminaForUserID = nil
+        }
+    }
+
+    func recoverStaminaOnAppLaunch(completion: @escaping (Bool) -> Void) {
+        guard let userID = authManager.currentUserId else {
+            completion(false)
             return
         }
-        dbRef.child("storys").child(userId).child("stamina").observeSingleEvent(of: .value, with: { snapshot in
-            DispatchQueue.main.async {
-                if let staminaValue = snapshot.value as? Int {
-                    self.stamina = staminaValue
-                }
-                completion()
-            }
-        }, withCancel: { error in
-            print("スタミナの取得に失敗しました: \(error.localizedDescription)")
-            DispatchQueue.main.async { completion() }
-        })
+        let now = Date().timeIntervalSince1970
+        updateDungeon(for: userID, change: { data in
+            DungeonSettlementMutation.recoverElapsedStamina(at: now, interval: Constants.staminaRecoveryInterval,
+                                                           maximum: Constants.maxStamina, in: &data)
+        }, completion: completion)
     }
 
-    private func applyOfflineRecovery(lastActiveTimestamp: TimeInterval?, completion: @escaping (Bool) -> Void) {
-        let currentTime = Date().timeIntervalSince1970
-
-        if let lastActive = lastActiveTimestamp {
-            let elapsedTime = currentTime - lastActive
-            let minutesPassed = Int(elapsedTime / Constants.staminaRecoveryInterval)
-
-            guard minutesPassed > 0 else {
-                print("スタミナ回復の必要なし。経過時間: \(elapsedTime)秒")
-                completion(true)
-                self.refreshRecoveryCountdown(elapsedSinceLastActive: elapsedTime)
-                self.startStaminaRecoveryTimer()
-                return
-            }
-
-            let staminaToRecover = minutesPassed * Constants.staminaRecoveryAmount
-            let newStamina = min(self.stamina + staminaToRecover, Constants.maxStamina)
-            let actualRecovered = newStamina - self.stamina
-
-            if actualRecovered > 0 {
-                DispatchQueue.main.async {
-                    self.stamina = newStamina
-                    self.updateStaminaInFirebase()
-                }
-                print("\(actualRecovered)スタミナを回復しました。")
-            } else {
-                print("スタミナの回復が必要ありません。")
-            }
-
-            self.refreshRecoveryCountdown(elapsedSinceLastActive: elapsedTime)
-        } else {
-            print("lastActiveTimeが存在しないため、スタミナ回復をスキップします。")
-            self.refreshRecoveryCountdown()
-        }
-
-        // 最後のアクティブ時刻を現在時刻に更新
-        self.authManager.saveLastActiveTimeToFirebase { success in
-            completion(success)
-            self.startStaminaRecoveryTimer()
-        }
-    }
-    
     func handleAppBecameActive() {
-        recoverStaminaOnAppLaunch { success in
-            if success {
-                print("アプリ復帰時のスタミナ回復に成功しました。")
-            }
-        }
+        recoverStaminaOnAppLaunch { _ in }
         startStaminaRecoveryTimer()
     }
-    
-    // アプリがバックグラウンドになった時の処理
+
     func handleAppWentToBackground() {
         saveLastActiveTime { _ in }
         stopStaminaRecoveryTimer()
     }
-    
-    func recoverStamina(by amount: Int) {
-        guard amount > 0 else { return }
-        DispatchQueue.main.async {
-            self.stamina = min(self.stamina + amount, Constants.maxStamina)
-            self.updateStaminaInFirebase()
-            self.refreshRecoveryCountdown()
+
+    func recoverStamina(by amount: Int, completion: ((Bool) -> Void)? = nil) {
+        guard amount > 0, let userID = authManager.currentUserId else {
+            completion?(false)
+            return
         }
-    }
-    
-    // スタミナを更新するメソッド
-    func updateStaminaInFirebase() {
-        guard let userId = AuthManager.shared.currentUserId else { return }
-        let storyRef = dbRef.child("storys").child(userId)
-        let updates = ["stamina": stamina] as [String : Any]
-        
-        storyRef.updateChildValues(updates) { error, _ in
-            if let error = error {
-                print("スタミナの更新に失敗しました: \(error.localizedDescription)")
-                // 必要に応じてエラーハンドリングを追加
-            } else {
-                print("スタミナが\(self.stamina)に回復しました")
-            }
-        }
-    }
-    
-    // MARK: - Firebase Fetch Methods
-    
-    func fetchUserStamina(for userId: String) {
-        let staminaRef = Database.database().reference().child("storys").child(userId).child("stamina")
-        print("userId:\(userId)")
-        staminaRef.observeSingleEvent(of: .value) { snapshot in
-            if let staminaValue = snapshot.value as? Int {
-                DispatchQueue.main.async {
-                    self.stamina = staminaValue
-                    self.refreshRecoveryCountdown()
-                }
-            } else {
-                // スタミナが存在しない場合は初期値を設定
-                self.stamina = 100
-                self.saveInitialStamina(for: userId)
-                self.refreshRecoveryCountdown()
-            }
-        }
-    }
-    
-    private func saveInitialStamina(for userId: String) {
-        let staminaRef = dbRef.child("storys").child(userId).child("stamina")
-        staminaRef.setValue(self.stamina) { error, _ in
-            if let error = error {
-                print("初期スタミナの保存に失敗しました: \(error.localizedDescription)")
-            } else {
-                print("初期スタミナをFirebaseに保存しました: \(self.stamina)")
-            }
-        }
-    }
-    
-    /// Fetch the position for a specific userId
-    func fetchPosition(for userId: String) {
-        // Remove existing observer if any
-        if let handle = handle {
-            dbRef.child("storys").child(userId).child("position").removeObserver(withHandle: handle)
-        }
-        
-        // Observe the position value in Firebase
-        handle = dbRef.child("storys").child(userId).child("position").observe(.value) { [weak self] snapshot in
-            guard let self = self else { return }
-            if let positionValue = snapshot.value as? Int {
-                DispatchQueue.main.async {
-                    self.userPosition = positionValue
-                    self.isPositionFetched = true // フラグを設定
-                    print("取得した position: \(positionValue)")
-                }
-            } else if let positionValue = snapshot.value as? Double {
-                // FirebaseからDoubleとして取得される場合もあるため
-                DispatchQueue.main.async {
-                    self.userPosition = Int(positionValue)
-                    self.isPositionFetched = true // フラグを設定
-                    print("取得した position (Double): \(positionValue)")
-                }
-            } else {
-                // position が存在しない場合は初期値を設定
-                self.userPosition = 1
-                self.isPositionFetched = true
-                self.saveInitialPosition(for: userId)
-                print("position が存在しないため、初期値を設定しました。")
-            }
-        }
+        updateDungeon(for: userID, change: { data in
+            DungeonSettlementMutation.recoverStamina(by: amount, maximum: Constants.maxStamina, in: &data)
+        }, completion: completion)
     }
 
-    private func saveInitialPosition(for userId: String) {
-        let positionRef = dbRef.child("storys").child(userId).child("position")
-        positionRef.setValue(self.userPosition) { error, _ in
-            if let error = error {
-                print("初期 position の保存に失敗しました: \(error.localizedDescription)")
-            } else {
-                print("初期 position をFirebaseに保存しました: \(self.userPosition)")
+    private func updateDungeon(for userID: String, change: @escaping (inout [String: Any]) -> Bool,
+                               completion: ((Bool) -> Void)? = nil) {
+        let reference = dbRef.child("storys").child(userID)
+        reference.runTransactionBlock({ current in
+            guard self.authManager.currentUserId == userID else { return .abort() }
+            // A cold cache must be compared with Firebase before using any progress values.
+            guard var data = current.value as? [String: Any] else { return .success(withValue: current) }
+            guard change(&data) else { return .abort() }
+            current.value = data
+            return .success(withValue: current)
+        }, andCompletionBlock: { error, committed, snapshot in
+            DispatchQueue.main.async {
+                completion?(error == nil && committed && snapshot?.value is [String: Any]
+                            && self.authManager.currentUserId == userID)
             }
-        }
+        }, withLocalEvents: false)
     }
-    
+
+    // MARK: - Dungeon Progress
+
+    private func observeDungeonProgress(for userID: String?) {
+        if let progressObservation {
+            progressObservation.reference.removeObserver(withHandle: progressObservation.handle)
+        }
+        progressObservation = nil
+        progressUserID = userID
+        initializingProgressForUserID = nil
+        recoveringStaminaForUserID = nil
+        activeMoveID = nil
+        rivalEncounterPosition = nil
+        showUserStoryAlert = false
+        showCoinAlert = false
+        isPositionFetched = false
+        isMoving = false
+        showMovementError = false
+        userPosition = 1
+        stamina = Constants.maxStamina
+        guard let userID else { return }
+
+        let reference = dbRef.child("storys").child(userID)
+        let handle = reference.observe(.value, with: { [weak self] snapshot in
+            DispatchQueue.main.async {
+                guard let self, self.progressUserID == userID, self.authManager.currentUserId == userID else { return }
+                let data = snapshot.value as? [String: Any]
+                if data?["position"] == nil || data?["stamina"] == nil {
+                    self.isPositionFetched = false
+                    self.initializeDungeonProgress(reference, for: userID)
+                    return
+                }
+                let position = ProgressionRewardMutation.integer(data?["position"], fallback: 0)
+                let stamina = ProgressionRewardMutation.integer(data?["stamina"], fallback: -1)
+                guard (1...Constants.finalFloor).contains(position), (0...Constants.maxStamina).contains(stamina) else {
+                    self.isPositionFetched = false
+                    return
+                }
+                if self.userPosition != position {
+                    withAnimation(self.isMoving ? .easeInOut(duration: 0.5) : nil) {
+                        self.userPosition = position
+                    }
+                }
+                if self.stamina != stamina {
+                    self.stamina = stamina
+                    self.refreshRecoveryCountdown()
+                }
+                if !self.isPositionFetched { self.isPositionFetched = true }
+            }
+        }, withCancel: { [weak self] _ in
+            DispatchQueue.main.async {
+                guard self?.authManager.currentUserId == userID else { return }
+                self?.isPositionFetched = false
+            }
+        })
+        progressObservation = (reference, handle)
+    }
+
+    private func initializeDungeonProgress(_ reference: DatabaseReference, for userID: String) {
+        guard initializingProgressForUserID != userID else { return }
+        initializingProgressForUserID = userID
+        reference.runTransactionBlock({ current in
+            guard self.authManager.currentUserId == userID,
+                  let data = DungeonSettlementMutation.initialize(current.value, maxStamina: Constants.maxStamina) else {
+                return .abort()
+            }
+            current.value = data
+            return .success(withValue: current)
+        }, andCompletionBlock: { _, _, _ in
+            DispatchQueue.main.async {
+                guard self.initializingProgressForUserID == userID else { return }
+                self.initializingProgressForUserID = nil
+            }
+        }, withLocalEvents: false)
+    }
+
 #if DEBUG
     /// Changes only the dungeon position, without spending stamina or recording steps.
     func setPositionForDebug(_ position: Int, completion: @escaping (Result<Void, Error>) -> Void) {
@@ -575,174 +525,38 @@ class PositionViewModel: ObservableObject {
         }
     }
 
-    /// ユーザーのポジションを増加させる
-    func incrementPosition() {
-        guard userPosition < Constants.finalFloor else { return }
-        guard let userId = AuthManager.shared.currentUserId else {
-            print("User is not logged in.")
+    func incrementPosition(from expectedPosition: Int, completion: ((Bool) -> Void)? = nil) {
+        guard isPositionFetched, !isMoving, expectedPosition == userPosition,
+              expectedPosition < Constants.finalFloor,
+              let userID = authManager.currentUserId, progressUserID == userID else {
+            completion?(false)
             return
         }
-        
-        // スタミナが十分か確認
         guard canEnterDungeon else {
             showStaminaAlert = true
+            completion?(false)
             return
         }
-        
-        let newPosition = min(userPosition + 1, Constants.finalFloor)
-        let previousPosition = userPosition
-        let previousStamina = stamina
-        let newStamina = self.stamina - dungeonStaminaCost
-        
-        // ローカルの状態を即時に更新し、アニメーションをトリガー
-        DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: 0.5)) { // アニメーションの調整
-                self.userPosition = newPosition
-                self.stamina = newStamina
-            }
-        }
-        
-        let storyRef = dbRef.child("storys").child(userId)
-        
-        // 複数のフィールドを同時に更新するためのデータ構造
-        let updates = [
-            "position": newPosition,
-            "stamina": newStamina
-        ] as [String : Any]
-        
-        // Firebase に位置とスタミナを同時に更新
-        storyRef.updateChildValues(updates) { error, _ in
-            if let error = error {
-                print("position と stamina の更新に失敗しました: \(error.localizedDescription)")
-                // 必要に応じてローカルの状態を元に戻す処理を追加
-                DispatchQueue.main.async {
-                    withAnimation {
-                        self.userPosition = previousPosition
-                        self.stamina = previousStamina
-                    }
-                }
-            } else {
-                print("position と stamina が更新されました: position=\(newPosition), stamina=\(newStamina)")
-                AuthManager.shared.recordDungeonStep(position: newPosition)
-                GuildManager.shared.recordDungeonStep()
-            }
-        }
-        refreshRecoveryCountdown()
-    }
 
-    func incrementUserPosition() {
-        guard userPosition < Constants.finalFloor else { return }
-        guard let userId = AuthManager.shared.currentUserId else {
-            print("User is not logged in.")
-            return
-        }
-        
-        // スタミナが十分か確認
-        guard canEnterDungeon else {
-            showStaminaAlert = true
-            return
-        }
-        
-        let newPosition = min(userPosition + 1, Constants.finalFloor)
-        let newStamina = self.stamina
-        
-        // ローカルの状態を即時に更新し、アニメーションをトリガー
-        DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: 0.5)) { // アニメーションの調整
-                self.userPosition = newPosition
-                self.stamina = newStamina
-            }
-        }
-        
-        let storyRef = dbRef.child("storys").child(userId)
-        
-        // 複数のフィールドを同時に更新するためのデータ構造
-        let updates = [
-            "position": newPosition,
-            "stamina": newStamina
-        ] as [String : Any]
-        
-        // Firebase に位置とスタミナを同時に更新
-        storyRef.updateChildValues(updates) { error, _ in
-            if let error = error {
-                print("position と stamina の更新に失敗しました: \(error.localizedDescription)")
-                // 必要に応じてローカルの状態を元に戻す処理を追加
-                DispatchQueue.main.async {
-                    withAnimation {
-                        self.userPosition = newPosition - 1
-                        self.stamina = newStamina
-                    }
-                }
-            } else {
-                print("position と stamina が更新されました: position=\(newPosition), stamina=\(newStamina)")
-                AuthManager.shared.recordDungeonStep(position: newPosition)
+        let moveID = UUID()
+        let cost = dungeonStaminaCost
+        activeMoveID = moveID
+        isMoving = true
+        updateDungeon(for: userID, change: { data in
+            DungeonSettlementMutation.move(from: expectedPosition, staminaCost: cost,
+                                           finalFloor: Constants.finalFloor, in: &data)
+        }, completion: { success in
+            guard self.activeMoveID == moveID else { return }
+            self.activeMoveID = nil
+            self.isMoving = false
+            if success {
+                AuthManager.shared.recordDungeonStep(position: expectedPosition + 1)
                 GuildManager.shared.recordDungeonStep()
-            }
-        }
-        refreshRecoveryCountdown()
-    }
-
-    /// スタミナを減少させる関数
-    func decreaseStamina(by amount: Int = 10) {
-        guard dungeonStaminaCost > 0 else { return }
-        guard let userId = authManager.currentUserId else {
-            print("ユーザーがログインしていません。")
-            return
-        }
-        
-        // スタミナが十分か確認
-        guard self.stamina >= amount else {
-            DispatchQueue.main.async {
-                self.showStaminaAlert = true
-            }
-            return
-        }
-        
-        let newStamina = self.stamina - amount
-        
-        // ローカルの状態を即時に更新し、アニメーションをトリガー
-        DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: 0.5)) { // アニメーションの調整
-                self.stamina = newStamina
-            }
-        }
-        
-        let storyRef = dbRef.child("storys").child(userId)
-        
-        // スタミナのみを更新するためのデータ構造
-        let updates = [
-            "stamina": newStamina
-        ] as [String : Any]
-        
-        // Firebase にスタミナを更新
-        storyRef.updateChildValues(updates) { error, _ in
-            if let error = error {
-                print("スタミナの更新に失敗しました: \(error.localizedDescription)")
-                // 必要に応じてローカルの状態を元に戻す処理を追加
-                DispatchQueue.main.async {
-                    withAnimation {
-                        self.stamina = newStamina + amount
-                    }
-                }
             } else {
-                print("スタミナが更新されました: stamina=\(newStamina)")
+                self.showMovementError = true
             }
-        }
-        refreshRecoveryCountdown()
-    }
-    
-    func saveLastActiveTimeToFirebase() {
-        guard let userId = authManager.currentUserId else { return }
-        let lastActiveRef = dbRef.child("storys").child(userId).child("lastActiveTime")
-        let currentTime = Date().timeIntervalSince1970 // Unixタイムスタンプとして保存
-        
-        lastActiveRef.setValue(currentTime) { error, _ in
-            if let error = error {
-                print("FirebaseへのlastActiveTimeの保存に失敗しました: \(error.localizedDescription)")
-            } else {
-                print("FirebaseにlastActiveTimeを保存しました")
-            }
-        }
+            completion?(success)
+        })
     }
 
     // saveLastActiveTime 関数を拡張してFirebaseにも保存
@@ -784,13 +598,6 @@ class PositionViewModel: ObservableObject {
 
     var currentChapter: DungeonChapterInfo {
         DungeonChapterInfo.current(for: userPosition)
-    }
-
-    var nextRecoveryText: String {
-        guard stamina < Constants.maxStamina else { return "FULL" }
-        let minutes = recoverySecondsRemaining / 60
-        let seconds = recoverySecondsRemaining % 60
-        return String(format: "%02d:%02d", minutes, seconds)
     }
 
     var battleWinStreak: Int {
@@ -857,23 +664,24 @@ class PositionViewModel: ObservableObject {
 
     private func refreshRecoveryCountdown(elapsedSinceLastActive: TimeInterval? = nil) {
         guard stamina < Constants.maxStamina else {
-            recoverySecondsRemaining = 0
+            recoveryCountdown.update(0)
             return
         }
 
+        let secondsRemaining = recoveryCountdown.secondsRemaining
         let remaining: Int
         if let elapsedSinceLastActive {
             let remainder = elapsedSinceLastActive.truncatingRemainder(dividingBy: Constants.staminaRecoveryInterval)
             remaining = remainder == 0
                 ? Int(Constants.staminaRecoveryInterval)
                 : max(Int(ceil(Constants.staminaRecoveryInterval - remainder)), 1)
-        } else if recoverySecondsRemaining > 0 && recoverySecondsRemaining <= Int(Constants.staminaRecoveryInterval) {
-            remaining = recoverySecondsRemaining
+        } else if secondsRemaining > 0 && secondsRemaining <= Int(Constants.staminaRecoveryInterval) {
+            remaining = secondsRemaining
         } else {
             remaining = Int(Constants.staminaRecoveryInterval)
         }
 
-        recoverySecondsRemaining = remaining
+        recoveryCountdown.update(remaining)
         startRecoveryCountdownTimerIfNeeded()
     }
 
@@ -884,14 +692,11 @@ class PositionViewModel: ObservableObject {
             .sink { [weak self] _ in
                 guard let self = self else { return }
                 guard self.stamina < Constants.maxStamina else {
-                    self.recoverySecondsRemaining = 0
+                    self.recoveryCountdown.update(0)
                     return
                 }
-                if self.recoverySecondsRemaining > 0 {
-                    self.recoverySecondsRemaining -= 1
-                } else {
-                    self.recoverySecondsRemaining = Int(Constants.staminaRecoveryInterval)
-                }
+                let seconds = self.recoveryCountdown.secondsRemaining
+                self.recoveryCountdown.update(seconds > 0 ? seconds - 1 : Int(Constants.staminaRecoveryInterval))
             }
     }
 
@@ -1107,8 +912,6 @@ struct StoryView: View {
     @State private var isTutorialStart: Bool = false
     @State private var csFlag: Bool = false
     @State private var downArrowPosition: CGPoint? = nil
-    @State private var shouldPresentMonsterQuizAfterDismiss = false
-    @State private var shouldPresentUserQuizAfterDismiss = false
     @Binding var isReturnActive: Bool
     @Binding var isPresented: Bool
     @State private var hasAppeared = false
@@ -1127,8 +930,7 @@ struct StoryView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ZStack {
-                    Image(backgroundImageName(for: currentVisiblePosition))
-                        .resizable()
+                    R2Artwork(backgroundImageName(for: currentVisiblePosition))
                         .overlay(Color.white.opacity(0.24))
                         .edgesIgnoringSafeArea(.all)
                         .transition(.opacity)
@@ -1145,6 +947,8 @@ struct StoryView: View {
                         // スクロールビュー
                         ScrollView {
                             PlatformsContainer(viewModel: viewModel, namespace: animationNamespace)
+                                .disabled(!viewModel.isPositionFetched || viewModel.isMoving)
+                                .allowsHitTesting(viewModel.isPositionFetched && !viewModel.isMoving)
                                 // The floor 300 boss rises above its platform. Include that
                                 // overhang in the scrollable content so its head stays visible.
                                 .padding(.top, 160)
@@ -1192,19 +996,23 @@ struct StoryView: View {
                             audioManager: audioManager,
                             viewModel: viewModel,
                             onStartBattle: {
-                                shouldPresentMonsterQuizAfterDismiss = true
+                                guard isPresented, !viewModel.showMonsterQuizList, !viewModel.showUserStoryQuiz else { return }
+                                viewModel.showMonsterQuizList = true
                             }
                         )
                     }
                     
-                    if viewModel.showUserStoryAlert {
+                    if viewModel.showUserStoryAlert, let user = viewModel.selectedUser,
+                       let expectedPosition = viewModel.rivalEncounterPosition {
                         StoryUserModalView(
                             viewModel: viewModel,
                             isPresented: $viewModel.showUserStoryAlert,
                             audioManager: audioManager,
-                            user: viewModel.selectedUser!,
+                            user: user,
+                            expectedPosition: expectedPosition,
                             onStartBattle: {
-                                shouldPresentUserQuizAfterDismiss = true
+                                guard isPresented, !viewModel.showMonsterQuizList, !viewModel.showUserStoryQuiz else { return }
+                                viewModel.showUserStoryQuiz = true
                             }
                         )
                     }
@@ -1322,18 +1130,6 @@ struct StoryView: View {
                 .onPreferenceChange(DownArrowPositionKey.self) { position in
                     self.downArrowPosition = position
                 }
-                .onChange(of: viewModel.showMonsterAlert) { isPresented in
-                    if !isPresented && shouldPresentMonsterQuizAfterDismiss {
-                        shouldPresentMonsterQuizAfterDismiss = false
-                        viewModel.showMonsterQuizList = true
-                    }
-                }
-                .onChange(of: viewModel.showUserStoryAlert) { isPresented in
-                    if !isPresented && shouldPresentUserQuizAfterDismiss {
-                        shouldPresentUserQuizAfterDismiss = false
-                        viewModel.showUserStoryQuiz = true
-                    }
-                }
                 .onAppear {
                     isDungeonVisible = true
                     authManager.startDungeonBattlePlayerPreload()
@@ -1361,8 +1157,7 @@ struct StoryView: View {
                     index = viewModel.userPosition
                     
                     // Firebase関連の処理
-                    if let userId = AuthManager.shared.currentUserId {
-                        viewModel.fetchUserStamina(for: userId)
+                    if AuthManager.shared.currentUserId != nil {
                         missionManager.fetchMissions { _ in }
                     }
                     
@@ -1407,9 +1202,6 @@ struct StoryView: View {
                 // userPosition が変更されたときにスクロール
                 .onChange(of: viewModel.userPosition) { newPosition in
                     currentVisiblePosition = newPosition
-                    if let userId = AuthManager.shared.currentUserId {
-                        viewModel.fetchUserStamina(for: userId)
-                    }
                     if initialScrollDone {
                         scrollToPosition(proxy: proxy, animated: false)
                     }
@@ -1417,6 +1209,11 @@ struct StoryView: View {
             }
         }
         .interactiveSwipeBackEnabled(isReturnActive, onBack: { isPresented = false })
+        .alert("ダンジョンを進めませんでした", isPresented: $viewModel.showMovementError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("通信状態と現在のマスを確認して、もう一度お試しください。")
+        }
         .onChange(of: isPresented) { presented in
             if !presented { authManager.stopDungeonBattlePlayerPreload() }
         }
@@ -1505,6 +1302,11 @@ struct StoryView: View {
 
 
             Spacer(minLength: 0)
+
+            if !viewModel.isPositionFetched || viewModel.isMoving {
+                ProgressView(viewModel.isMoving ? "保存中" : "進捗を読み込み中")
+                    .font(.caption)
+            }
 
             StoryInlineStatusChip(
                 iconName: "bolt.fill",
@@ -3267,7 +3069,6 @@ struct PlatformsContainer: View {
                                     paddingMonster: platformData.paddingMonster ?? EdgeInsets(),
                                     paddingTreasure: platformData.paddingTreasure ?? EdgeInsets(),
                                     userPosition: viewModel.userPosition,
-                                    onArrowTap: (platformData.position == viewModel.userPosition + 1) ? { viewModel.incrementPosition() } : nil,
                                     namespace: namespace,
                                     treasure: platformData.treasure ?? 0,
                                     monster: platformData.monster ?? 0,
@@ -3331,7 +3132,6 @@ struct PlatformView: View {
     let paddingMonster: EdgeInsets?
     let paddingTreasure: EdgeInsets?
     let userPosition: Int
-    let onArrowTap: (() -> Void)?
     let treasure: Int?
     let monster: Int?
     let boss: Int?
@@ -3400,7 +3200,7 @@ struct PlatformView: View {
         isWidePlatform ? 400 : 80
     }
 
-    init(imageName: String, position: Int, padding: EdgeInsets = EdgeInsets(), padding1: EdgeInsets? = nil, paddingMonster: EdgeInsets? = nil, paddingTreasure: EdgeInsets? = nil, userPosition: Int, onArrowTap: (() -> Void)? = nil, namespace: Namespace.ID, treasure: Int? = 0, monster: Int? = 0, boss: Int? = 0, viewModel: PositionViewModel) {
+    init(imageName: String, position: Int, padding: EdgeInsets = EdgeInsets(), padding1: EdgeInsets? = nil, paddingMonster: EdgeInsets? = nil, paddingTreasure: EdgeInsets? = nil, userPosition: Int, namespace: Namespace.ID, treasure: Int? = 0, monster: Int? = 0, boss: Int? = 0, viewModel: PositionViewModel) {
 //        self.imageName = imageName
         self.position = position
         self.padding = padding
@@ -3408,7 +3208,6 @@ struct PlatformView: View {
         self.paddingMonster = paddingMonster
         self.paddingTreasure = paddingTreasure
         self.userPosition = userPosition
-        self.onArrowTap = onArrowTap
         self.namespace = namespace
         self.treasure = treasure
         self.monster = monster
@@ -3504,6 +3303,7 @@ struct PlatformView: View {
                                                         audioManager.playSound()
                                                         if viewModel.canEnterDungeon {
                                                             viewModel.selectedUser = otherUser.user
+                                                            viewModel.rivalEncounterPosition = position - 1
                                                             viewModel.showUserStoryAlert = true
                                                         } else {
                                                             viewModel.showStaminaAlert = true
@@ -3694,10 +3494,7 @@ struct PlatformView: View {
     func handleDownArrowTap() {
         if viewModel.canEnterDungeon {
             if let treasure = treasure, treasure != 0 {
-                audioManager.playTittleSound()
-                viewModel.coin = treasure
-                viewModel.showCoinAlert = true
-                onArrowTap?()
+                handleTreasureTap(treasure: treasure)
                 return
             }
             if let boss = boss, boss != 0 {
@@ -3714,14 +3511,15 @@ struct PlatformView: View {
             }
             print("monster      :\(String(describing: monster))")
             if let otherUser = otherUser, treasure == 0, boss == 0, monster == 0 {
-                viewModel.showUserStoryAlert = true
                 viewModel.selectedUser = otherUser.user
+                viewModel.rivalEncounterPosition = position - 1
+                viewModel.showUserStoryAlert = true
             } else {
                 print("handleDownArrowTap()")
                 if let monster = monster, monster == 0, let boss = boss, boss == 0 {
                     audioManager.playSound()
                     triggerHaptic()
-                    onArrowTap?()
+                    viewModel.incrementPosition(from: position - 1)
                 }
             }
         } else {
@@ -3730,15 +3528,12 @@ struct PlatformView: View {
     }
     
     func handleTreasureTap(treasure: Int) {
-        if viewModel.canEnterDungeon {
-            if position == userPosition + 1 {
-                audioManager.playTittleSound()
-                viewModel.coin = treasure
-                viewModel.showCoinAlert = true
-                onArrowTap?()
-            }
-        } else {
-            viewModel.showStaminaAlert = true
+        guard position == userPosition + 1 else { return }
+        viewModel.incrementPosition(from: position - 1) { success in
+            guard success else { return }
+            audioManager.playTittleSound()
+            viewModel.coin = treasure
+            viewModel.showCoinAlert = true
         }
     }
     

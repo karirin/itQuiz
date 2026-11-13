@@ -245,7 +245,7 @@ struct ChangeNameView: View {
                                 if let saveName {
                                     saveName(name, completion)
                                 } else {
-                                    authManager.updateUserName(userName: name, completion: completion)
+                                    authManager.registerUserName(name, completion: completion)
                                 }
                             }) {
                                 HStack(spacing: 10) {
@@ -315,7 +315,7 @@ struct ChangeNameView: View {
         .alert(isPresented: $showAlert) {
             Alert(
                 title: Text(didSave ? "完了" : "登録できませんでした"),
-                message: Text(didSave ? "名前が登録されました" : "通信状態を確認して、もう一度お試しください。"),
+                message: Text(didSave ? "名前が登録されました" : "通信状態や登録済みの名前をホームでご確認ください。"),
                 dismissButton: .default(Text("OK")) {
                     guard didSave else { return }
                     onNameSaved?(nameSave.submittedName ?? trimmedUserName)

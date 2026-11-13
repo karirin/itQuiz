@@ -26,21 +26,30 @@ struct TopView: View {
     private let storyViewModel = PositionViewModel.shared
     @Environment(\.scenePhase) var scenePhase
     @EnvironmentObject private var connectivity: ConnectivityMonitor
-    @State private var selectedTab: MainTab = .home
+    @State private var selectedTab: MainTab = {
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-R2QAOpenCompanions") { return .companions }
+#endif
+        return .home
+    }()
+    @State private var isRankedLeaguePresented = false
     @ObservedObject private var learningTour = InitialLearningTour.shared
 
     var body: some View {
         ZStack{
                 Image("背景")
                                 .resizable()
-            VStack {
+            VStack(spacing: 0) {
                 TabView(selection: $selectedTab) {
                     HStack{
-                            ContentView()
-                                .environment(\.isOtomoTabActive, selectedTab == .home)
-                                .background(Color("sky"))
+                            ContentView(
+                                openAnalysis: { selectedTab = .analysis },
+                                onRankedLeaguePresentationChanged: { isRankedLeaguePresented = $0 }
+                            )
+                            .environment(\.isOtomoTabActive, selectedTab == .home)
+                            .background(Color("sky"))
                         }
-                    
+                        .toolbar(.hidden, for: .tabBar)
                         .tabItem {
                             Image(systemName: "house")
                                 .padding()
@@ -58,6 +67,7 @@ struct TopView: View {
                             )
                         }
                         .navigationViewStyle(.stack)
+                            .toolbar(.hidden, for: .tabBar)
                             .tabItem {
                                 Image(systemName: "book.fill")
                                 Text("学習モード")
@@ -71,19 +81,21 @@ struct TopView: View {
                             ),
                             isTabRoot: true
                         )
+                        .toolbar(.hidden, for: .tabBar)
                         .tabItem {
                             Label("苦手克服", systemImage: "checkmark.seal.fill")
                         }
                         .tag(MainTab.weakness)
 
                         Group {
-                            if connectivity.isConnected {
+                            if connectivity.isConnected || R2ArtworkCatalog.isPrototype {
                                 AvatarListView(isPresenting: $isPresentingAvatarList)
                                     .environment(\.isOtomoTabActive, selectedTab == .companions)
                             } else {
                                 OfflineUnavailableView(featureName: "おとも一覧")
                             }
                         }
+                            .toolbar(.hidden, for: .tabBar)
                             .tabItem {
                                 Image(systemName: "square.grid.2x2")
                                 Text("おとも一覧")
@@ -96,6 +108,7 @@ struct TopView: View {
                             OfflineUnavailableView(featureName: "分析")
                         }
                     }
+                            .toolbar(.hidden, for: .tabBar)
                             .tabItem {
                                 Image(systemName: "chart.pie")
                                 Text("分析")
@@ -104,19 +117,19 @@ struct TopView: View {
                     ZStack {
                         SettingView()
                     }
+                    .toolbar(.hidden, for: .tabBar)
                     .tabItem {
                         Image(systemName: "gearshape.fill")
                         Text("設定")
                     }
                     .tag(MainTab.settings)
                 }
-                // 6項目を常に表示するため、標準バーを隠して共通のバーを使う。
-                .toolbar(.hidden, for: .tabBar)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !learningTour.isActive {
-                MainTabBar(selection: $selectedTab)
+                // 各タブで標準バーを隠し、6項目を常に表示する共通バーを使う。
+                // タブを画面本体と分け、遷移先がセーフエリアを無視しても
+                // 復習の「わからない・解説を見る」ボタンに重ならないようにする。
+                if !learningTour.isActive && !(selectedTab == .home && isRankedLeaguePresented) {
+                    MainTabBar(selection: $selectedTab)
+                }
             }
         }
         .onAppear {
@@ -133,7 +146,8 @@ struct TopView: View {
              }
         }
         .onChange(of: connectivity.isConnected) { isConnected in
-            if !isConnected && (selectedTab == .companions || selectedTab == .analysis) {
+            if !isConnected && (selectedTab == .analysis
+                || (selectedTab == .companions && !R2ArtworkCatalog.isPrototype)) {
                 selectedTab = .home
             }
         }

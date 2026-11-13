@@ -25,6 +25,7 @@ struct StoryMonsterModalView: View {
     @State private var scale: CGFloat = 0.85
     @State private var opacity: Double = 0
     @State private var monsterScale: CGFloat = 0.8
+    @State private var isClosing = false
 
     private var rewardPreview: [InventoryReward] {
         DungeonRewardPlanner.battleRewards(for: monsterName)
@@ -290,27 +291,26 @@ struct StoryMonsterModalView: View {
     }
     
     private func startBattle() {
-        generateHapticFeedback()
-        audioManager.playKetteiSound()
-        withAnimation(.easeOut(duration: 0.2)) {
-            scale = 0.85
-            opacity = 0
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            isPresented = false
-            onStartBattle()
-        }
+        closeEncounter(startingBattle: true)
     }
     
     private func dismissModal() {
+        closeEncounter(startingBattle: false)
+    }
+
+    private func closeEncounter(startingBattle: Bool) {
+        guard isPresented, !isClosing else { return }
+        isClosing = true
         generateHapticFeedback()
-        audioManager.playCancelSound()
+        if startingBattle { audioManager.playKetteiSound() } else { audioManager.playCancelSound() }
         withAnimation(.easeOut(duration: 0.2)) {
             scale = 0.85
             opacity = 0
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard isPresented else { return }
             isPresented = false
+            if startingBattle { onStartBattle() }
         }
     }
 }

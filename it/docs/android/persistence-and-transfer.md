@@ -32,8 +32,8 @@
 | 個人ミッション | `missions/{uid}` | 定義、進捗、達成・受取済み、リセット日時を復元 | [ミッション][missions] |
 | フレンド関係・申請・コード | `friends`、`friendRequests`、`sentFriendRequests`、`friendCodes`、`users/{uid}/friendCode` | 既存UIDの関係と索引を再利用 | [フレンド][friends] |
 | あいさつ・応援・助っ人・紹介 | `friendGreetings`、`friendCheers`、`friendCheerHistory`、`helperUsage`、`helperThanks`、`helperHistory`、`referralInvites` | 日別制限と受取履歴を共有。選択中助っ人のメモリ状態とは分ける | [フレンド][friends]・[サーバー][functions] |
-| 対戦 | `battles/{battleId}`、`userBattles/{uid}`、`battleUsage/{uid}/{day}/{opponentId}` | 対戦状態・参加権・期限を再取得。クライアントの古い結果で再確定しない | [対戦][battle] |
-| 週間リーグ | `leagueProfiles`、`leagueGroups`、`leagueQueues`、`leaguePointReceipts`、`leagueActivity`、`leagueResults` | シーズン・グループ・ポイント受領記録・報酬を共用 | [リーグ][league]・[サーバー][functions] |
+| リーグ戦 | Firestoreの `rankedLeaguePlayers/{uid}`。クライアントは認証済みの `rankedLeague` APIを使用 | 累積LP、ランク、最後の対戦結果、直近の防衛戦での減点を取得する。未終了の対戦が残っている場合は、ロビーを開いた時点で途中離脱による敗北を確定する | [リーグ][league]・[サーバー][league-server] |
+| 旧週間リーグ報酬 | `leagueResults/{uid}/{season}` と `users/{uid}/leagueRewardClaims` | 確定済み報酬を `rankedLeague` APIで1度だけ受け取る | [サーバー][league-server] |
 | ギルド | `userGuild/{uid}`、`guilds/{guildId}`、`guildIndex`、`guildInviteCodes` | 所属・権限・共有HP・ミッション・成長・報酬を共用 | [ギルド][guild] |
 | ゲリラボス | `activeRaid` | 現在のボスと参加状態を取得。端末バックアップで過去のボスを復元しない | [ゲリラ][raid] |
 | 通知トークン | `pushTokens/{uid}/{tokenHash}` | Android端末で新しく登録。iOSトークンはコピーしない | [通知][push] |
@@ -87,9 +87,9 @@
 | `JSONEncoder()` のDate既定値を使うコース・端末JSON | 2001年1月1日UTCからの秒 | 旧Date値は `(value + 978307200) × 1000` でUnixミリ秒へ。既存 `weaknessCoursesV1` へ書くときは逆変換 |
 | ミッションのリセット保存値 | ISO 8601文字列 | オフセットを含めて解析し、既存書込形式を維持 |
 | 今日の問題・無料復習枠・学習集計 | 端末のローカル日付を使う箇所がある | 当面は既存仕様を維持。新設セッションは `dayKey` と `timeZoneId` を保存 |
-| フレンド操作・対戦回数 | 現行はローカルタイムゾーンの `yyyyMMdd` | iOS互換を維持。UTCの日付へ勝手に置換しない |
+| フレンド操作 | 現行はローカルタイムゾーンの `yyyyMMdd` | iOS互換を維持。UTCの日付へ勝手に置換しない |
 | 個人ミッション | 現行は端末Calendarの日次・月曜週次 | ギルド・リーグの境界とは分ける |
-| 週間リーグ | 日本時間の月曜4時で週が変わる。サーバー時刻差を利用 | 同一シーズンIDと週境界を共有 |
+| リーグ戦 | LPは期間でリセットされず、防衛敗北で減る | 同じランク基準と現在のLPをサーバーから取得 |
 | ギルドの日次と週次 | 日本時間5時で日付、月曜5時で週が変わる | リーグとは別の計算関数を使う |
 
 Dateの変換は基準環境で `Date(timeIntervalSince1970: 978307200)` が `JSONEncoder` により `0` と保存されることを確認した。既定のDate戦略はAppleの[JSONEncoder資料](https://developer.apple.com/documentation/foundation/jsonencoder/dateencodingstrategy-swift.property)にも記載されている。根拠：[コースCodec][codec]、[復習予定][review-schedule]、[認証][auth]、[個人ミッション][missions]、[リーグ][league]、[ギルド][guild]。
@@ -317,8 +317,8 @@ AndroidのFCM登録には `platform=android`、パッケージ識別子、アプ
 [missions]: ../../MissionManager.swift
 [friends]: ../../Managers/FriendManager.swift
 [functions]: ../../../functions/index.js
-[battle]: ../../Managers/BattleManager.swift
-[league]: ../../Ranking/WeeklyLeagueService.swift
+[league]: ../../Ranking/RankedLeagueService.swift
+[league-server]: ../../../functions/ranked-league.js
 [guild]: ../../Managers/GuildManager.swift
 [raid]: ../../Guerrilla/GuerrillaManager.swift
 [push]: ../../App/PushNotificationService.swift

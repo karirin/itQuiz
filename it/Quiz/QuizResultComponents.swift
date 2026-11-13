@@ -47,6 +47,35 @@ private extension Font {
     }
 }
 
+struct OtomoExperienceResultCard: View {
+    let award: OtomoExperienceAward
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(otomo: award.name)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 42, height: 42)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("オトモ経験値")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(award.name)
+                    .font(.subheadline.bold())
+            }
+            Spacer(minLength: 8)
+            Text("+\(award.experience) EXP")
+                .font(.resultRounded(16))
+                .foregroundStyle(ResultPalette.expText)
+                .monospacedDigit()
+        }
+        .padding(14)
+        .background(ResultPalette.card, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Navigation and premium plan
 
 struct ResultNavigationBar: View {
@@ -850,7 +879,9 @@ private struct ResultReportPreview: View {
             .padding(.horizontal, 4)
             ScrollView {
                 ResultReportContent(results: results, duration: 168, experience: 70, coins: 35) {
-                    EmptyView()
+                    if let award = QuizResult.otomoAward(name: "ネッキー", results: results) {
+                        OtomoExperienceResultCard(award: award)
+                    }
                 }
             }
         }

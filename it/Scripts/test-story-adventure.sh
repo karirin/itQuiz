@@ -6,6 +6,9 @@ trap 'rm -rf "$ADVENTURE_TEST_DIR"' EXIT HUP INT TERM
 xcrun swiftc \
   "$ADVENTURE_APP_ROOT/Story/AdventureWorld.swift" \
   "$ADVENTURE_APP_ROOT/Story/AdventureStory.swift" \
+  "$ADVENTURE_APP_ROOT/Quiz/OtomoSkill.swift" \
+  "$ADVENTURE_APP_ROOT/Quiz/OtomoBattle.swift" \
+  "$ADVENTURE_APP_ROOT/Quiz/OtomoProgress.swift" \
   "$ADVENTURE_APP_ROOT/Story/AdventureProgress.swift" \
   "$ADVENTURE_APP_ROOT/Tests/AdventureProgressTests.swift" \
   -o "$ADVENTURE_TEST_DIR/adventure-tests"
@@ -13,6 +16,9 @@ xcrun swiftc \
 xcrun swiftc -D DEBUG \
   "$ADVENTURE_APP_ROOT/Story/AdventureWorld.swift" \
   "$ADVENTURE_APP_ROOT/Story/AdventureStory.swift" \
+  "$ADVENTURE_APP_ROOT/Quiz/OtomoSkill.swift" \
+  "$ADVENTURE_APP_ROOT/Quiz/OtomoBattle.swift" \
+  "$ADVENTURE_APP_ROOT/Quiz/OtomoProgress.swift" \
   "$ADVENTURE_APP_ROOT/Story/AdventureProgress.swift" \
   "$ADVENTURE_APP_ROOT/Tests/AdventureProgressTests.swift" \
   -o "$ADVENTURE_TEST_DIR/adventure-debug-tests"

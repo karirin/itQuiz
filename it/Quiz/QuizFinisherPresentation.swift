@@ -45,6 +45,7 @@ private struct QuizFinisherPresentationModifier: ViewModifier {
     let impact: QuizAttackImpact?
     let avatarName: String
     let isEnabled: Bool
+    let shakesBattleContent: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -64,10 +65,19 @@ private struct QuizFinisherPresentationModifier: ViewModifier {
         .init(id: impact?.id, enabled: isEnabled && scenePhase == .active, reduceMotion: reduceMotion)
     }
 
+    @ViewBuilder
+    private func cameraContent(_ content: Content) -> some View {
+        if shakesBattleContent {
+            content
+                .modifier(QuizFinisherCameraEffect(progress: cameraProgress,
+                                                  strength: reduceMotion ? 0 : (presentedImpact?.comboStrength ?? 0)))
+        } else {
+            content
+        }
+    }
+
     func body(content: Content) -> some View {
-        content
-            .modifier(QuizFinisherCameraEffect(progress: cameraProgress,
-                                              strength: reduceMotion ? 0 : (presentedImpact?.comboStrength ?? 0)))
+        cameraContent(content)
             .overlay {
                 if let presentedImpact {
                     QuizFinisherCutInView(impact: presentedImpact, avatarName: avatarName,
@@ -92,9 +102,11 @@ private struct QuizFinisherPresentationModifier: ViewModifier {
                     try Task.checkCancellation()
                     if !reduceMotion {
                         UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 1)
-                        cameraProgress = 0
-                        withAnimation(.linear(duration: QuizFinisherChoreography.shakeDuration(strength: impact.comboStrength))) {
-                            cameraProgress = 1
+                        if shakesBattleContent {
+                            cameraProgress = 0
+                            withAnimation(.linear(duration: QuizFinisherChoreography.shakeDuration(strength: impact.comboStrength))) {
+                                cameraProgress = 1
+                            }
                         }
                     }
                     try await Task.sleep(nanoseconds: 160_000_000)
@@ -118,8 +130,10 @@ private struct QuizFinisherPresentationModifier: ViewModifier {
 }
 
 extension View {
-    func quizFinisherPresentation(impact: QuizAttackImpact?, avatarName: String, isEnabled: Bool = true) -> some View {
-        modifier(QuizFinisherPresentationModifier(impact: impact, avatarName: avatarName, isEnabled: isEnabled))
+    func quizFinisherPresentation(impact: QuizAttackImpact?, avatarName: String, isEnabled: Bool = true,
+                                 shakesBattleContent: Bool = true) -> some View {
+        modifier(QuizFinisherPresentationModifier(impact: impact, avatarName: avatarName,
+                                                  isEnabled: isEnabled, shakesBattleContent: shakesBattleContent))
     }
 }
 

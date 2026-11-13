@@ -4,6 +4,7 @@ import SwiftUI
 final class InitialLearningTour: ObservableObject {
     static let shared = InitialLearningTour()
     static let completedKey = "onboarding.hasCompletedLearningTour"
+    private static let skippedKey = "onboarding.skippedAutomaticLearningTour"
 
     enum Exit { case home, continueLearning }
     @Published private(set) var progress = InitialLearningTourProgress()
@@ -16,11 +17,15 @@ final class InitialLearningTour: ObservableObject {
     var needsPresentation: Bool {
         let defaults = UserDefaults.standard
         return defaults.bool(forKey: "onboarding.offersInitialPractice")
-            && defaults.bool(forKey: "growth.analytics.initialDiagnosticCompleted") && !hasCompleted
+            && defaults.bool(forKey: "growth.analytics.initialDiagnosticCompleted") && !defaults.bool(forKey: Self.skippedKey) && !hasCompleted
+    }
+
+    func skipAutomaticPresentation() {
+        UserDefaults.standard.set(true, forKey: Self.skippedKey)
     }
 
     func start() {
-        guard !hasCompleted else { return }
+        guard !hasCompleted, !UserDefaults.standard.bool(forKey: Self.skippedKey) else { return }
         exit = .home
         pendingExit = nil
         progress.start()

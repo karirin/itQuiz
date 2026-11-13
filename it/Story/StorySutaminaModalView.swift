@@ -17,6 +17,7 @@ struct StoryRecoveryQuestion: Identifiable {
 struct StorySutaminaModalView: View {
     @StateObject var reward = Reward(placement: .story)
     @ObservedObject var viewModel: PositionViewModel
+    @ObservedObject private var recoveryCountdown: DungeonRecoveryCountdown
     @ObservedObject var audioManager = AudioManager.shared
     @ObservedObject var authManager = AuthManager.shared
     @Binding var isPresented: Bool
@@ -29,6 +30,16 @@ struct StorySutaminaModalView: View {
     @State private var showStudyResult = false
     @State private var usedPotionMessage = ""
     @State private var showPotionAlert = false
+
+    init(viewModel: PositionViewModel, isPresented: Binding<Bool>) {
+        self.viewModel = viewModel
+        self.recoveryCountdown = viewModel.recoveryCountdown
+        self._isPresented = isPresented
+    }
+
+    private var nextRecoveryText: String {
+        viewModel.stamina < PositionViewModel.Constants.maxStamina ? recoveryCountdown.formattedTime : "FULL"
+    }
 
     private let studyRecoveryCooldownKey = "story.studyRecovery.lastUsedAt"
 
@@ -79,7 +90,7 @@ struct StorySutaminaModalView: View {
                         .font(.system(size: 28, weight: .bold))
                         .foregroundColor(.white)
 
-                    Text("次の自然回復まで \(viewModel.nextRecoveryText)\n待つ間も、短い復習やアイテムで冒険を続けられます")
+                    Text("次の自然回復まで \(nextRecoveryText)\n待つ間も、短い復習やアイテムで冒険を続けられます")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(.white.opacity(0.84))
                         .multilineTextAlignment(.center)

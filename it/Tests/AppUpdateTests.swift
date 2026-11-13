@@ -43,10 +43,15 @@ struct AppUpdateTests {
         let nextYear = date("2027-10-11T00:00:00+09:00")
         let nextHalloween = next(nextYear, read: releaseRead, presented: presented)!
         assert(nextHalloween.id != halloween.id)
-        let festivalStart = date("2026-11-24T00:00:00+09:00")
+        let festivalStart = date("2026-11-17T00:00:00+09:00")
+        assert(next(festivalStart.addingTimeInterval(-1), read: releaseRead) == nil)
         let festival = next(festivalStart, read: releaseRead)!
         assert(festival.title.contains(LimitedGachaEvent.divineFestival.title))
+        assert(festival.features.contains { $0.message == "11月17日〜11月30日 23:59（日本時間）" })
         assert(festival.features.contains { $0.message.contains("2000コイン") })
+        let oldFestivalStart = date("2026-11-24T00:00:00+09:00")
+        let oldFestivalID = "limited-gacha-divineFestival-\(Int64(oldFestivalStart.timeIntervalSince1970))"
+        assert(festival.id == oldFestivalID)
         let festivalPresented = AppUpdateReadState.markingRead(festival.id, in: presented)
         assert(next(date("2026-11-30T23:59:59+09:00"), read: releaseRead, presented: festivalPresented) == nil)
         assert(next(date("2026-12-01T00:00:00+09:00"), read: releaseRead, presented: festivalPresented)?.id != festival.id)

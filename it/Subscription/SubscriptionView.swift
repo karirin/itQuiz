@@ -45,6 +45,7 @@ final class AppState: ObservableObject {
         debugSubscriptionOverride = defaults.object(forKey: Self.debugSubscriptionKey) as? Bool
         applySubscriptionState()
 #endif
+        guard !IsolatedReviewCapture.isEnabled else { return }
         transactionListenerTask = observeTransactionUpdates()
         Task {
             await refreshSubscriptionState()
@@ -56,6 +57,7 @@ final class AppState: ObservableObject {
     }
 
     func refreshSubscriptionState() async {
+        guard !IsolatedReviewCapture.isEnabled else { return }
         do {
             let subscribed = try await isSubscribed()
             purchasedSubscription = subscribed
@@ -223,6 +225,7 @@ class SubscriptionViewModel: ObservableObject {
 
     /// 初回は一度だけ自動再試行し、それでも取得できない場合はUIから再試行できる状態にする。
     func loadProducts() async {
+        guard !IsolatedReviewCapture.isEnabled else { return }
         guard productLoadState != .loading, productLoadState != .loaded else { return }
 
         productLoadState = .loading
@@ -369,6 +372,7 @@ func updateSubscriptionStatus() async {
 
 
 func purchase(product: Product) async throws -> StoreKit.Transaction  {
+    guard !IsolatedReviewCapture.isEnabled else { throw SubscribeError.purchaseNotAllowed }
     print("purchase1")
     // Product.PurchaseResultの取得
     let purchaseResult: Product.PurchaseResult
@@ -421,7 +425,8 @@ func purchase(product: Product) async throws -> StoreKit.Transaction  {
 }
 
 func observeTransactionUpdates() -> Task<Void, Never> {
-    Task(priority: .background) {
+    guard !IsolatedReviewCapture.isEnabled else { return Task {} }
+    return Task(priority: .background) {
         for await verificationResult in Transaction.updates {
             guard case .verified(let transaction) = verificationResult else {
                 continue

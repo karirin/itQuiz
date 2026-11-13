@@ -111,7 +111,9 @@ final class GuildManager {
     func recordDungeonStep() {}
 }
 '''
+swift += (ROOT / 'Quiz/OtomoProgress.swift').read_text()
 swift += (ROOT / 'Quiz/ProgressionReward.swift').read_text()
+swift += declaration(auth, 'struct Avatar:') + '\n'
 swift += r'''
 final class AuthManager {
     static let shared = AuthManager()
@@ -123,9 +125,13 @@ final class AuthManager {
     var publishedProgressionRewards = Set<String>()
     var titles: [String] = []
     var tickets = 0
+    var publishedOtomoAwards: [OtomoExperienceAward] = []
     func intValue(from value: Any?) -> Int { ProgressionRewardMutation.integer(value) }
     func setInventoryCount(_ value: Int, for type: InventoryItemType) { tickets = value }
     func saveTitleForUser(userId: String, title: String) { titles.append(title) }
+    func publishOtomoExperience(for award: OtomoExperienceAward, in data: [String: Any], userID: String) {
+        publishedOtomoAwards.append(award)
+    }
     func recordDungeonStep(position: Int) {}
 '''
 for marker in ['func enqueueQuizReward(', 'private func submitProgressionReward(',
@@ -205,8 +211,9 @@ let uid = auth.currentUserId!
 let userPath = "/users/" + uid
 let storyPath = "/storys/" + uid
 func state(_ path: String, _ key: String) -> Int { ProgressionRewardMutation.integer(db.values[path]?[key]) }
-func reward(_ id: String, xp: Int = 0, coins: Int = 0, items: [InventoryReward] = []) -> ProgressionReward {
-    ProgressionReward(id: id, userID: uid, experience: xp, coins: coins, items: items)!
+func reward(_ id: String, xp: Int = 0, coins: Int = 0, items: [InventoryReward] = [],
+            otomoAward: OtomoExperienceAward? = nil) -> ProgressionReward {
+    ProgressionReward(id: id, userID: uid, experience: xp, coins: coins, items: items, otomoAward: otomoAward)!
 }
 func commit(_ reward: ProgressionReward) -> Bool {
     var result = false
@@ -254,7 +261,24 @@ auth.currentUserId = uid
 // Durable outbox survives a fresh defaults instance and remains partitioned by UID.
 let suite = "ProgressionTests-" + UUID().uuidString
 let defaults = UserDefaults(suiteName: suite)!
-let queued = reward("queued", xp: 20, coins: 30)
+let legacy = """
+{"id":"legacy","userID":"player","experience":0,"coins":1,"items":[]}
+"""
+check((try! JSONDecoder().decode(ProgressionReward.self, from: Data(legacy.utf8))).otomoAward == nil,
+      "old queued awards still decode")
+let legacyAvatar = """
+{"name":"ネッキー","attack":20,"health":20,"usedFlag":1,"count":2}
+"""
+let starter = try! JSONDecoder().decode(Avatar.self, from: Data(legacyAvatar.utf8))
+check(starter.otomoProgress.level == 1 && starter.effectiveHealth == 20 && starter.count == 2,
+      "old cached avatars start at level one with their original stats")
+let otomo = OtomoExperienceAward(name: "ネッキー", experience: 10)!
+let queued = reward("queued", xp: 20, coins: 30, otomoAward: otomo)
+db.values[userPath]?["avatars"] = [
+    "original": ["name": "ネッキー", "usedFlag": 0, "otomoExperience": 95],
+    "duplicate": ["name": "ネッキー", "usedFlag": 0, "count": 3],
+    "equipped": ["name": "タマ", "usedFlag": 1]
+]
 check(ProgressionRewardOutbox.enqueue(queued, defaults: defaults), "offline enqueue succeeds")
 check(ProgressionRewardOutbox.enqueue(queued, defaults: defaults), "duplicate enqueue succeeds")
 check(!ProgressionRewardOutbox.enqueue(reward("queued", xp: 99), defaults: defaults), "cannot alter an in-flight reward")
@@ -265,6 +289,24 @@ check(commit(queued), "reconnected upload succeeds")
 let coinsOnce = auth.money
 check(commit(queued), "lost acknowledgement retries safely")
 check(auth.money == coinsOnce, "lost acknowledgement cannot double award")
+let owned = db.values[userPath]?["avatars"] as! [String: [String: Any]]
+check(owned["original"]?["otomoExperience"] as? Int == 105 && owned["duplicate"]?["otomoExperience"] as? Int == 105,
+      "replayed XP applies once to the participating companion, including legacy duplicate rows")
+check(owned["equipped"]?["otomoExperience"] == nil && owned["duplicate"]?["count"] as? Int == 3,
+      "switching companions or owning copies does not change XP attribution")
+check(auth.publishedOtomoAwards.last == otomo, "confirmed XP reaches the roster")
+auth.commitProgressionReward(reward("otomo-A", otomoAward: otomo)) { check($0, "first companion award commits") }
+auth.commitProgressionReward(reward("otomo-B", otomoAward: otomo)) { check($0, "second companion award commits") }
+db.drain()
+check((db.values[userPath]?["avatars"] as? [String: [String: Any]])?["original"]?["otomoExperience"] as? Int == 125,
+      "concurrent companion awards add to the latest saved XP")
+check(OtomoProgress(experience: 99).level == 1 && OtomoProgress(experience: 100).level == 2,
+      "first level requires 100 XP")
+let maxAward = OtomoExperienceAward(name: "ネッキー", experience: OtomoProgress.maximumExperience)!
+check(commit(reward("maximum", otomoAward: maxAward)), "maximum growth commits")
+let capped = (db.values[userPath]?["avatars"] as? [String: [String: Any]])?["original"]?["otomoExperience"] as? Int
+check(capped == OtomoProgress.maximumExperience && OtomoProgress(experience: capped ?? 0).level == 50,
+      "XP and level stop at the cap")
 ProgressionRewardOutbox.acknowledge(queued, defaults: relaunched)
 check(ProgressionRewardOutbox.pending(userID: uid, defaults: defaults).isEmpty, "only success removes pending reward")
 defaults.removePersistentDomain(forName: suite)
