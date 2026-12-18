@@ -1,0 +1,1513 @@
+{
+  "exam": "応用情報技術者試験",
+  "topics": [
+    {
+      "id": "ap_amdahl",
+      "title": "アムダールの法則",
+      "category": "基礎理論",
+      "main": {
+        "file": "ap_amdahl.mp4",
+        "seconds": 84.9
+      },
+      "shorts": [
+        {
+          "file": "ap_amdahl_short1.mp4",
+          "title": "一部だけ速くすると？",
+          "seconds": 26.8
+        },
+        {
+          "file": "ap_amdahl_short2.mp4",
+          "title": "アムダールの法則の上限",
+          "seconds": 25.5
+        },
+        {
+          "file": "ap_amdahl_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.6
+        }
+      ]
+    },
+    {
+      "id": "ap_cpi",
+      "title": "CPIとMIPS",
+      "category": "コンピュータ",
+      "main": {
+        "file": "ap_cpi.mp4",
+        "seconds": 89.2
+      },
+      "shorts": [
+        {
+          "file": "ap_cpi_short1.mp4",
+          "title": "CPIとは",
+          "seconds": 23.6
+        },
+        {
+          "file": "ap_cpi_short2.mp4",
+          "title": "平均CPIとMIPS",
+          "seconds": 26.4
+        },
+        {
+          "file": "ap_cpi_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 38.2
+        }
+      ]
+    },
+    {
+      "id": "ap_cachemap",
+      "title": "キャッシュのマッピング方式",
+      "category": "コンピュータ",
+      "main": {
+        "file": "ap_cachemap.mp4",
+        "seconds": 75.1
+      },
+      "shorts": [
+        {
+          "file": "ap_cachemap_short1.mp4",
+          "title": "ダイレクトマッピング",
+          "seconds": 22.7
+        },
+        {
+          "file": "ap_cachemap_short2.mp4",
+          "title": "3つのマッピング方式",
+          "seconds": 21.7
+        },
+        {
+          "file": "ap_cachemap_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 30.7
+        }
+      ]
+    },
+    {
+      "id": "ap_pagerep",
+      "title": "ページ置換",
+      "category": "コンピュータ",
+      "main": {
+        "file": "ap_pagerep.mp4",
+        "seconds": 75.5
+      },
+      "shorts": [
+        {
+          "file": "ap_pagerep_short1.mp4",
+          "title": "FIFOとLRU",
+          "seconds": 21.5
+        },
+        {
+          "file": "ap_pagerep_short2.mp4",
+          "title": "LRUを数えよう",
+          "seconds": 24.6
+        },
+        {
+          "file": "ap_pagerep_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.3
+        }
+      ]
+    },
+    {
+      "id": "ap_order",
+      "title": "計算量とオーダー記法",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "ap_order.mp4",
+        "seconds": 75
+      },
+      "shorts": [
+        {
+          "file": "ap_order_short1.mp4",
+          "title": "オーダー記法",
+          "seconds": 23.5
+        },
+        {
+          "file": "ap_order_short2.mp4",
+          "title": "ループのオーダー",
+          "seconds": 18.1
+        },
+        {
+          "file": "ap_order_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.8
+        }
+      ]
+    },
+    {
+      "id": "ap_dp",
+      "title": "再帰と動的計画法",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "ap_dp.mp4",
+        "seconds": 81.5
+      },
+      "shorts": [
+        {
+          "file": "ap_dp_short1.mp4",
+          "title": "階段の上り方",
+          "seconds": 26.4
+        },
+        {
+          "file": "ap_dp_short2.mp4",
+          "title": "動的計画法",
+          "seconds": 24
+        },
+        {
+          "file": "ap_dp_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.3
+        }
+      ]
+    },
+    {
+      "id": "ap_bst",
+      "title": "二分探索木",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "ap_bst.mp4",
+        "seconds": 85.1
+      },
+      "shorts": [
+        {
+          "file": "ap_bst_short1.mp4",
+          "title": "二分探索木の挿入",
+          "seconds": 27.5
+        },
+        {
+          "file": "ap_bst_short2.mp4",
+          "title": "二分探索木の探索",
+          "seconds": 24.2
+        },
+        {
+          "file": "ap_bst_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.5
+        }
+      ]
+    },
+    {
+      "id": "ap_heap",
+      "title": "ヒープ",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "ap_heap.mp4",
+        "seconds": 84.8
+      },
+      "shorts": [
+        {
+          "file": "ap_heap_short1.mp4",
+          "title": "最大ヒープとは",
+          "seconds": 22.5
+        },
+        {
+          "file": "ap_heap_short2.mp4",
+          "title": "ヒープへの追加",
+          "seconds": 26.6
+        },
+        {
+          "file": "ap_heap_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.4
+        }
+      ]
+    },
+    {
+      "id": "ap_hashtbl",
+      "title": "ハッシュ表と衝突",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "ap_hashtbl.mp4",
+        "seconds": 76.6
+      },
+      "shorts": [
+        {
+          "file": "ap_hashtbl_short1.mp4",
+          "title": "ハッシュの衝突",
+          "seconds": 20.5
+        },
+        {
+          "file": "ap_hashtbl_short2.mp4",
+          "title": "負荷率",
+          "seconds": 23.5
+        },
+        {
+          "file": "ap_hashtbl_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.9
+        }
+      ]
+    },
+    {
+      "id": "ap_dijkstra",
+      "title": "ダイクストラ法",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "ap_dijkstra.mp4",
+        "seconds": 80.5
+      },
+      "shorts": [
+        {
+          "file": "ap_dijkstra_short1.mp4",
+          "title": "ダイクストラ法",
+          "seconds": 22.2
+        },
+        {
+          "file": "ap_dijkstra_short2.mp4",
+          "title": "最短経路を計算",
+          "seconds": 25.1
+        },
+        {
+          "file": "ap_dijkstra_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.3
+        }
+      ]
+    },
+    {
+      "id": "ap_normal",
+      "title": "正規化（第2・第3正規形）",
+      "category": "データベース",
+      "main": {
+        "file": "ap_normal.mp4",
+        "seconds": 84.6
+      },
+      "shorts": [
+        {
+          "file": "ap_normal_short1.mp4",
+          "title": "正規化の3段階",
+          "seconds": 24.8
+        },
+        {
+          "file": "ap_normal_short2.mp4",
+          "title": "推移的関数従属",
+          "seconds": 23.4
+        },
+        {
+          "file": "ap_normal_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.8
+        }
+      ]
+    },
+    {
+      "id": "ap_multiprog",
+      "title": "多重プログラミングとCPU使用率",
+      "category": "コンピュータ",
+      "main": {
+        "file": "ap_multiprog.mp4",
+        "seconds": 84.9
+      },
+      "shorts": [
+        {
+          "file": "ap_multiprog_short1.mp4",
+          "title": "I/O待ちのむだ",
+          "seconds": 24
+        },
+        {
+          "file": "ap_multiprog_short2.mp4",
+          "title": "多重プログラミング",
+          "seconds": 22.1
+        },
+        {
+          "file": "ap_multiprog_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.9
+        }
+      ]
+    },
+    {
+      "id": "ap_prob",
+      "title": "確率（独立事象）",
+      "category": "基礎理論",
+      "main": {
+        "file": "ap_prob.mp4",
+        "seconds": 79.3
+      },
+      "shorts": [
+        {
+          "file": "ap_prob_short1.mp4",
+          "title": "独立な事象",
+          "seconds": 22.9
+        },
+        {
+          "file": "ap_prob_short2.mp4",
+          "title": "少なくとも一方",
+          "seconds": 22.8
+        },
+        {
+          "file": "ap_prob_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.8
+        }
+      ]
+    },
+    {
+      "id": "ap_confusion",
+      "title": "適合率と再現率",
+      "category": "基礎理論",
+      "main": {
+        "file": "ap_confusion.mp4",
+        "seconds": 90.5
+      },
+      "shorts": [
+        {
+          "file": "ap_confusion_short1.mp4",
+          "title": "混同行列",
+          "seconds": 23.4
+        },
+        {
+          "file": "ap_confusion_short2.mp4",
+          "title": "適合率と再現率",
+          "seconds": 26.3
+        },
+        {
+          "file": "ap_confusion_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 37
+        }
+      ]
+    },
+    {
+      "id": "ap_addr",
+      "title": "命令形式とアドレス空間",
+      "category": "コンピュータ",
+      "main": {
+        "file": "ap_addr.mp4",
+        "seconds": 83.8
+      },
+      "shorts": [
+        {
+          "file": "ap_addr_short1.mp4",
+          "title": "命令語の形",
+          "seconds": 22.5
+        },
+        {
+          "file": "ap_addr_short2.mp4",
+          "title": "アドレス空間",
+          "seconds": 23
+        },
+        {
+          "file": "ap_addr_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 37.2
+        }
+      ]
+    },
+    {
+      "id": "ap_merge",
+      "title": "マージとマージソート",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "ap_merge.mp4",
+        "seconds": 82.5
+      },
+      "shorts": [
+        {
+          "file": "ap_merge_short1.mp4",
+          "title": "マージの手順",
+          "seconds": 25
+        },
+        {
+          "file": "ap_merge_short2.mp4",
+          "title": "マージソート",
+          "seconds": 20.9
+        },
+        {
+          "file": "ap_merge_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.7
+        }
+      ]
+    },
+    {
+      "id": "ap_np",
+      "title": "P・NP・NP困難",
+      "category": "基礎理論",
+      "main": {
+        "file": "ap_np.mp4",
+        "seconds": 91.5
+      },
+      "shorts": [
+        {
+          "file": "ap_np_short1.mp4",
+          "title": "PとNP",
+          "seconds": 25.9
+        },
+        {
+          "file": "ap_np_short2.mp4",
+          "title": "NP完全とNP困難",
+          "seconds": 29.7
+        },
+        {
+          "file": "ap_np_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.5
+        }
+      ]
+    },
+    {
+      "id": "ap_quantum",
+      "title": "量子コンピュータ",
+      "category": "基礎理論",
+      "main": {
+        "file": "ap_quantum.mp4",
+        "seconds": 79.6
+      },
+      "shorts": [
+        {
+          "file": "ap_quantum_short1.mp4",
+          "title": "量子ビット",
+          "seconds": 21.7
+        },
+        {
+          "file": "ap_quantum_short2.mp4",
+          "title": "量子ビットの測定",
+          "seconds": 24.6
+        },
+        {
+          "file": "ap_quantum_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.3
+        }
+      ]
+    },
+    {
+      "id": "ap_cap",
+      "title": "CAP定理",
+      "category": "データベース",
+      "main": {
+        "file": "ap_cap.mp4",
+        "seconds": 77.4
+      },
+      "shorts": [
+        {
+          "file": "ap_cap_short1.mp4",
+          "title": "CAPの3つの性質",
+          "seconds": 20.6
+        },
+        {
+          "file": "ap_cap_short2.mp4",
+          "title": "分断したらどうなる？",
+          "seconds": 23.8
+        },
+        {
+          "file": "ap_cap_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.1
+        }
+      ]
+    },
+    {
+      "id": "ap_txlock",
+      "title": "同時実行制御とロスト更新",
+      "category": "データベース",
+      "main": {
+        "file": "ap_txlock.mp4",
+        "seconds": 77.6
+      },
+      "shorts": [
+        {
+          "file": "ap_txlock_short1.mp4",
+          "title": "ロスト更新",
+          "seconds": 21.1
+        },
+        {
+          "file": "ap_txlock_short2.mp4",
+          "title": "排他制御",
+          "seconds": 20.4
+        },
+        {
+          "file": "ap_txlock_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35
+        }
+      ]
+    },
+    {
+      "id": "ap_join",
+      "title": "外部結合",
+      "category": "データベース",
+      "main": {
+        "file": "ap_join.mp4",
+        "seconds": 77.4
+      },
+      "shorts": [
+        {
+          "file": "ap_join_short1.mp4",
+          "title": "内部結合",
+          "seconds": 24.1
+        },
+        {
+          "file": "ap_join_short2.mp4",
+          "title": "LEFT OUTER JOIN",
+          "seconds": 22.8
+        },
+        {
+          "file": "ap_join_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.6
+        }
+      ]
+    },
+    {
+      "id": "ap_longest",
+      "title": "ルーティングと最長一致",
+      "category": "ネットワーク",
+      "main": {
+        "file": "ap_longest.mp4",
+        "seconds": 88.3
+      },
+      "shorts": [
+        {
+          "file": "ap_longest_short1.mp4",
+          "title": "ルーティングテーブル",
+          "seconds": 21.9
+        },
+        {
+          "file": "ap_longest_short2.mp4",
+          "title": "最長一致",
+          "seconds": 25.3
+        },
+        {
+          "file": "ap_longest_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 41.3
+        }
+      ]
+    },
+    {
+      "id": "ap_tcpwin",
+      "title": "TCPのウィンドウと帯域幅遅延積",
+      "category": "ネットワーク",
+      "main": {
+        "file": "ap_tcpwin.mp4",
+        "seconds": 81.1
+      },
+      "shorts": [
+        {
+          "file": "ap_tcpwin_short1.mp4",
+          "title": "ウィンドウ制御",
+          "seconds": 21.6
+        },
+        {
+          "file": "ap_tcpwin_short2.mp4",
+          "title": "帯域幅遅延積",
+          "seconds": 24.7
+        },
+        {
+          "file": "ap_tcpwin_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.9
+        }
+      ]
+    },
+    {
+      "id": "ap_lb",
+      "title": "負荷分散とセッション管理",
+      "category": "ネットワーク",
+      "main": {
+        "file": "ap_lb.mp4",
+        "seconds": 80.7
+      },
+      "shorts": [
+        {
+          "file": "ap_lb_short1.mp4",
+          "title": "負荷分散の落とし穴",
+          "seconds": 21.9
+        },
+        {
+          "file": "ap_lb_short2.mp4",
+          "title": "セッションの共有",
+          "seconds": 22.3
+        },
+        {
+          "file": "ap_lb_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.4
+        }
+      ]
+    },
+    {
+      "id": "ap_mq",
+      "title": "メッセージ配送と冪等性",
+      "category": "システム構成",
+      "main": {
+        "file": "ap_mq.mp4",
+        "seconds": 83.2
+      },
+      "shorts": [
+        {
+          "file": "ap_mq_short1.mp4",
+          "title": "配送の保証",
+          "seconds": 24.3
+        },
+        {
+          "file": "ap_mq_short2.mp4",
+          "title": "冪等な設計",
+          "seconds": 22.6
+        },
+        {
+          "file": "ap_mq_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.7
+        }
+      ]
+    },
+    {
+      "id": "ap_csrf",
+      "title": "CSRF",
+      "category": "セキュリティ",
+      "main": {
+        "file": "ap_csrf.mp4",
+        "seconds": 83.8
+      },
+      "shorts": [
+        {
+          "file": "ap_csrf_short1.mp4",
+          "title": "CSRFのしくみ",
+          "seconds": 22.9
+        },
+        {
+          "file": "ap_csrf_short2.mp4",
+          "title": "CSRFの対策",
+          "seconds": 22.4
+        },
+        {
+          "file": "ap_csrf_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 37.9
+        }
+      ]
+    },
+    {
+      "id": "ap_salt",
+      "title": "パスワードのハッシュとソルト",
+      "category": "セキュリティ",
+      "main": {
+        "file": "ap_salt.mp4",
+        "seconds": 81.3
+      },
+      "shorts": [
+        {
+          "file": "ap_salt_short1.mp4",
+          "title": "ハッシュとソルト",
+          "seconds": 22.3
+        },
+        {
+          "file": "ap_salt_short2.mp4",
+          "title": "ストレッチング",
+          "seconds": 23.2
+        },
+        {
+          "file": "ap_salt_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.9
+        }
+      ]
+    },
+    {
+      "id": "ap_sso",
+      "title": "認証と認可（シングルサインオン）",
+      "category": "セキュリティ",
+      "main": {
+        "file": "ap_sso.mp4",
+        "seconds": 80.1
+      },
+      "shorts": [
+        {
+          "file": "ap_sso_short1.mp4",
+          "title": "シングルサインオン",
+          "seconds": 22.2
+        },
+        {
+          "file": "ap_sso_short2.mp4",
+          "title": "認証と認可",
+          "seconds": 20.6
+        },
+        {
+          "file": "ap_sso_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.9
+        }
+      ]
+    },
+    {
+      "id": "ap_cachestrat",
+      "title": "キャッシュの有効期限と無効化",
+      "category": "システム構成",
+      "main": {
+        "file": "ap_cachestrat.mp4",
+        "seconds": 82.9
+      },
+      "shorts": [
+        {
+          "file": "ap_cachestrat_short1.mp4",
+          "title": "キャッシュの落とし穴",
+          "seconds": 22.7
+        },
+        {
+          "file": "ap_cachestrat_short2.mp4",
+          "title": "有効期限と無効化",
+          "seconds": 22.4
+        },
+        {
+          "file": "ap_cachestrat_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.5
+        }
+      ]
+    },
+    {
+      "id": "ap_zerotrust",
+      "title": "ゼロトラストとEDR",
+      "category": "セキュリティ",
+      "main": {
+        "file": "ap_zerotrust.mp4",
+        "seconds": 82.2
+      },
+      "shorts": [
+        {
+          "file": "ap_zerotrust_short1.mp4",
+          "title": "ゼロトラスト",
+          "seconds": 25.7
+        },
+        {
+          "file": "ap_zerotrust_short2.mp4",
+          "title": "EDR・IDS・WAF・SIEM",
+          "seconds": 23.2
+        },
+        {
+          "file": "ap_zerotrust_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.3
+        }
+      ]
+    },
+    {
+      "id": "ap_container",
+      "title": "コンテナとオーケストレーション",
+      "category": "システム構成",
+      "main": {
+        "file": "ap_container.mp4",
+        "seconds": 82.2
+      },
+      "shorts": [
+        {
+          "file": "ap_container_short1.mp4",
+          "title": "コンテナとは",
+          "seconds": 23.7
+        },
+        {
+          "file": "ap_container_short2.mp4",
+          "title": "オーケストレーション",
+          "seconds": 21.7
+        },
+        {
+          "file": "ap_container_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.8
+        }
+      ]
+    },
+    {
+      "id": "ap_microservice",
+      "title": "マイクロサービスとサービスメッシュ",
+      "category": "システム構成",
+      "main": {
+        "file": "ap_microservice.mp4",
+        "seconds": 85.5
+      },
+      "shorts": [
+        {
+          "file": "ap_microservice_short1.mp4",
+          "title": "マイクロサービス",
+          "seconds": 25.2
+        },
+        {
+          "file": "ap_microservice_short2.mp4",
+          "title": "サービスメッシュ",
+          "seconds": 23.9
+        },
+        {
+          "file": "ap_microservice_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.2
+        }
+      ]
+    },
+    {
+      "id": "ap_evm",
+      "title": "EVM（SPI・CPI）",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_evm.mp4",
+        "seconds": 79
+      },
+      "shorts": [
+        {
+          "file": "ap_evm_short1.mp4",
+          "title": "PV・EV・AC",
+          "seconds": 19.4
+        },
+        {
+          "file": "ap_evm_short2.mp4",
+          "title": "SPIとCPI",
+          "seconds": 22.7
+        },
+        {
+          "file": "ap_evm_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.3
+        }
+      ]
+    },
+    {
+      "id": "ap_pert",
+      "title": "アローダイアグラムとクリティカルパス",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_pert.mp4",
+        "seconds": 80.1
+      },
+      "shorts": [
+        {
+          "file": "ap_pert_short1.mp4",
+          "title": "クリティカルパス",
+          "seconds": 22.9
+        },
+        {
+          "file": "ap_pert_short2.mp4",
+          "title": "余裕日数",
+          "seconds": 22.8
+        },
+        {
+          "file": "ap_pert_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35
+        }
+      ]
+    },
+    {
+      "id": "ap_riskev",
+      "title": "リスクの期待値と対応策",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_riskev.mp4",
+        "seconds": 85.7
+      },
+      "shorts": [
+        {
+          "file": "ap_riskev_short1.mp4",
+          "title": "リスクの期待値",
+          "seconds": 27.8
+        },
+        {
+          "file": "ap_riskev_short2.mp4",
+          "title": "4つのリスク対応",
+          "seconds": 18.8
+        },
+        {
+          "file": "ap_riskev_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.1
+        }
+      ]
+    },
+    {
+      "id": "ap_problem",
+      "title": "インシデント管理と問題管理",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_problem.mp4",
+        "seconds": 85.3
+      },
+      "shorts": [
+        {
+          "file": "ap_problem_short1.mp4",
+          "title": "インシデント管理",
+          "seconds": 22.7
+        },
+        {
+          "file": "ap_problem_short2.mp4",
+          "title": "問題管理",
+          "seconds": 23.8
+        },
+        {
+          "file": "ap_problem_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.3
+        }
+      ]
+    },
+    {
+      "id": "ap_audit",
+      "title": "システム監査人の独立性",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_audit.mp4",
+        "seconds": 85
+      },
+      "shorts": [
+        {
+          "file": "ap_audit_short1.mp4",
+          "title": "システム監査",
+          "seconds": 22.5
+        },
+        {
+          "file": "ap_audit_short2.mp4",
+          "title": "監査人の独立性",
+          "seconds": 24.7
+        },
+        {
+          "file": "ap_audit_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 37.2
+        }
+      ]
+    },
+    {
+      "id": "ap_npv",
+      "title": "正味現在価値（NPV）",
+      "category": "ストラテジ",
+      "main": {
+        "file": "ap_npv.mp4",
+        "seconds": 88.7
+      },
+      "shorts": [
+        {
+          "file": "ap_npv_short1.mp4",
+          "title": "現在価値",
+          "seconds": 24
+        },
+        {
+          "file": "ap_npv_short2.mp4",
+          "title": "NPVの計算",
+          "seconds": 25.7
+        },
+        {
+          "file": "ap_npv_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 37.4
+        }
+      ]
+    },
+    {
+      "id": "ap_abc",
+      "title": "活動基準原価計算（ABC）",
+      "category": "ストラテジ",
+      "main": {
+        "file": "ap_abc.mp4",
+        "seconds": 81.5
+      },
+      "shorts": [
+        {
+          "file": "ap_abc_short1.mp4",
+          "title": "ABCとは",
+          "seconds": 23.1
+        },
+        {
+          "file": "ap_abc_short2.mp4",
+          "title": "配賦の計算",
+          "seconds": 23.5
+        },
+        {
+          "file": "ap_abc_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.3
+        }
+      ]
+    },
+    {
+      "id": "ap_toc",
+      "title": "制約理論（TOC）",
+      "category": "ストラテジ",
+      "main": {
+        "file": "ap_toc.mp4",
+        "seconds": 76.5
+      },
+      "shorts": [
+        {
+          "file": "ap_toc_short1.mp4",
+          "title": "ボトルネック",
+          "seconds": 20.5
+        },
+        {
+          "file": "ap_toc_short2.mp4",
+          "title": "改善のあと",
+          "seconds": 18.7
+        },
+        {
+          "file": "ap_toc_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.3
+        }
+      ]
+    },
+    {
+      "id": "ap_raid6",
+      "title": "RAID5・RAID6とSAN・NAS",
+      "category": "システム構成",
+      "main": {
+        "file": "ap_raid6.mp4",
+        "seconds": 82.8
+      },
+      "shorts": [
+        {
+          "file": "ap_raid6_short1.mp4",
+          "title": "RAID5とRAID6",
+          "seconds": 23.8
+        },
+        {
+          "file": "ap_raid6_short2.mp4",
+          "title": "SANとNAS",
+          "seconds": 23.3
+        },
+        {
+          "file": "ap_raid6_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.5
+        }
+      ]
+    },
+    {
+      "id": "ap_ft",
+      "title": "フォールトトレランスと信頼性設計",
+      "category": "システム構成",
+      "main": {
+        "file": "ap_ft.mp4",
+        "seconds": 79.2
+      },
+      "shorts": [
+        {
+          "file": "ap_ft_short1.mp4",
+          "title": "フォールトトレランス",
+          "seconds": 22.4
+        },
+        {
+          "file": "ap_ft_short2.mp4",
+          "title": "セーフとソフト",
+          "seconds": 23.7
+        },
+        {
+          "file": "ap_ft_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 30.9
+        }
+      ]
+    },
+    {
+      "id": "ap_tls",
+      "title": "TLSとIPsec",
+      "category": "セキュリティ",
+      "main": {
+        "file": "ap_tls.mp4",
+        "seconds": 84.5
+      },
+      "shorts": [
+        {
+          "file": "ap_tls_short1.mp4",
+          "title": "TLSのしくみ",
+          "seconds": 25.7
+        },
+        {
+          "file": "ap_tls_short2.mp4",
+          "title": "IPsecとは",
+          "seconds": 23.9
+        },
+        {
+          "file": "ap_tls_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.9
+        }
+      ]
+    },
+    {
+      "id": "ap_oauth",
+      "title": "OAuth 2.0",
+      "category": "セキュリティ",
+      "main": {
+        "file": "ap_oauth.mp4",
+        "seconds": 74.1
+      },
+      "shorts": [
+        {
+          "file": "ap_oauth_short1.mp4",
+          "title": "OAuthの流れ",
+          "seconds": 21.9
+        },
+        {
+          "file": "ap_oauth_short2.mp4",
+          "title": "スコープと期限",
+          "seconds": 20.6
+        },
+        {
+          "file": "ap_oauth_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 29
+        }
+      ]
+    },
+    {
+      "id": "ap_dnssec",
+      "title": "DNSのセキュリティ",
+      "category": "セキュリティ",
+      "main": {
+        "file": "ap_dnssec.mp4",
+        "seconds": 80.8
+      },
+      "shorts": [
+        {
+          "file": "ap_dnssec_short1.mp4",
+          "title": "キャッシュポイズニング",
+          "seconds": 24.7
+        },
+        {
+          "file": "ap_dnssec_short2.mp4",
+          "title": "DNSSECと対策",
+          "seconds": 24.7
+        },
+        {
+          "file": "ap_dnssec_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 30.2
+        }
+      ]
+    },
+    {
+      "id": "ap_rtos",
+      "title": "リアルタイムOSとPWM",
+      "category": "コンピュータ",
+      "main": {
+        "file": "ap_rtos.mp4",
+        "seconds": 86.8
+      },
+      "shorts": [
+        {
+          "file": "ap_rtos_short1.mp4",
+          "title": "リアルタイムOS",
+          "seconds": 24.9
+        },
+        {
+          "file": "ap_rtos_short2.mp4",
+          "title": "PWMとデューティ比",
+          "seconds": 24.6
+        },
+        {
+          "file": "ap_rtos_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.7
+        }
+      ]
+    },
+    {
+      "id": "ap_flipflop",
+      "title": "フリップフロップ",
+      "category": "コンピュータ",
+      "main": {
+        "file": "ap_flipflop.mp4",
+        "seconds": 74.7
+      },
+      "shorts": [
+        {
+          "file": "ap_flipflop_short1.mp4",
+          "title": "順序回路とは",
+          "seconds": 22.3
+        },
+        {
+          "file": "ap_flipflop_short2.mp4",
+          "title": "FFの種類",
+          "seconds": 25.4
+        },
+        {
+          "file": "ap_flipflop_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 28.2
+        }
+      ]
+    },
+    {
+      "id": "ap_nosql",
+      "title": "NoSQLとデータウェアハウス",
+      "category": "データベース",
+      "main": {
+        "file": "ap_nosql.mp4",
+        "seconds": 84.7
+      },
+      "shorts": [
+        {
+          "file": "ap_nosql_short1.mp4",
+          "title": "NoSQLの種類",
+          "seconds": 25.8
+        },
+        {
+          "file": "ap_nosql_short2.mp4",
+          "title": "データウェアハウス",
+          "seconds": 23.1
+        },
+        {
+          "file": "ap_nosql_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.4
+        }
+      ]
+    },
+    {
+      "id": "ap_2pc",
+      "title": "2相コミット",
+      "category": "データベース",
+      "main": {
+        "file": "ap_2pc.mp4",
+        "seconds": 81.1
+      },
+      "shorts": [
+        {
+          "file": "ap_2pc_short1.mp4",
+          "title": "2相コミットの流れ",
+          "seconds": 24.5
+        },
+        {
+          "file": "ap_2pc_short2.mp4",
+          "title": "NGが出たら",
+          "seconds": 22.2
+        },
+        {
+          "file": "ap_2pc_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.2
+        }
+      ]
+    },
+    {
+      "id": "ap_window",
+      "title": "SQLのウィンドウ関数",
+      "category": "データベース",
+      "main": {
+        "file": "ap_window.mp4",
+        "seconds": 78.7
+      },
+      "shorts": [
+        {
+          "file": "ap_window_short1.mp4",
+          "title": "ウィンドウ関数とは",
+          "seconds": 22.4
+        },
+        {
+          "file": "ap_window_short2.mp4",
+          "title": "RANKとDENSE_RANK",
+          "seconds": 24.1
+        },
+        {
+          "file": "ap_window_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 30.9
+        }
+      ]
+    },
+    {
+      "id": "ap_nfr",
+      "title": "要件定義と非機能要件",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_nfr.mp4",
+        "seconds": 79.1
+      },
+      "shorts": [
+        {
+          "file": "ap_nfr_short1.mp4",
+          "title": "機能と非機能",
+          "seconds": 23.6
+        },
+        {
+          "file": "ap_nfr_short2.mp4",
+          "title": "非機能要件の項目",
+          "seconds": 22.2
+        },
+        {
+          "file": "ap_nfr_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31
+        }
+      ]
+    },
+    {
+      "id": "ap_scrum",
+      "title": "スクラム",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_scrum.mp4",
+        "seconds": 85
+      },
+      "shorts": [
+        {
+          "file": "ap_scrum_short1.mp4",
+          "title": "スクラムの役割",
+          "seconds": 23
+        },
+        {
+          "file": "ap_scrum_short2.mp4",
+          "title": "スプリントのイベント",
+          "seconds": 25.8
+        },
+        {
+          "file": "ap_scrum_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.2
+        }
+      ]
+    },
+    {
+      "id": "ap_change",
+      "title": "変更管理",
+      "category": "マネジメント",
+      "main": {
+        "file": "ap_change.mp4",
+        "seconds": 73.3
+      },
+      "shorts": [
+        {
+          "file": "ap_change_short1.mp4",
+          "title": "変更管理の流れ",
+          "seconds": 21.5
+        },
+        {
+          "file": "ap_change_short2.mp4",
+          "title": "切り戻しと構成管理",
+          "seconds": 21.1
+        },
+        {
+          "file": "ap_change_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 29.4
+        }
+      ]
+    },
+    {
+      "id": "ap_bcp",
+      "title": "BCPとRTO・RPO",
+      "category": "ストラテジ",
+      "main": {
+        "file": "ap_bcp.mp4",
+        "seconds": 89
+      },
+      "shorts": [
+        {
+          "file": "ap_bcp_short1.mp4",
+          "title": "BCPとは",
+          "seconds": 29.9
+        },
+        {
+          "file": "ap_bcp_short2.mp4",
+          "title": "RTOとRPO",
+          "seconds": 23.3
+        },
+        {
+          "file": "ap_bcp_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.8
+        }
+      ]
+    },
+    {
+      "id": "ap_ansoff",
+      "title": "アンゾフの成長マトリクスとファイブフォース",
+      "category": "ストラテジ",
+      "main": {
+        "file": "ap_ansoff.mp4",
+        "seconds": 91.4
+      },
+      "shorts": [
+        {
+          "file": "ap_ansoff_short1.mp4",
+          "title": "アンゾフの成長マトリクス",
+          "seconds": 29.5
+        },
+        {
+          "file": "ap_ansoff_short2.mp4",
+          "title": "ファイブフォース",
+          "seconds": 26.7
+        },
+        {
+          "file": "ap_ansoff_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.6
+        }
+      ]
+    },
+    {
+      "id": "ap_contract",
+      "title": "請負と準委任",
+      "category": "ストラテジ",
+      "main": {
+        "file": "ap_contract.mp4",
+        "seconds": 83.8
+      },
+      "shorts": [
+        {
+          "file": "ap_contract_short1.mp4",
+          "title": "請負と準委任",
+          "seconds": 26.9
+        },
+        {
+          "file": "ap_contract_short2.mp4",
+          "title": "偽装請負",
+          "seconds": 22.6
+        },
+        {
+          "file": "ap_contract_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.8
+        }
+      ]
+    },
+    {
+      "id": "ap_gdpr",
+      "title": "GDPR",
+      "category": "ストラテジ",
+      "main": {
+        "file": "ap_gdpr.mp4",
+        "seconds": 89.5
+      },
+      "shorts": [
+        {
+          "file": "ap_gdpr_short1.mp4",
+          "title": "GDPRの対象",
+          "seconds": 27.2
+        },
+        {
+          "file": "ap_gdpr_short2.mp4",
+          "title": "72時間ルール",
+          "seconds": 27.3
+        },
+        {
+          "file": "ap_gdpr_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.2
+        }
+      ]
+    },
+    {
+      "id": "ap_pm",
+      "title": "午後問題の選び方・解き方",
+      "category": "午後対策",
+      "main": {
+        "file": "ap_pm.mp4",
+        "seconds": 83.7
+      },
+      "shorts": [
+        {
+          "file": "ap_pm_short1.mp4",
+          "title": "午後問題の選び方",
+          "seconds": 23.2
+        },
+        {
+          "file": "ap_pm_short2.mp4",
+          "title": "記述の解き方",
+          "seconds": 23.2
+        },
+        {
+          "file": "ap_pm_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.5
+        }
+      ]
+    }
+  ]
+}

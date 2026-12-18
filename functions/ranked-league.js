@@ -3,9 +3,10 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {FieldPath, FieldValue} = require("firebase-admin/firestore");
 const questions = require("./ranked-league-questions.json");
 const companions = new Map(require("./ranked-league-companions.json").map((name) => [name.normalize(), name]));
+const {startSkill, skillView, resolveSkillTurn, useChargedSkill} = require("./ranked-league-skills");
 const distinctQuestions = [...new Map(questions.map((question) => [question.prompt, question])).values()];
 
-const ranks = [0, 100, 300, 600, 1000];
+const ranks = [0, 200, 600, 1200, 2000];
 const winLP = 20;
 const lossLP = 10;
 const defenseWinLP = 3;
@@ -14,10 +15,11 @@ const answerWindow = 15 * 60 * 1000;
 const defenseWindow = 24 * 60 * 60 * 1000;
 const minimumAnswerWindow = 2 * 60 * 1000;
 const randomOpponentPoolSize = 24;
-// Keep each rank's expiration timestamps in its own range of a single indexed field.
-const rankQueueStride = 10_000_000_000_000;
+// Keep the stored queue bands stable when promotion thresholds change.
+const queueBandMinimums = [0, 100, 300, 600, 1000];
+const queueBandStride = 10_000_000_000_000;
 const historyPageSize = 30;
-const leaderboardSize = 20;
+const leaderboardSize = 10;
 const legacyRewards = new Set([50, 100, 300, 500]);
 const seasonKey = /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/;
 const identifier = /^[A-Za-z0-9_-]{1,128}$/;
@@ -31,8 +33,16 @@ function standings(lp) {
   return {lp, rank, rankMinimum: ranks[rank], nextRankMinimum: ranks[rank + 1] ?? null};
 }
 
-function queueKey(rank, expiresAt) {
-  return rank * rankQueueStride + expiresAt;
+function queueBandFor(lp) {
+  return queueBandMinimums.findLastIndex((minimum) => lp >= minimum);
+}
+
+function queueKey(band, expiresAt) {
+  return band * queueBandStride + expiresAt;
+}
+
+function waitingQueueKey(lp, expiresAt) {
+  return queueKey(queueBandFor(lp), expiresAt);
 }
 
 function shuffle(values) {
@@ -66,8 +76,11 @@ function equippedCompanion(user) {
 
 function profileFor(user, id) {
   const avatar = equippedCompanion(user);
-  if (typeof avatar?.name !== "string" || !avatar.name.trim()) return null;
-  return {name: "対戦者 " + id.slice(0, 6).toUpperCase(), avatarName: companions.get(avatar.name.normalize()) ?? "ネッキー"};
+  const avatarName = typeof avatar?.name === "string" ? avatar.name.trim().normalize() : "";
+  if (!avatarName) return null;
+  const userName = typeof user.userName === "string" ? user.userName.trim() : "";
+  return {name: userName || `対戦者 ${id.slice(0, 6).toUpperCase()}`,
+    avatarName: companions.get(avatarName) ?? "ネッキー"};
 }
 
 function boundedInt(value, min, max, fallback) {
@@ -108,6 +121,8 @@ function battleView(battle, time) {
   const status = battle.status === "active" && !activeBattle(battle, time) ? "expired" : battle.status;
   return {id, turn, player, opponent, playerHP, opponentHP, startingRank, victoryLP, status,
     lastTurn: lastTurn ?? null, result: result ?? null, forfeited: forfeited === true,
+    skill: skillView(battle.skill), lastSkillTurn: battle.lastSkillTurn ?? null,
+    expiresAtMillis: status === "active" ? battle.expiresAt : null,
     question: status === "active" ? {prompt: battle.question.prompt, choices: battle.question.choices} : null};
 }
 
@@ -174,7 +189,7 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
       standings: standings(player?.lp ?? 0),
       hasCompanion: profileFor(user, "") !== null,
       run: runView(player?.quizRun, now()), latest,
-      battle: battleView(player?.battle, now()),
+      battle: player?.battle?.status === "active" ? null : battleView(player?.battle, now()),
     };
   }
 
@@ -192,10 +207,24 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
   }
 
   async function lobby(uid, supportsHP) {
-    const [player, user, latest] = await Promise.all([
-      players().doc(uid).get(), readUser(uid), orderedHistory(uid).limit(1).get(),
+    const ref = players().doc(uid);
+    const [snapshot, user, historySnapshot] = await Promise.all([
+      ref.get(), readUser(uid), orderedHistory(uid).limit(1).get(),
     ]);
-    return lobbyView(player.data(), user, latest.empty ? null : historyView(latest.docs[0], supportsHP));
+    let player = snapshot.data();
+    let latest = historySnapshot;
+    const battle = player?.battle;
+    if (battle?.status === "active") {
+      // Re-entering the lobby abandons the previous match, even after its answer window.
+      player = await firestore().runTransaction(async (transaction) => {
+        const saved = (await transaction.get(ref)).data();
+        return saved?.battle?.id === battle.id && saved.battle.status === "active" ?
+          finishBattle(transaction, ref, saved, abandonedBattle(saved.battle)) : saved;
+      });
+      latest = await orderedHistory(uid).limit(1).get();
+    }
+    // A concurrent new match belongs to its start request, never to the lobby.
+    return lobbyView(player, user, latest.empty ? null : historyView(latest.docs[0], supportsHP));
   }
 
   async function matchHistory(uid, cursor, supportsHP) {
@@ -215,7 +244,7 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
 
   async function leaderboard(uid) {
     const ordered = players().where("lp", ">", 0).orderBy("lp", "desc");
-    return firestore().runTransaction(async (transaction) => {
+    const {rows, personal} = await firestore().runTransaction(async (transaction) => {
       const [leaders, player] = await Promise.all([
         transaction.get(ordered.limit(leaderboardSize).select("lp", "leaderboardAlias", "quizRun.id",
             "quizRun.profile.avatarName", "battle.player.avatarName", "leagueAvatar")),
@@ -233,7 +262,7 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
           createHash("sha256").update(aliasSource).digest("hex").slice(0, 16) : `unavailable-${index}`;
         const avatar = entry.get("battle.player.avatarName") ?? entry.get("quizRun.profile.avatarName") ?? entry.get("leagueAvatar");
         return {
-          id: alias, position, lp, name: aliasSource ? `対戦者 ${alias.slice(0, 8).toUpperCase()}` : "対戦者",
+          playerID: entry.id, id: alias, position, lp,
           avatarName: typeof avatar === "string" ? companions.get(avatar.normalize()) ?? null : null,
           isCurrentUser: entry.id === uid,
         };
@@ -247,6 +276,14 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
       const above = await transaction.get(players().where("lp", ">", lp).count());
       return {rows, personal: {position: above.data().count + 1, lp}};
     }, {readOnly: true});
+
+    // Keep profile reads outside the Firestore ranking transaction.
+    const namedRows = await Promise.all(rows.map(async ({playerID, ...row}) => {
+      const userName = (await userRef(playerID).child("userName").get()).val();
+      const name = (typeof userName === "string" && userName.trim()) || "対戦者";
+      return {...row, name};
+    }));
+    return {rows: namedRows, personal};
   }
 
   async function beginQuiz(uid) {
@@ -261,13 +298,17 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
     }
 
     const rank = rankFor(before?.lp ?? 0);
-    const rankBands = [rank, rank - 1, rank + 1].filter((band) => ranks[band] !== undefined);
-    const pools = await Promise.all(rankBands.map((band) => players()
+    const firstBand = queueBandFor(ranks[Math.max(0, rank - 1)]);
+    const nextRankMinimum = ranks[rank + 2];
+    const lastBand = nextRankMinimum === undefined ? queueBandMinimums.length - 1 : queueBandFor(nextRankMinimum - 1);
+    const bands = Array.from({length: lastBand - firstBand + 1}, (_, offset) => firstBand + offset);
+    const pools = await Promise.all(bands.map((band) => players()
         .where("queueKey", ">", queueKey(band, now() + minimumAnswerWindow))
         .where("queueKey", "<", queueKey(band + 1, 0)).limit(40).get()));
-    const candidates = pools.flatMap((pool) => shuffle(pool.docs.filter((doc) =>
-      doc.id !== uid && !(doc.get("quizRun.reservation")?.until > now()),
-    )));
+    const available = pools.flatMap((pool) => pool.docs).filter((doc) =>
+      doc.id !== uid && !(doc.get("quizRun.reservation")?.until > now()));
+    const candidates = [rank, rank - 1, rank + 1].flatMap((candidateRank) =>
+      shuffle(available.filter((doc) => rankFor(doc.get("lp")) === candidateRank)));
 
     for (const candidate of [...candidates, null]) {
       if (candidate && !await canDefend(candidate.id)) continue;
@@ -367,14 +408,27 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
     return {battle: battleView(player.battle, now()), standings: standings(player.lp)};
   }
 
-  async function beginBattle(uid, requestID) {
+  function existingBattle(transaction, ref, player, requestID) {
+    const battle = player?.battle;
+    if (!battle) return null;
+    if (battle.status === "active" && (battle.requestID !== requestID || !activeBattle(battle, now()))) {
+      return finishBattle(transaction, ref, player, abandonedBattle(battle));
+    }
+    return battle.requestID === requestID ? player : null;
+  }
+
+  async function beginBattle(uid, requestID, supportsSkills) {
     if (typeof requestID !== "string" || !identifier.test(requestID)) {
       throw new HttpsError("invalid-argument", "Invalid match identifier.");
     }
     const ref = players().doc(uid);
     const [user, snapshot] = await Promise.all([readUser(uid), ref.get()]);
     const previous = snapshot.data();
-    if (previous?.battle?.requestID === requestID || activeBattle(previous?.battle, now())) return battleUpdate(previous);
+    if (previous?.battle?.requestID === requestID || previous?.battle?.status === "active") {
+      const existing = await firestore().runTransaction(async (transaction) =>
+        existingBattle(transaction, ref, (await transaction.get(ref)).data(), requestID));
+      if (existing) return battleUpdate(existing);
+    }
     const matchID = randomUUID();
     const player = combatant(user, matchID);
     if (!player) throw new HttpsError("failed-precondition", "SELECT_COMPANION");
@@ -382,7 +436,8 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
     if (!opponent) throw new HttpsError("failed-precondition", "NO_LEAGUE_OPPONENT");
     return firestore().runTransaction(async (transaction) => {
       const saved = (await transaction.get(ref)).data();
-      if (saved?.battle?.requestID === requestID || activeBattle(saved?.battle, now())) return battleUpdate(saved);
+      const existing = existingBattle(transaction, ref, saved, requestID);
+      if (existing) return battleUpdate(existing);
       const lp = saved?.lp ?? 0;
       const defense = opponent.profile;
       const powerRatio = Math.sqrt(defense.maxHP * defense.attack / (player.maxHP * player.attack));
@@ -390,6 +445,10 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
       const battle = {id: matchID, requestID, turn: 1, status: "active", expiresAt: now() + answerWindow,
         player, opponent: defense, opponentID: opponent.uid,
         playerHP: player.maxHP, opponentHP: defense.maxHP, startingRank: rankFor(lp), victoryLP, ...nextBattleQuestion()};
+      if (supportsSkills) {
+        const skill = startSkill(player.avatarName, player.maxHP);
+        if (skill) battle.skill = skill;
+      }
       transaction.set(ref, {lp, battle, leaderboardAlias: saved?.leaderboardAlias ?? saved?.quizRun?.id ?? matchID},
           {mergeFields: ["lp", "battle", "leaderboardAlias"]});
       return battleUpdate({lp, battle});
@@ -401,55 +460,85 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
       defense, finishedAt: FieldValue.serverTimestamp()});
   }
 
-  async function playBattleTurn(uid, {matchID, turn, choice, forfeit = false}) {
+  function abandonedBattle(battle) {
+    return {...battle, turn: battle.turn + 1, status: "lost", lastTurn: null, forfeited: true};
+  }
+
+  function finishBattle(transaction, ref, player, next, defender) {
+    const {id, status, playerHP, opponentHP, victoryLP, opponent, opponentID} = next;
+    next.question = null;
+    delete next.usedQuestions;
+    next.result = battleResult(status, player.lp, status === "won" ? victoryLP : -lossLP, playerHP, opponentHP);
+    const lp = next.result.lpAfter;
+    transaction.update(ref, {battle: next, lp, rank: rankFor(lp),
+      queueKey: player.quizRun?.status === "waiting" ? waitingQueueKey(lp, player.quizRun.expiresAt) : null});
+    writeBattleHistory(transaction, ref.id, id, next.result, opponent, false);
+    if (defender?.battle || defender?.quizRun) {
+      const result = battleResult(status === "won" ? "lost" : "won", defender.lp,
+          status === "won" ? -lossLP : defenseWinLP, opponentHP, playerHP);
+      transaction.update(players().doc(opponentID), {lp: result.lpAfter, rank: rankFor(result.lpAfter),
+        queueKey: defender.quizRun?.status === "waiting" ? waitingQueueKey(result.lpAfter, defender.quizRun.expiresAt) : null});
+      writeBattleHistory(transaction, opponentID, id, result, next.player, true);
+    }
+    return {lp, battle: next};
+  }
+
+  async function forfeitBattle(uid, matchID) {
+    if (typeof matchID !== "string" || !identifier.test(matchID)) {
+      throw new HttpsError("invalid-argument", "Invalid match identifier.");
+    }
+    const ref = players().doc(uid);
+    const player = await firestore().runTransaction(async (transaction) => {
+      const saved = (await transaction.get(ref)).data();
+      if (saved?.battle?.id !== matchID) throw new HttpsError("failed-precondition", "MATCH_CHANGED");
+      // A submitted answer may have advanced the turn before the app left.
+      return saved.battle.status === "active" ?
+        finishBattle(transaction, ref, saved, abandonedBattle(saved.battle)) : saved;
+    });
+    return battleUpdate(player);
+  }
+
+  async function playBattleTurn(uid, {matchID, turn, choice}, usesSkill = false) {
     if (typeof matchID !== "string" || !identifier.test(matchID) || !Number.isInteger(turn) || turn < 1 ||
-      (!forfeit && (!Number.isInteger(choice) || choice < 0))) {
+      (!usesSkill && (!Number.isInteger(choice) || choice < 0))) {
       throw new HttpsError("invalid-argument", "Invalid battle turn.");
     }
     const ref = players().doc(uid);
-    const start = (await ref.get()).get("battle");
-    const mayFinish = start?.id === matchID && activeBattle(start, now()) && start.turn === turn && !forfeit &&
-      (choice === start.question.correctAnswerIndex ? start.opponentHP <= start.player.attack : start.playerHP <= start.opponent.attack);
-    const defenderAvailable = mayFinish && await canDefend(start.opponentID);
     return firestore().runTransaction(async (transaction) => {
       const player = (await transaction.get(ref)).data();
       const battle = player?.battle;
       if (!battle || battle.id !== matchID) throw new HttpsError("failed-precondition", "MATCH_CHANGED");
-      if (!activeBattle(battle, now()) || turn < battle.turn) return battleUpdate(player);
-      if (turn !== battle.turn || (!forfeit && choice >= battle.question.choices.length)) {
+      if (battle.status !== "active") return battleUpdate(player);
+      if (!activeBattle(battle, now())) return battleUpdate(finishBattle(transaction, ref, player, abandonedBattle(battle)));
+      if (turn < battle.turn) return battleUpdate(player);
+      if (turn !== battle.turn || (!usesSkill && choice >= battle.question.choices.length)) {
         throw new HttpsError("failed-precondition", "MATCH_CHANGED");
       }
 
-      const correct = choice === battle.question.correctAnswerIndex;
-      const dealt = forfeit || !correct ? 0 : Math.min(battle.opponentHP, battle.player.attack);
-      const received = forfeit || correct ? 0 : Math.min(battle.playerHP, battle.opponent.attack);
-      const playerHP = battle.playerHP - received;
-      const opponentHP = battle.opponentHP - dealt;
-      const status = forfeit || playerHP === 0 ? "lost" : opponentHP === 0 ? "won" : "active";
-      const lastTurn = forfeit ? null : {...battle.question, selected: choice, correct, dealt, received};
-      const next = {...battle, turn: turn + 1, status, playerHP, opponentHP, lastTurn, forfeited: forfeit};
-      if (status === "active") {
-        Object.assign(next, nextBattleQuestion(battle.usedQuestions), {expiresAt: now() + answerWindow});
-        transaction.update(ref, {battle: next});
-        return battleUpdate({lp: player.lp, battle: next});
+      let next;
+      if (usesSkill) {
+        if (battle.lastSkillTurn === turn) return battleUpdate(player);
+        const skillAttack = useChargedSkill(battle);
+        if (!skillAttack) throw new HttpsError("failed-precondition", "SKILL_NOT_READY");
+        next = {...battle, ...skillAttack, lastSkillTurn: turn};
+      } else {
+        const correct = choice === battle.question.correctAnswerIndex;
+        const {playerHP, opponentHP, dealt, received, skill} = resolveSkillTurn(battle, correct);
+        next = {...battle, turn: turn + 1, playerHP, opponentHP, forfeited: false, lastSkillTurn: null,
+          lastTurn: {...battle.question, selected: choice, correct, dealt, received}};
+        if (skill) next.skill = skill;
       }
 
-      const defenderRef = players().doc(battle.opponentID);
-      const defender = defenderAvailable ? (await transaction.get(defenderRef)).data() : null;
-      next.question = null;
-      next.result = battleResult(status, player.lp, status === "won" ? battle.victoryLP : -lossLP, playerHP, opponentHP);
-      const lp = next.result.lpAfter;
-      transaction.update(ref, {battle: next, lp, rank: rankFor(lp),
-        queueKey: player.quizRun?.status === "waiting" ? queueKey(rankFor(lp), player.quizRun.expiresAt) : null});
-      writeBattleHistory(transaction, uid, matchID, next.result, battle.opponent, false);
-      if (defender?.battle || defender?.quizRun) {
-        const result = battleResult(status === "won" ? "lost" : "won", defender.lp,
-            status === "won" ? -lossLP : defenseWinLP, opponentHP, playerHP);
-        transaction.update(defenderRef, {lp: result.lpAfter, rank: rankFor(result.lpAfter),
-          queueKey: defender.quizRun?.status === "waiting" ? queueKey(rankFor(result.lpAfter), defender.quizRun.expiresAt) : null});
-        writeBattleHistory(transaction, defenderRef.id, matchID, result, battle.player, true);
+      if (next.playerHP === 0 || next.opponentHP === 0) {
+        next.status = next.playerHP === 0 ? "lost" : "won";
+        const defender = await canDefend(battle.opponentID) ?
+          (await transaction.get(players().doc(battle.opponentID))).data() : null;
+        return battleUpdate(finishBattle(transaction, ref, player, next, defender));
       }
-      return battleUpdate({lp, battle: next});
+
+      if (!usesSkill) Object.assign(next, nextBattleQuestion(battle.usedQuestions), {expiresAt: now() + answerWindow});
+      transaction.update(ref, {battle: next});
+      return battleUpdate({lp: player.lp, battle: next});
     });
   }
 
@@ -481,7 +570,7 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
     if (defender?.quizRun) {
       const result = resultFor(correct, points, defender.lp);
       transaction.update(defenderRef, {lp: result.lpAfter, rank: rankFor(result.lpAfter),
-        queueKey: defender.quizRun.status === "waiting" ? queueKey(rankFor(result.lpAfter), defender.quizRun.expiresAt) : null});
+        queueKey: defender.quizRun.status === "waiting" ? waitingQueueKey(result.lpAfter, defender.quizRun.expiresAt) : null});
       transaction.create(history(uid).doc(quiz.id), {
         result, opponent: quiz.profile, defense: true, usesLearningScore: true, finishedAt: FieldValue.serverTimestamp(),
       });
@@ -513,7 +602,7 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
       }
       if (!quiz.defense) {
         const waiting = {...quiz, status: "waiting", correct: points, choices, expiresAt: time + defenseWindow};
-        transaction.update(ref, {quizRun: waiting, queueKey: queueKey(rankFor(player.lp), waiting.expiresAt)});
+        transaction.update(ref, {quizRun: waiting, queueKey: waitingQueueKey(player.lp, waiting.expiresAt)});
         return waiting;
       }
       const defenseRef = players().doc(quiz.defense.uid);
@@ -601,9 +690,10 @@ function buildRankedLeague({db, firestore, auth, now = Date.now}) {
       case "quizLobby": return lobby(caller.uid, data.supportsHP === true);
       case "beginQuiz": return beginQuiz(caller.uid);
       case "beginRandomQuiz": return beginRandomQuiz(caller.uid);
-      case "beginBattle": return beginBattle(caller.uid, data.requestID);
-      case "answerBattle": return playBattleTurn(caller.uid, {...data, forfeit: false});
-      case "forfeitBattle": return playBattleTurn(caller.uid, {...data, forfeit: true});
+      case "beginBattle": return beginBattle(caller.uid, data.requestID, data.supportsSkills === true);
+      case "answerBattle": return playBattleTurn(caller.uid, data);
+      case "useBattleSkill": return playBattleTurn(caller.uid, data, true);
+      case "forfeitBattle": return forfeitBattle(caller.uid, data.matchID);
       case "submitQuiz": return submitQuiz(caller.uid, data);
       case "cancelQuiz": return cancelQuiz(caller.uid, data.matchID);
       case "quizHistory": return matchHistory(caller.uid, data.cursor, data.supportsHP === true);

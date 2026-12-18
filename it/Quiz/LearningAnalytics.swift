@@ -141,26 +141,37 @@ struct LearningHistory {
     func counts(keys: [String], days: [Date], calendar: Calendar = LearningDates.calendar()) -> [String: LearningCount] {
         var result: [String: LearningCount] = [:]
         for day in days {
+            let dayCounts = daily[LearningDates.key(day, calendar: calendar)]
             for key in keys {
-                result[key, default: LearningCount()] = result[key, default: LearningCount()] + (daily[LearningDates.key(day, calendar: calendar)]?[key] ?? LearningCount())
+                result[key, default: LearningCount()] = result[key, default: LearningCount()] + (dayCounts?[key] ?? LearningCount())
             }
         }
         return result
     }
 
     func activity(exam: AccuracyExam, dates: [Date], calendar: Calendar = LearningDates.calendar()) -> [LearningDay] {
-        dates.map { date in
+        let keys = exam.activityKeys
+        return dates.map { date in
             let key = LearningDates.key(date, calendar: calendar)
-            return LearningDay(date: date, count: exam.activityKeys.reduce(0) { $0 + max(0, answers[$1]?[key] ?? 0) })
+            return LearningDay(date: date, count: keys.reduce(0) { $0 + max(0, answers[$1]?[key] ?? 0) })
         }
     }
 
     /// Consecutive study days ending today, or yesterday while today has no answers yet.
     func streak(exam: AccuracyExam, now: Date, calendar: Calendar = LearningDates.calendar()) -> Int {
-        let counts = Array(activity(exam: exam, dates: LearningDates.days(ending: now, count: 366, calendar: calendar), calendar: calendar)
-            .map(\.count).reversed())
-        let recent = counts.first == 0 ? counts.dropFirst() : counts[...]
-        return recent.prefix { $0 > 0 }.count
+        let keys = exam.activityKeys
+        var count = 0
+        let today = calendar.startOfDay(for: now)
+        for offset in 0..<366 {
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { break }
+            let dayKey = LearningDates.key(date, calendar: calendar)
+            if keys.contains(where: { (answers[$0]?[dayKey] ?? 0) > 0 }) {
+                count += 1
+            } else if offset > 0 {
+                break
+            }
+        }
+        return count
     }
 
     /// Compare weighted rates only when both periods have enough answers and complete dated records.
@@ -171,8 +182,10 @@ struct LearningHistory {
         let current = Array(days.suffix(period.rawValue))
         func completeCount(_ dates: [Date]) -> LearningCount? {
             let recorded = counts(keys: exam.areaKeys, days: dates, calendar: calendar).values.reduce(LearningCount(), +)
+            let keys = exam.areaKeys
             let original = dates.reduce(0) { sum, date in
-                sum + exam.areaKeys.reduce(0) { $0 + max(0, answers[$1]?[LearningDates.key(date, calendar: calendar)] ?? 0) }
+                let dayKey = LearningDates.key(date, calendar: calendar)
+                return sum + keys.reduce(0) { $0 + max(0, answers[$1]?[dayKey] ?? 0) }
             }
             guard recorded.answers >= 10, recorded.answers == original else { return nil }
             return recorded

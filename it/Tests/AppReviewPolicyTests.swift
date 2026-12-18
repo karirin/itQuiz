@@ -46,17 +46,20 @@ struct AppReviewPolicyTests {
         assert(policy.markReviewRequested(now: eligibleDate))
         assert(!policy.markReviewRequested(now: eligibleDate))
         let relaunched = AppReviewPolicy(defaults: defaults, currentVersion: "1.0", calendar: calendar)
-        assert(!relaunched.isEligible(now: eligibleDate.addingTimeInterval(121 * day)))
+        assert(!relaunched.isEligible(now: eligibleDate.addingTimeInterval(7 * day - 1)))
+        assert(relaunched.isEligible(now: eligibleDate.addingTimeInterval(7 * day)))
 
-        // バージョンを更新しても120日を空け、365日間に最大3回に制限する。
+        // バージョンを更新しても7日を空ける。表示回数の制限はStoreKitに任せる。
         let v2 = AppReviewPolicy(defaults: defaults, currentVersion: "2.0", calendar: calendar)
-        assert(!v2.isEligible(now: eligibleDate.addingTimeInterval(120 * day - 1)))
-        let second = eligibleDate.addingTimeInterval(120 * day)
+        assert(!v2.isEligible(now: eligibleDate.addingTimeInterval(7 * day - 1)))
+        let second = eligibleDate.addingTimeInterval(7 * day)
         assert(v2.markReviewRequested(now: second))
         let v3 = AppReviewPolicy(defaults: defaults, currentVersion: "3.0", calendar: calendar)
-        assert(v3.markReviewRequested(now: second.addingTimeInterval(120 * day)))
+        assert(v3.markReviewRequested(now: second.addingTimeInterval(7 * day)))
         let v4 = AppReviewPolicy(defaults: defaults, currentVersion: "4.0", calendar: calendar)
-        assert(!v4.isEligible(now: eligibleDate.addingTimeInterval(360 * day)))
+        assert(!v4.isEligible(now: eligibleDate.addingTimeInterval(21 * day - 1)))
+        assert(v4.markReviewRequested(now: eligibleDate.addingTimeInterval(21 * day)))
+        assert(!v4.markReviewRequested(now: eligibleDate.addingTimeInterval(21 * day)))
         assert(v4.isEligible(now: eligibleDate.addingTimeInterval(365 * day)))
 
         // 旧実装のキーをそのまま引き継ぐ。初日だけ大量に解いても依頼しない。
@@ -69,7 +72,7 @@ struct AppReviewPolicyTests {
         defaults.set([eligibleDate], forKey: "review.requestDates")
         defaults.set("previous", forKey: "review.lastRequestedVersion")
         assert(!policy.isEligible(now: eligibleDate.addingTimeInterval(day)))
-        assert(policy.isEligible(now: eligibleDate.addingTimeInterval(120 * day)))
+        assert(policy.isEligible(now: eligibleDate.addingTimeInterval(7 * day)))
         print("AppReviewPolicyTests passed")
     }
 }

@@ -41,6 +41,7 @@ swift += declaration(gacha, 'class GachaManager {').replace(
     'Int.random(in: 0..<totalProbability)', 'nextRoll(in: 0..<totalProbability)'
 ).replace('LimitedGachaEvent.now', 'testDate') + '\n'
 swift += r'''
+enum R2ArtworkCatalog { static let isPrototype = true }
 struct Avatar { let name: String; let attack: Int; let health: Int; let usedFlag: Int; let count: Int }
 enum InventoryItemType { case ticket; var userFieldKey: String { "ticket" } }
 final class MutableData { var value: Any?; init(_ value: Any?) { self.value = value } }
@@ -86,6 +87,14 @@ final class AuthManager {
     var money = 0
     func intValue(from value: Any?) -> Int { value as? Int ?? 0 }
     func setInventoryCount(_ count: Int, for type: InventoryItemType) {}
+    func ownedAvatar(from data: [String: Any]) -> Avatar? {
+        guard let name = data["name"] as? String, let attack = data["attack"] as? Int,
+              let health = data["health"] as? Int else { return nil }
+        return Avatar(name: name, attack: attack, health: health,
+                      usedFlag: data["usedFlag"] as? Int ?? 0, count: data["count"] as? Int ?? 1)
+    }
+    func saveOfflineOwnedAvatars(_ avatars: [Avatar], userId: String) {}
+
 '''
 for marker in ['    func commitGachaResult(', '    func commitGachaResults(']:
     swift += declaration(auth, marker).replace('LimitedGachaEvent.now', 'testDate') + '\n'
@@ -100,6 +109,7 @@ func date(_ value: String) -> Date { ISO8601DateFormatter().date(from: value)! }
 let calendar = LimitedGachaEvent.calendar
 let schedules: [(LimitedGachaEvent, Int, Int, Int, Int)] = [
     (.setsubun, 1, 18, 2, 8), (.sakura, 4, 1, 4, 22),
+    (.rainySeason, 6, 8, 6, 29), (.tanabata, 7, 7, 7, 28),
     (.summerFestival, 8, 3, 8, 24), (.halloween, 10, 11, 11, 1),
     (.christmas, 12, 8, 12, 29)
 ]
@@ -118,21 +128,28 @@ for year in [2024, 2026, 2027, 2028, 2032, 2100] {
     for month in 1...12 {
         let first = calendar.date(from: DateComponents(year: year, month: month, day: 1))!
         let days = calendar.range(of: .day, in: .month, for: first)!.count
+        let event = LimitedGachaEvent.divineFestival
+        let interval = event.interval(containingYearOrMonthOf: first)
+        if [1, 2, 4, 6, 7, 10, 12].contains(month) {
+            check(interval.duration == 0, "Paused month must not have a festival interval")
+            check(event.periodText(at: first) == "今月は開催しません", "Paused period must not display reversed dates")
+            for day in 1...days {
+                let instant = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+                check(!event.isActive(at: instant), "Festival must stay paused throughout the month")
+                check(event.interval(containingYearOrMonthOf: instant) == interval, "Paused interval must stay consistent")
+            }
+            continue
+        }
         let startDay: Int
         let lastDay: Int
         switch month {
-        case 1: (startDay, lastDay) = (4, 17)
-        case 4: (startDay, lastDay) = (22, 30)
         case 8: (startDay, lastDay) = (24, 31)
-        case 10: (startDay, lastDay) = (1, 10)
-        case 12: (startDay, lastDay) = (1, 7)
         default: (startDay, lastDay) = (days - 13, days)
         }
         let start = calendar.date(from: DateComponents(year: year, month: month, day: startDay))!
         let end = calendar.date(byAdding: .day, value: lastDay, to: first)!
-        let event = LimitedGachaEvent.divineFestival
-        let interval = event.interval(containingYearOrMonthOf: first)
         check(interval.start == start && interval.end == end, "Wrong monthly festival period")
+        check(startDay >= 15, "Festival must not move to the beginning of a month")
         check(event.isActive(at: start), "Festival must open at JST midnight")
         check(event.isActive(at: end.addingTimeInterval(-0.001)), "Festival must include its final instant")
         if start > first {
@@ -150,14 +167,22 @@ for year in [2024, 2026, 2027, 2028, 2032, 2100] {
 }
 check(LimitedGachaEvent.active(at: date("2026-10-30T18:00:00+09:00")) == [.halloween], "Halloween must replace the festival")
 check(LimitedGachaEvent.active(at: date("2026-01-30T18:00:00+09:00")) == [.setsubun], "Setsubun must replace the festival")
-check(LimitedGachaEvent.active(at: date("2026-06-30T18:00:00+09:00")) == [.divineFestival], "Festival must run in months without a seasonal overlap")
-check(LimitedGachaEvent.active(at: date("2026-01-04T00:00:00+09:00")) == [.divineFestival], "January festival must run before Setsubun")
-check(LimitedGachaEvent.active(at: date("2026-10-10T23:59:59+09:00")) == [.divineFestival], "October festival must run before Halloween")
-check(LimitedGachaEvent.active(at: date("2026-12-07T23:59:59+09:00")) == [.divineFestival], "December festival must run before Christmas")
-check(LimitedGachaEvent.active(at: date("2026-12-08T00:00:00+09:00")) == [.christmas], "Christmas must immediately follow the festival")
+check(LimitedGachaEvent.active(at: date("2026-06-30T18:00:00+09:00")).isEmpty, "June must not reopen the festival after the rainy season")
+check(LimitedGachaEvent.active(at: date("2026-01-04T00:00:00+09:00")).isEmpty, "January festival is paused")
+check(LimitedGachaEvent.active(at: date("2026-02-20T00:00:00+09:00")).isEmpty, "February festival is paused")
+check(LimitedGachaEvent.active(at: date("2026-04-25T00:00:00+09:00")).isEmpty, "April festival is paused")
+check(LimitedGachaEvent.active(at: date("2026-10-10T23:59:59+09:00")).isEmpty, "October festival is paused")
+check(LimitedGachaEvent.active(at: date("2026-12-07T23:59:59+09:00")).isEmpty, "December festival is paused")
+check(LimitedGachaEvent.active(at: date("2026-12-08T00:00:00+09:00")) == [.christmas], "Christmas must open on its existing date")
+check(LimitedGachaEvent.active(at: date("2026-06-08T00:00:00+09:00")) == [.rainySeason], "Rainy season must open on June 8")
+check(LimitedGachaEvent.active(at: date("2026-07-07T00:00:00+09:00")) == [.tanabata], "Tanabata must open on July 7")
 check(LimitedGachaEvent.active(at: date("2026-12-29T00:00:00+09:00")).isEmpty, "Festival must not reopen after Christmas")
-check(LimitedGachaEvent.divineFestival.periodText(at: date("2026-10-01T00:00:00+09:00")) == "10月1日〜10月10日 23:59（日本時間）", "Displayed festival period must match the shortened October schedule")
+check(LimitedGachaEvent.divineFestival.periodText(at: date("2026-09-01T00:00:00+09:00")) == "9月17日〜9月30日 23:59（日本時間）", "Displayed festival period must match the approved schedule")
 for year in [2026, 2028] {
+    for month in 1...12 {
+        let boundary = calendar.date(from: DateComponents(year: year, month: month, day: 1))!
+        check(!LimitedGachaEvent.divineFestival.isActive(at: boundary), "Festival must not reopen at a month boundary")
+    }
     var day = calendar.date(from: DateComponents(year: year, month: 1, day: 1))!
     while calendar.component(.year, from: day) == year {
         let events = LimitedGachaEvent.active(at: day)
@@ -173,12 +198,22 @@ check(LimitedGachaEvent.halloween.isActive(at: date("2026-10-10T15:00:00Z")), "M
 check(LimitedGachaEvent.setsubun.periodText(at: date("2027-01-25T00:00:00+09:00")).contains("2月7日"), "Period must show final included date")
 
 var catalogs: [[String: String]] = []
+let newEvents: Set<LimitedGachaEvent> = [.rainySeason, .tanabata]
+let existingCostumeBases = Set(LimitedGachaEvent.allCases.filter { !newEvents.contains($0) }
+    .flatMap(\.companions).compactMap(\.baseCompanionName)).subtracting(["ライム"])
+let newCostumeBases = newEvents.flatMap { event in
+    event.companions.compactMap(\.baseCompanionName).filter { $0 != "ライム" }
+}
+check(newCostumeBases.count == 10 && Set(newCostumeBases).count == 10,
+      "New events must share only Lime among their costume bases")
+check(existingCostumeBases.isDisjoint(with: newCostumeBases),
+      "New events must prioritize companions without existing seasonal costumes")
 let permanentSources: [GachaMode] = [.normal, .rare, .meka, .god, .guardian, .deepSea]
 let permanentNames = permanentSources.map { mode in
     Set(GachaManager(mode: mode).catalogItems.map(\.name))
 }
 for event in LimitedGachaEvent.allCases {
-    testDate = event.interval(containingYearOrMonthOf: date("2026-06-30T00:00:00+09:00")).start
+    testDate = event.interval(containingYearOrMonthOf: date("2026-05-30T00:00:00+09:00")).start
     let manager = GachaManager(event: event)
     let items = manager.catalogItems
     check(items.count == (event == .divineFestival ? 15 : 13), "Approved catalog count changed")
@@ -263,7 +298,7 @@ for tier in [LimitedGachaTier.superRare, .ultraRare, .legendRare, .highest] {
     check(festivalSlots.map(\.health).min()! > seasonalSlots.map(\.health).max()!,
           "Festival HP must exceed every seasonal companion in the same tier")
 }
-check(Set(LimitedGachaEvent.allCases.flatMap(\.companions).map(\.name)).count == 80,
+check(Set(LimitedGachaEvent.allCases.flatMap(\.companions).map(\.name)).count == 106,
       "Limited companion names must stay unique across events")
 for mode in [GachaMode.rare, .meka, .god, .guardian, .deepSea] {
     let items = GachaManager(mode: mode).catalogItems
@@ -285,8 +320,8 @@ func commit(event: LimitedGachaEvent, count: Int) -> Bool {
     while result == nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
     return result!
 }
-for event in [LimitedGachaEvent.halloween, .divineFestival] {
-    let end = event.interval(containingYearOrMonthOf: date("2026-10-15T00:00:00+09:00")).end
+for event in [LimitedGachaEvent.halloween, .rainySeason, .tanabata, .divineFestival] {
+    let end = event.interval(containingYearOrMonthOf: date("2026-05-15T00:00:00+09:00")).end
     let beforeEnd = end.addingTimeInterval(-1)
     let companion = event.companions[0]
     for count in [1, 5] {
@@ -314,8 +349,10 @@ for event in [LimitedGachaEvent.halloween, .divineFestival] {
     }
 }
 // A festival lobby left open during seasonal priority cannot debit coins or award companions.
+for pausedDate in ["2026-01-04", "2026-02-20", "2026-04-25", "2026-06-01", "2026-06-20", "2026-06-30",
+                   "2026-07-01", "2026-07-20", "2026-07-31", "2026-10-05", "2026-10-30", "2026-12-05"] {
 for count in [1, 5] {
-    testDate = date("2026-10-30T12:00:00+09:00")
+    testDate = date(pausedDate + "T12:00:00+09:00")
     let festival = LimitedGachaEvent.divineFestival
     let manager = GachaManager(event: festival)
     check(manager.drawGacha() == nil && manager.drawFive().isEmpty, "Suppressed festival draws must be blocked")
@@ -331,12 +368,19 @@ for count in [1, 5] {
                             limitedEvent: festival) { committed = $0 }
     while committed == nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
     check(committed == false && before.isEqual(to: Database.shared.data), "Suppressed festival commit must preserve balance and inventory")
+    committed = nil
+    auth.commitGachaResult(avatar: avatar, coinCost: festival.coinCost, limitedEvent: festival) { committed = $0 }
+    while committed == nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
+    check(committed == false && before.isEqual(to: Database.shared.data), "Paused single commit must preserve balance and inventory")
+}
 }
 let artworkSuite = "LimitedGachaArtworkTests.\(UUID().uuidString)"
 let artworkDefaults = UserDefaults(suiteName: artworkSuite)!
 defer { artworkDefaults.removePersistentDomain(forName: artworkSuite) }
 for event in LimitedGachaEvent.allCases {
-    check(Set(event.cardImageNames).count == 3, "Each event needs three distinct artworks")
+    let artworkCount = event == .divineFestival ? 6 : 3
+    check(event.cardImageNames.count == artworkCount && Set(event.cardImageNames).count == artworkCount,
+          "Divine festival needs six distinct artworks; seasonal events keep three")
     var previous: String?
     for _ in 0..<100 {
         // 新しいdefaultsインスタンスでも保存した前回値を参照する。
@@ -368,11 +412,52 @@ assets = {unicodedata.normalize('NFC', path.stem) for path in (ROOT / 'Assets.xc
 for companion in companions:
     assert companion['image'] == 'questionmark.circle.fill' or unicodedata.normalize('NFC', companion['image']) in assets, f"Missing placeholder for {companion['name']}"
 print(f'LimitedGacha: all {len(companions)} entries have an image or an original-character symbol')
-for event in ['setsubun', 'sakura', 'summerFestival', 'halloween', 'christmas', 'divineFestival']:
-    for suffix in ['', '-2', '-3']:
+for event in ['setsubun', 'sakura', 'rainySeason', 'tanabata', 'summerFestival', 'halloween', 'christmas', 'divineFestival']:
+    suffixes = ['', '-2', '-3', '-4', '-5', '-6'] if event == 'divineFestival' else ['', '-2', '-3']
+    artwork_bytes = []
+    for suffix in suffixes:
         name = f'limited-card-{event}{suffix}'
         assert name in assets, f'Missing event artwork: {name}'
         path = ROOT / 'Assets.xcassets/SeasonalBanners' / f'{name}.imageset'
         data = json.loads((path / 'Contents.json').read_text())
-        assert (path / data['images'][0]['filename']).is_file(), f'Missing image file: {name}'
-print('LimitedGacha: all 18 event artworks exist')
+        image = path / data['images'][0]['filename']
+        assert image.is_file(), f'Missing image file: {name}'
+        artwork_bytes.append(image.read_bytes())
+    assert len(set(artwork_bytes)) == len(suffixes), f'Duplicate event artwork: {event}'
+print('LimitedGacha: all 27 event artworks exist and each event has distinct images')
+
+# New companions must ship their own usable transparent artwork, including originals.
+import re
+import struct
+import zlib
+source = (ROOT / 'Gacha/LimitedGachaEvent.swift').read_text().split('    var companions:')[1]
+for event in ['rainySeason', 'tanabata']:
+    block = source.split('        case .' + event + ':')[1].split('        case .')[0]
+    names = re.findall(r'\("([^\"]+)", (?:nil|"[^\"]+")\)', block)
+    assert len(names) == 13
+    for name in names:
+        folder = ROOT / 'Assets.xcassets/SeasonalLimited' / (name + '.imageset')
+        data = json.loads((folder / 'Contents.json').read_text())
+        path = folder / data['images'][0]['filename']
+        png = path.read_bytes()
+        assert png[:8] == b'\x89PNG\r\n\x1a\n', name
+        width, height, depth, color, compression, filtering, interlace = struct.unpack('>IIBBBBB', png[16:29])
+        assert width >= 400 and height >= 400 and depth == 8 and color == 6 and interlace == 0, name
+        chunks, offset = [], 8
+        while offset < len(png):
+            length = struct.unpack('>I', png[offset:offset + 4])[0]
+            if png[offset + 4:offset + 8] == b'IDAT':
+                chunks.append(png[offset + 8:offset + 8 + length])
+            offset += length + 12
+        first = zlib.decompressobj().decompress(b''.join(chunks), width * 4 + 1)
+        mode, row = first[0], bytearray(first[1:])
+        assert mode in range(5), name
+        for index in range(len(row)):
+            left = row[index - 4] if index >= 4 else 0
+            # On the first row Up is zero and Paeth reduces to Sub.
+            if mode in (1, 4):
+                row[index] = (row[index] + left) & 255
+            elif mode == 3:
+                row[index] = (row[index] + left // 2) & 255
+        assert min(row[3::4]) == 0, f'Missing transparent margin: {name}'
+print('LimitedGacha: all 26 new companions have their own transparent artwork')

@@ -1,0 +1,1799 @@
+{
+  "exam": "基本情報技術者試験",
+  "topics": [
+    {
+      "id": "fe_complement",
+      "title": "2の補数とシフト演算",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_complement.mp4",
+        "seconds": 88.8
+      },
+      "shorts": [
+        {
+          "file": "fe_complement_short1.mp4",
+          "title": "2の補数",
+          "seconds": 25.3
+        },
+        {
+          "file": "fe_complement_short2.mp4",
+          "title": "シフト演算",
+          "seconds": 27.1
+        },
+        {
+          "file": "fe_complement_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 37
+        }
+      ]
+    },
+    {
+      "id": "fe_float",
+      "title": "浮動小数点と誤差",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_float.mp4",
+        "seconds": 90.5
+      },
+      "shorts": [
+        {
+          "file": "fe_float_short1.mp4",
+          "title": "浮動小数点",
+          "seconds": 25.7
+        },
+        {
+          "file": "fe_float_short2.mp4",
+          "title": "計算の誤差",
+          "seconds": 28.3
+        },
+        {
+          "file": "fe_float_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.9
+        }
+      ]
+    },
+    {
+      "id": "fe_bitmask",
+      "title": "ビット演算とマスク",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_bitmask.mp4",
+        "seconds": 81.1
+      },
+      "shorts": [
+        {
+          "file": "fe_bitmask_short1.mp4",
+          "title": "AND・OR・XOR",
+          "seconds": 23
+        },
+        {
+          "file": "fe_bitmask_short2.mp4",
+          "title": "マスク",
+          "seconds": 25
+        },
+        {
+          "file": "fe_bitmask_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.7
+        }
+      ]
+    },
+    {
+      "id": "fe_stats",
+      "title": "期待値と標準偏差",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_stats.mp4",
+        "seconds": 89.5
+      },
+      "shorts": [
+        {
+          "file": "fe_stats_short1.mp4",
+          "title": "期待値",
+          "seconds": 25.8
+        },
+        {
+          "file": "fe_stats_short2.mp4",
+          "title": "標準偏差",
+          "seconds": 25.1
+        },
+        {
+          "file": "fe_stats_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 38.2
+        }
+      ]
+    },
+    {
+      "id": "fe_mm1",
+      "title": "待ち行列（M/M/1）",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_mm1.mp4",
+        "seconds": 91
+      },
+      "shorts": [
+        {
+          "file": "fe_mm1_short1.mp4",
+          "title": "利用率",
+          "seconds": 29.3
+        },
+        {
+          "file": "fe_mm1_short2.mp4",
+          "title": "平均待ち時間",
+          "seconds": 26.6
+        },
+        {
+          "file": "fe_mm1_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.9
+        }
+      ]
+    },
+    {
+      "id": "fe_huffman",
+      "title": "情報量とハフマン符号",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_huffman.mp4",
+        "seconds": 94
+      },
+      "shorts": [
+        {
+          "file": "fe_huffman_short1.mp4",
+          "title": "必要なビット数",
+          "seconds": 28.2
+        },
+        {
+          "file": "fe_huffman_short2.mp4",
+          "title": "ハフマン符号",
+          "seconds": 30.8
+        },
+        {
+          "file": "fe_huffman_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.4
+        }
+      ]
+    },
+    {
+      "id": "fe_rpn",
+      "title": "逆ポーランド記法・BNF",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_rpn.mp4",
+        "seconds": 86.9
+      },
+      "shorts": [
+        {
+          "file": "fe_rpn_short1.mp4",
+          "title": "逆ポーランド記法",
+          "seconds": 25.2
+        },
+        {
+          "file": "fe_rpn_short2.mp4",
+          "title": "BNFと正規表現",
+          "seconds": 26.1
+        },
+        {
+          "file": "fe_rpn_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 30.3
+        }
+      ]
+    },
+    {
+      "id": "fe_automaton",
+      "title": "オートマトン",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_automaton.mp4",
+        "seconds": 84.9
+      },
+      "shorts": [
+        {
+          "file": "fe_automaton_short1.mp4",
+          "title": "状態遷移図",
+          "seconds": 26
+        },
+        {
+          "file": "fe_automaton_short2.mp4",
+          "title": "オートマトンのたどり方",
+          "seconds": 25.4
+        },
+        {
+          "file": "fe_automaton_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34
+        }
+      ]
+    },
+    {
+      "id": "fe_pseudo",
+      "title": "擬似言語の読み方",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_pseudo.mp4",
+        "seconds": 89.9
+      },
+      "shorts": [
+        {
+          "file": "fe_pseudo_short1.mp4",
+          "title": "擬似言語の記法",
+          "seconds": 24.5
+        },
+        {
+          "file": "fe_pseudo_short2.mp4",
+          "title": "whileのトレース",
+          "seconds": 25.8
+        },
+        {
+          "file": "fe_pseudo_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 38.3
+        }
+      ]
+    },
+    {
+      "id": "fe_array",
+      "title": "配列のトレース",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_array.mp4",
+        "seconds": 88.3
+      },
+      "shorts": [
+        {
+          "file": "fe_array_short1.mp4",
+          "title": "配列の基本",
+          "seconds": 27.6
+        },
+        {
+          "file": "fe_array_short2.mp4",
+          "title": "最大値のトレース",
+          "seconds": 25.8
+        },
+        {
+          "file": "fe_array_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.6
+        }
+      ]
+    },
+    {
+      "id": "fe_order",
+      "title": "探索と計算量",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_order.mp4",
+        "seconds": 83.9
+      },
+      "shorts": [
+        {
+          "file": "fe_order_short1.mp4",
+          "title": "線形探索と2分探索",
+          "seconds": 26.2
+        },
+        {
+          "file": "fe_order_short2.mp4",
+          "title": "オーダー記法",
+          "seconds": 24.1
+        },
+        {
+          "file": "fe_order_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.7
+        }
+      ]
+    },
+    {
+      "id": "fe_sort",
+      "title": "ソートのアルゴリズム",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_sort.mp4",
+        "seconds": 84
+      },
+      "shorts": [
+        {
+          "file": "fe_sort_short1.mp4",
+          "title": "バブルと選択ソート",
+          "seconds": 26.1
+        },
+        {
+          "file": "fe_sort_short2.mp4",
+          "title": "挿入とクイックソート",
+          "seconds": 24.5
+        },
+        {
+          "file": "fe_sort_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33
+        }
+      ]
+    },
+    {
+      "id": "fe_recursion",
+      "title": "再帰",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_recursion.mp4",
+        "seconds": 86.8
+      },
+      "shorts": [
+        {
+          "file": "fe_recursion_short1.mp4",
+          "title": "再帰って何？",
+          "seconds": 28.4
+        },
+        {
+          "file": "fe_recursion_short2.mp4",
+          "title": "再帰とスタック",
+          "seconds": 25.9
+        },
+        {
+          "file": "fe_recursion_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35
+        }
+      ]
+    },
+    {
+      "id": "fe_list",
+      "title": "スタック・キュー・リスト",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_list.mp4",
+        "seconds": 89.8
+      },
+      "shorts": [
+        {
+          "file": "fe_list_short1.mp4",
+          "title": "スタックとキュー",
+          "seconds": 26.5
+        },
+        {
+          "file": "fe_list_short2.mp4",
+          "title": "リストの挿入",
+          "seconds": 25.7
+        },
+        {
+          "file": "fe_list_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 38.2
+        }
+      ]
+    },
+    {
+      "id": "fe_tree",
+      "title": "2分探索木とヒープ",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_tree.mp4",
+        "seconds": 85.8
+      },
+      "shorts": [
+        {
+          "file": "fe_tree_short1.mp4",
+          "title": "2分探索木",
+          "seconds": 25.5
+        },
+        {
+          "file": "fe_tree_short2.mp4",
+          "title": "ヒープ",
+          "seconds": 24.8
+        },
+        {
+          "file": "fe_tree_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.2
+        }
+      ]
+    },
+    {
+      "id": "fe_hash",
+      "title": "ハッシュ表",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_hash.mp4",
+        "seconds": 81.1
+      },
+      "shorts": [
+        {
+          "file": "fe_hash_short1.mp4",
+          "title": "ハッシュ関数",
+          "seconds": 24.3
+        },
+        {
+          "file": "fe_hash_short2.mp4",
+          "title": "ハッシュの衝突",
+          "seconds": 24
+        },
+        {
+          "file": "fe_hash_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32
+        }
+      ]
+    },
+    {
+      "id": "fe_traceb",
+      "title": "科目Bのトレース",
+      "category": "アルゴリズム・科目B",
+      "main": {
+        "file": "fe_traceb.mp4",
+        "seconds": 84.2
+      },
+      "shorts": [
+        {
+          "file": "fe_traceb_short1.mp4",
+          "title": "トレースの手順",
+          "seconds": 26.8
+        },
+        {
+          "file": "fe_traceb_short2.mp4",
+          "title": "トレースしてみよう",
+          "seconds": 24.5
+        },
+        {
+          "file": "fe_traceb_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.9
+        }
+      ]
+    },
+    {
+      "id": "fe_pipeline",
+      "title": "パイプラインとCPI・MIPS",
+      "category": "コンピュータ",
+      "main": {
+        "file": "fe_pipeline.mp4",
+        "seconds": 96.9
+      },
+      "shorts": [
+        {
+          "file": "fe_pipeline_short1.mp4",
+          "title": "パイプライン",
+          "seconds": 26.2
+        },
+        {
+          "file": "fe_pipeline_short2.mp4",
+          "title": "CPIとMIPS",
+          "seconds": 29.3
+        },
+        {
+          "file": "fe_pipeline_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 38.4
+        }
+      ]
+    },
+    {
+      "id": "fe_cache",
+      "title": "キャッシュと実効アクセス時間",
+      "category": "コンピュータ",
+      "main": {
+        "file": "fe_cache.mp4",
+        "seconds": 87.8
+      },
+      "shorts": [
+        {
+          "file": "fe_cache_short1.mp4",
+          "title": "実効アクセス時間",
+          "seconds": 26.3
+        },
+        {
+          "file": "fe_cache_short2.mp4",
+          "title": "ライトスルーとライトバック",
+          "seconds": 23.3
+        },
+        {
+          "file": "fe_cache_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.6
+        }
+      ]
+    },
+    {
+      "id": "fe_paging",
+      "title": "仮想記憶とページ置換",
+      "category": "コンピュータ",
+      "main": {
+        "file": "fe_paging.mp4",
+        "seconds": 93.4
+      },
+      "shorts": [
+        {
+          "file": "fe_paging_short1.mp4",
+          "title": "仮想記憶",
+          "seconds": 26.3
+        },
+        {
+          "file": "fe_paging_short2.mp4",
+          "title": "FIFOとLRU",
+          "seconds": 29.8
+        },
+        {
+          "file": "fe_paging_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36
+        }
+      ]
+    },
+    {
+      "id": "fe_mtbf",
+      "title": "MTBF・MTTRと稼働率",
+      "category": "コンピュータ",
+      "main": {
+        "file": "fe_mtbf.mp4",
+        "seconds": 89.6
+      },
+      "shorts": [
+        {
+          "file": "fe_mtbf_short1.mp4",
+          "title": "MTBFとMTTR",
+          "seconds": 25
+        },
+        {
+          "file": "fe_mtbf_short2.mp4",
+          "title": "直列と並列の稼働率",
+          "seconds": 27.8
+        },
+        {
+          "file": "fe_mtbf_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36
+        }
+      ]
+    },
+    {
+      "id": "fe_task",
+      "title": "タスク管理と状態遷移",
+      "category": "コンピュータ",
+      "main": {
+        "file": "fe_task.mp4",
+        "seconds": 88
+      },
+      "shorts": [
+        {
+          "file": "fe_task_short1.mp4",
+          "title": "タスクの3つの状態",
+          "seconds": 24.2
+        },
+        {
+          "file": "fe_task_short2.mp4",
+          "title": "ラウンドロビン",
+          "seconds": 26.5
+        },
+        {
+          "file": "fe_task_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35
+        }
+      ]
+    },
+    {
+      "id": "fe_sql",
+      "title": "SQLのSELECT・JOIN・GROUP BY",
+      "category": "データベース",
+      "main": {
+        "file": "fe_sql.mp4",
+        "seconds": 82
+      },
+      "shorts": [
+        {
+          "file": "fe_sql_short1.mp4",
+          "title": "SQLのJOIN",
+          "seconds": 25.1
+        },
+        {
+          "file": "fe_sql_short2.mp4",
+          "title": "WHEREとHAVING",
+          "seconds": 23.8
+        },
+        {
+          "file": "fe_sql_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.8
+        }
+      ]
+    },
+    {
+      "id": "fe_normal",
+      "title": "第1〜第3正規形",
+      "category": "データベース",
+      "main": {
+        "file": "fe_normal.mp4",
+        "seconds": 87.5
+      },
+      "shorts": [
+        {
+          "file": "fe_normal_short1.mp4",
+          "title": "関数従属",
+          "seconds": 26.8
+        },
+        {
+          "file": "fe_normal_short2.mp4",
+          "title": "第1〜第3正規形",
+          "seconds": 25.7
+        },
+        {
+          "file": "fe_normal_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.6
+        }
+      ]
+    },
+    {
+      "id": "fe_acid",
+      "title": "トランザクションのACIDと障害回復",
+      "category": "データベース",
+      "main": {
+        "file": "fe_acid.mp4",
+        "seconds": 80
+      },
+      "shorts": [
+        {
+          "file": "fe_acid_short1.mp4",
+          "title": "ACID特性",
+          "seconds": 27.6
+        },
+        {
+          "file": "fe_acid_short2.mp4",
+          "title": "ロールバックとロールフォワード",
+          "seconds": 23.3
+        },
+        {
+          "file": "fe_acid_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 28.3
+        }
+      ]
+    },
+    {
+      "id": "fe_tcpip",
+      "title": "TCP/IPとポート番号",
+      "category": "ネットワーク",
+      "main": {
+        "file": "fe_tcpip.mp4",
+        "seconds": 90.1
+      },
+      "shorts": [
+        {
+          "file": "fe_tcpip_short1.mp4",
+          "title": "ポート番号",
+          "seconds": 28.2
+        },
+        {
+          "file": "fe_tcpip_short2.mp4",
+          "title": "TCPとUDP",
+          "seconds": 26
+        },
+        {
+          "file": "fe_tcpip_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.1
+        }
+      ]
+    },
+    {
+      "id": "fe_cidr",
+      "title": "サブネットマスクとCIDR",
+      "category": "ネットワーク",
+      "main": {
+        "file": "fe_cidr.mp4",
+        "seconds": 97.3
+      },
+      "shorts": [
+        {
+          "file": "fe_cidr_short1.mp4",
+          "title": "サブネットマスク",
+          "seconds": 28.6
+        },
+        {
+          "file": "fe_cidr_short2.mp4",
+          "title": "ネットワークアドレス",
+          "seconds": 28.3
+        },
+        {
+          "file": "fe_cidr_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 40.4
+        }
+      ]
+    },
+    {
+      "id": "fe_routing",
+      "title": "ルーティングとARP",
+      "category": "ネットワーク",
+      "main": {
+        "file": "fe_routing.mp4",
+        "seconds": 85.9
+      },
+      "shorts": [
+        {
+          "file": "fe_routing_short1.mp4",
+          "title": "最長一致",
+          "seconds": 26
+        },
+        {
+          "file": "fe_routing_short2.mp4",
+          "title": "ARP",
+          "seconds": 23.1
+        },
+        {
+          "file": "fe_routing_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.4
+        }
+      ]
+    },
+    {
+      "id": "fe_hybrid",
+      "title": "共通鍵・公開鍵とハイブリッド暗号",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_hybrid.mp4",
+        "seconds": 98.2
+      },
+      "shorts": [
+        {
+          "file": "fe_hybrid_short1.mp4",
+          "title": "共通鍵と公開鍵",
+          "seconds": 32.6
+        },
+        {
+          "file": "fe_hybrid_short2.mp4",
+          "title": "ハイブリッド暗号",
+          "seconds": 25.3
+        },
+        {
+          "file": "fe_hybrid_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.9
+        }
+      ]
+    },
+    {
+      "id": "fe_pki",
+      "title": "デジタル署名と認証局（PKI）",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_pki.mp4",
+        "seconds": 91
+      },
+      "shorts": [
+        {
+          "file": "fe_pki_short1.mp4",
+          "title": "デジタル署名",
+          "seconds": 24.9
+        },
+        {
+          "file": "fe_pki_short2.mp4",
+          "title": "認証局の役割",
+          "seconds": 28.6
+        },
+        {
+          "file": "fe_pki_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.3
+        }
+      ]
+    },
+    {
+      "id": "fe_attack",
+      "title": "SQLインジェクション・XSS・CSRF",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_attack.mp4",
+        "seconds": 95
+      },
+      "shorts": [
+        {
+          "file": "fe_attack_short1.mp4",
+          "title": "SQLインジェクション",
+          "seconds": 25.2
+        },
+        {
+          "file": "fe_attack_short2.mp4",
+          "title": "XSSとCSRF",
+          "seconds": 26.7
+        },
+        {
+          "file": "fe_attack_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.8
+        }
+      ]
+    },
+    {
+      "id": "fe_secure",
+      "title": "セキュアプログラミング",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_secure.mp4",
+        "seconds": 90.1
+      },
+      "shorts": [
+        {
+          "file": "fe_secure_short1.mp4",
+          "title": "入力を信用しない",
+          "seconds": 25.1
+        },
+        {
+          "file": "fe_secure_short2.mp4",
+          "title": "パラメータ化クエリ",
+          "seconds": 27.6
+        },
+        {
+          "file": "fe_secure_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.6
+        }
+      ]
+    },
+    {
+      "id": "fe_waf",
+      "title": "ファイアウォール・WAF・IDS/IPS",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_waf.mp4",
+        "seconds": 88.4
+      },
+      "shorts": [
+        {
+          "file": "fe_waf_short1.mp4",
+          "title": "WAFとDMZ",
+          "seconds": 25.8
+        },
+        {
+          "file": "fe_waf_short2.mp4",
+          "title": "IDSとIPS",
+          "seconds": 25.8
+        },
+        {
+          "file": "fe_waf_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.8
+        }
+      ]
+    },
+    {
+      "id": "fe_uml",
+      "title": "UMLのクラス図・シーケンス図",
+      "category": "開発",
+      "main": {
+        "file": "fe_uml.mp4",
+        "seconds": 84.5
+      },
+      "shorts": [
+        {
+          "file": "fe_uml_short1.mp4",
+          "title": "クラス図の関係",
+          "seconds": 25.5
+        },
+        {
+          "file": "fe_uml_short2.mp4",
+          "title": "シーケンス図",
+          "seconds": 23.1
+        },
+        {
+          "file": "fe_uml_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.6
+        }
+      ]
+    },
+    {
+      "id": "fe_coverage",
+      "title": "ホワイトボックステストと網羅率",
+      "category": "開発",
+      "main": {
+        "file": "fe_coverage.mp4",
+        "seconds": 89
+      },
+      "shorts": [
+        {
+          "file": "fe_coverage_short1.mp4",
+          "title": "ブラックとホワイト",
+          "seconds": 26.8
+        },
+        {
+          "file": "fe_coverage_short2.mp4",
+          "title": "命令網羅と判定条件網羅",
+          "seconds": 25.8
+        },
+        {
+          "file": "fe_coverage_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.8
+        }
+      ]
+    },
+    {
+      "id": "fe_oop",
+      "title": "オブジェクト指向の継承・カプセル化",
+      "category": "開発",
+      "main": {
+        "file": "fe_oop.mp4",
+        "seconds": 87.3
+      },
+      "shorts": [
+        {
+          "file": "fe_oop_short1.mp4",
+          "title": "カプセル化",
+          "seconds": 24.6
+        },
+        {
+          "file": "fe_oop_short2.mp4",
+          "title": "継承とポリモーフィズム",
+          "seconds": 24.9
+        },
+        {
+          "file": "fe_oop_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.2
+        }
+      ]
+    },
+    {
+      "id": "fe_evm",
+      "title": "EVM（PV・EV・AC）",
+      "category": "マネジメント",
+      "main": {
+        "file": "fe_evm.mp4",
+        "seconds": 94.6
+      },
+      "shorts": [
+        {
+          "file": "fe_evm_short1.mp4",
+          "title": "PV・EV・AC",
+          "seconds": 27.1
+        },
+        {
+          "file": "fe_evm_short2.mp4",
+          "title": "CPIとSPI",
+          "seconds": 25.6
+        },
+        {
+          "file": "fe_evm_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 39.4
+        }
+      ]
+    },
+    {
+      "id": "fe_estimate",
+      "title": "ファンクションポイント法・COCOMO",
+      "category": "マネジメント",
+      "main": {
+        "file": "fe_estimate.mp4",
+        "seconds": 86.7
+      },
+      "shorts": [
+        {
+          "file": "fe_estimate_short1.mp4",
+          "title": "ファンクションポイント法",
+          "seconds": 25
+        },
+        {
+          "file": "fe_estimate_short2.mp4",
+          "title": "COCOMOと三点見積り",
+          "seconds": 26.3
+        },
+        {
+          "file": "fe_estimate_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.4
+        }
+      ]
+    },
+    {
+      "id": "fe_lp",
+      "title": "線形計画法",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_lp.mp4",
+        "seconds": 90.2
+      },
+      "shorts": [
+        {
+          "file": "fe_lp_short1.mp4",
+          "title": "線形計画法の式",
+          "seconds": 31
+        },
+        {
+          "file": "fe_lp_short2.mp4",
+          "title": "グラフで解く",
+          "seconds": 23.8
+        },
+        {
+          "file": "fe_lp_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.7
+        }
+      ]
+    },
+    {
+      "id": "fe_eoq",
+      "title": "経済的発注量と在庫管理",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_eoq.mp4",
+        "seconds": 96.8
+      },
+      "shorts": [
+        {
+          "file": "fe_eoq_short1.mp4",
+          "title": "経済的発注量",
+          "seconds": 29.9
+        },
+        {
+          "file": "fe_eoq_short2.mp4",
+          "title": "発注点方式",
+          "seconds": 27.2
+        },
+        {
+          "file": "fe_eoq_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.7
+        }
+      ]
+    },
+    {
+      "id": "fe_transfer",
+      "title": "伝送時間の計算",
+      "category": "ネットワーク",
+      "main": {
+        "file": "fe_transfer.mp4",
+        "seconds": 88.5
+      },
+      "shorts": [
+        {
+          "file": "fe_transfer_short1.mp4",
+          "title": "伝送時間の計算",
+          "seconds": 28.5
+        },
+        {
+          "file": "fe_transfer_short2.mp4",
+          "title": "回線利用率",
+          "seconds": 24.2
+        },
+        {
+          "file": "fe_transfer_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.7
+        }
+      ]
+    },
+    {
+      "id": "fe_errdetect",
+      "title": "誤り検出とハミング符号",
+      "category": "ネットワーク",
+      "main": {
+        "file": "fe_errdetect.mp4",
+        "seconds": 91.9
+      },
+      "shorts": [
+        {
+          "file": "fe_errdetect_short1.mp4",
+          "title": "パリティチェック",
+          "seconds": 27.4
+        },
+        {
+          "file": "fe_errdetect_short2.mp4",
+          "title": "CRCとハミング符号",
+          "seconds": 30
+        },
+        {
+          "file": "fe_errdetect_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.9
+        }
+      ]
+    },
+    {
+      "id": "fe_radix",
+      "title": "基数変換（2・8・16進）",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_radix.mp4",
+        "seconds": 90.9
+      },
+      "shorts": [
+        {
+          "file": "fe_radix_short1.mp4",
+          "title": "10進数と2進数",
+          "seconds": 25.8
+        },
+        {
+          "file": "fe_radix_short2.mp4",
+          "title": "8進数と16進数",
+          "seconds": 30.6
+        },
+        {
+          "file": "fe_radix_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.8
+        }
+      ]
+    },
+    {
+      "id": "fe_critical",
+      "title": "クリティカルパス",
+      "category": "マネジメント",
+      "main": {
+        "file": "fe_critical.mp4",
+        "seconds": 89
+      },
+      "shorts": [
+        {
+          "file": "fe_critical_short1.mp4",
+          "title": "クリティカルパス",
+          "seconds": 29.5
+        },
+        {
+          "file": "fe_critical_short2.mp4",
+          "title": "結合点時刻",
+          "seconds": 28.1
+        },
+        {
+          "file": "fe_critical_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.4
+        }
+      ]
+    },
+    {
+      "id": "fe_lock",
+      "title": "排他制御とデッドロック",
+      "category": "データベース",
+      "main": {
+        "file": "fe_lock.mp4",
+        "seconds": 86.7
+      },
+      "shorts": [
+        {
+          "file": "fe_lock_short1.mp4",
+          "title": "共有ロックと専有ロック",
+          "seconds": 25.9
+        },
+        {
+          "file": "fe_lock_short2.mp4",
+          "title": "デッドロック",
+          "seconds": 26.2
+        },
+        {
+          "file": "fe_lock_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.4
+        }
+      ]
+    },
+    {
+      "id": "fe_er",
+      "title": "E-R図と主キー・外部キー",
+      "category": "データベース",
+      "main": {
+        "file": "fe_er.mp4",
+        "seconds": 84.7
+      },
+      "shorts": [
+        {
+          "file": "fe_er_short1.mp4",
+          "title": "E-R図の多対多",
+          "seconds": 28
+        },
+        {
+          "file": "fe_er_short2.mp4",
+          "title": "主キーと外部キー",
+          "seconds": 23.9
+        },
+        {
+          "file": "fe_er_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33
+        }
+      ]
+    },
+    {
+      "id": "fe_authn",
+      "title": "認証方式と多要素認証",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_authn.mp4",
+        "seconds": 85
+      },
+      "shorts": [
+        {
+          "file": "fe_authn_short1.mp4",
+          "title": "チャレンジレスポンス認証",
+          "seconds": 25.9
+        },
+        {
+          "file": "fe_authn_short2.mp4",
+          "title": "多要素認証",
+          "seconds": 27.4
+        },
+        {
+          "file": "fe_authn_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.9
+        }
+      ]
+    },
+    {
+      "id": "fe_risk",
+      "title": "リスクマネジメントとISMS",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_risk.mp4",
+        "seconds": 93.8
+      },
+      "shorts": [
+        {
+          "file": "fe_risk_short1.mp4",
+          "title": "期待損失の計算",
+          "seconds": 30.9
+        },
+        {
+          "file": "fe_risk_short2.mp4",
+          "title": "リスク対応の4つ",
+          "seconds": 24.5
+        },
+        {
+          "file": "fe_risk_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.2
+        }
+      ]
+    },
+    {
+      "id": "fe_breakeven",
+      "title": "損益分岐点と財務指標",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_breakeven.mp4",
+        "seconds": 91.8
+      },
+      "shorts": [
+        {
+          "file": "fe_breakeven_short1.mp4",
+          "title": "損益分岐点",
+          "seconds": 27.1
+        },
+        {
+          "file": "fe_breakeven_short2.mp4",
+          "title": "何個売ればいい？",
+          "seconds": 28.7
+        },
+        {
+          "file": "fe_breakeven_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.6
+        }
+      ]
+    },
+    {
+      "id": "fe_graph",
+      "title": "グラフ探索（深さ・幅優先）",
+      "category": "アルゴリズム",
+      "main": {
+        "file": "fe_graph.mp4",
+        "seconds": 81.1
+      },
+      "shorts": [
+        {
+          "file": "fe_graph_short1.mp4",
+          "title": "深さ優先探索",
+          "seconds": 24.5
+        },
+        {
+          "file": "fe_graph_short2.mp4",
+          "title": "幅優先探索",
+          "seconds": 23.4
+        },
+        {
+          "file": "fe_graph_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.7
+        }
+      ]
+    },
+    {
+      "id": "fe_interrupt",
+      "title": "割込みとOS",
+      "category": "コンピュータ構成",
+      "main": {
+        "file": "fe_interrupt.mp4",
+        "seconds": 88.6
+      },
+      "shorts": [
+        {
+          "file": "fe_interrupt_short1.mp4",
+          "title": "割込みの流れ",
+          "seconds": 25.1
+        },
+        {
+          "file": "fe_interrupt_short2.mp4",
+          "title": "外部割込みと内部割込み",
+          "seconds": 28.4
+        },
+        {
+          "file": "fe_interrupt_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.1
+        }
+      ]
+    },
+    {
+      "id": "fe_testtech",
+      "title": "同値分割と限界値分析",
+      "category": "開発技術",
+      "main": {
+        "file": "fe_testtech.mp4",
+        "seconds": 92.4
+      },
+      "shorts": [
+        {
+          "file": "fe_testtech_short1.mp4",
+          "title": "同値分割と限界値分析",
+          "seconds": 30.5
+        },
+        {
+          "file": "fe_testtech_short2.mp4",
+          "title": "ブラックボックスとホワイトボックス",
+          "seconds": 28.5
+        },
+        {
+          "file": "fe_testtech_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.9
+        }
+      ]
+    },
+    {
+      "id": "fe_devmodel",
+      "title": "アジャイルと開発モデル",
+      "category": "開発技術",
+      "main": {
+        "file": "fe_devmodel.mp4",
+        "seconds": 88.4
+      },
+      "shorts": [
+        {
+          "file": "fe_devmodel_short1.mp4",
+          "title": "開発モデルのちがい",
+          "seconds": 28.8
+        },
+        {
+          "file": "fe_devmodel_short2.mp4",
+          "title": "スクラムのイベント",
+          "seconds": 29.2
+        },
+        {
+          "file": "fe_devmodel_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.5
+        }
+      ]
+    },
+    {
+      "id": "fe_itsm",
+      "title": "ITサービスマネジメントとSLA",
+      "category": "マネジメント",
+      "main": {
+        "file": "fe_itsm.mp4",
+        "seconds": 92.4
+      },
+      "shorts": [
+        {
+          "file": "fe_itsm_short1.mp4",
+          "title": "インシデント管理と問題管理",
+          "seconds": 28.4
+        },
+        {
+          "file": "fe_itsm_short2.mp4",
+          "title": "SLAと可用性",
+          "seconds": 27.4
+        },
+        {
+          "file": "fe_itsm_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 36.4
+        }
+      ]
+    },
+    {
+      "id": "fe_audit",
+      "title": "システム監査と内部統制",
+      "category": "マネジメント",
+      "main": {
+        "file": "fe_audit.mp4",
+        "seconds": 89.8
+      },
+      "shorts": [
+        {
+          "file": "fe_audit_short1.mp4",
+          "title": "システム監査の流れ",
+          "seconds": 30.9
+        },
+        {
+          "file": "fe_audit_short2.mp4",
+          "title": "職務の分離",
+          "seconds": 24.5
+        },
+        {
+          "file": "fe_audit_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.4
+        }
+      ]
+    },
+    {
+      "id": "fe_decision",
+      "title": "期待値原理とゲーム理論",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_decision.mp4",
+        "seconds": 90.5
+      },
+      "shorts": [
+        {
+          "file": "fe_decision_short1.mp4",
+          "title": "期待値原理",
+          "seconds": 26.8
+        },
+        {
+          "file": "fe_decision_short2.mp4",
+          "title": "マキシミンとマキシマックス",
+          "seconds": 29.2
+        },
+        {
+          "file": "fe_decision_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.5
+        }
+      ]
+    },
+    {
+      "id": "fe_law",
+      "title": "著作権と個人情報保護法",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_law.mp4",
+        "seconds": 92.2
+      },
+      "shorts": [
+        {
+          "file": "fe_law_short1.mp4",
+          "title": "プログラムの著作権",
+          "seconds": 27.5
+        },
+        {
+          "file": "fe_law_short2.mp4",
+          "title": "個人情報の第三者提供",
+          "seconds": 31.9
+        },
+        {
+          "file": "fe_law_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.1
+        }
+      ]
+    },
+    {
+      "id": "fe_ipv6",
+      "title": "IPv6とNAT・NAPT",
+      "category": "ネットワーク",
+      "main": {
+        "file": "fe_ipv6.mp4",
+        "seconds": 87.9
+      },
+      "shorts": [
+        {
+          "file": "fe_ipv6_short1.mp4",
+          "title": "IPv6アドレスの書き方",
+          "seconds": 28.2
+        },
+        {
+          "file": "fe_ipv6_short2.mp4",
+          "title": "NATとNAPT",
+          "seconds": 26.9
+        },
+        {
+          "file": "fe_ipv6_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.2
+        }
+      ]
+    },
+    {
+      "id": "fe_secb",
+      "title": "科目Bセキュリティの解き方",
+      "category": "セキュリティ",
+      "main": {
+        "file": "fe_secb.mp4",
+        "seconds": 89.8
+      },
+      "shorts": [
+        {
+          "file": "fe_secb_short1.mp4",
+          "title": "科目Bの事例の読み方",
+          "seconds": 29
+        },
+        {
+          "file": "fe_secb_short2.mp4",
+          "title": "原因と対策の組合せ",
+          "seconds": 29.1
+        },
+        {
+          "file": "fe_secb_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 34.6
+        }
+      ]
+    },
+    {
+      "id": "fe_ppm",
+      "title": "PPMとマーケティング",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_ppm.mp4",
+        "seconds": 96.9
+      },
+      "shorts": [
+        {
+          "file": "fe_ppm_short1.mp4",
+          "title": "PPMの4分類",
+          "seconds": 30.4
+        },
+        {
+          "file": "fe_ppm_short2.mp4",
+          "title": "4PとSTP",
+          "seconds": 29.8
+        },
+        {
+          "file": "fe_ppm_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.8
+        }
+      ]
+    },
+    {
+      "id": "fe_logicgate",
+      "title": "論理回路と半加算器",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_logicgate.mp4",
+        "seconds": 89.4
+      },
+      "shorts": [
+        {
+          "file": "fe_logicgate_short1.mp4",
+          "title": "論理ゲート",
+          "seconds": 28.6
+        },
+        {
+          "file": "fe_logicgate_short2.mp4",
+          "title": "半加算器",
+          "seconds": 28
+        },
+        {
+          "file": "fe_logicgate_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.2
+        }
+      ]
+    },
+    {
+      "id": "fe_charcode",
+      "title": "文字コード",
+      "category": "基礎理論",
+      "main": {
+        "file": "fe_charcode.mp4",
+        "seconds": 90.2
+      },
+      "shorts": [
+        {
+          "file": "fe_charcode_short1.mp4",
+          "title": "ASCIIとは",
+          "seconds": 25.2
+        },
+        {
+          "file": "fe_charcode_short2.mp4",
+          "title": "UnicodeとUTF-8",
+          "seconds": 31.2
+        },
+        {
+          "file": "fe_charcode_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.2
+        }
+      ]
+    },
+    {
+      "id": "fe_ml",
+      "title": "機械学習と生成AI",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_ml.mp4",
+        "seconds": 94.5
+      },
+      "shorts": [
+        {
+          "file": "fe_ml_short1.mp4",
+          "title": "機械学習の種類",
+          "seconds": 27.6
+        },
+        {
+          "file": "fe_ml_short2.mp4",
+          "title": "生成AIのしくみ",
+          "seconds": 29.6
+        },
+        {
+          "file": "fe_ml_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.2
+        }
+      ]
+    },
+    {
+      "id": "fe_lan",
+      "title": "LAN・VLANとネットワーク機器",
+      "category": "ネットワーク",
+      "main": {
+        "file": "fe_lan.mp4",
+        "seconds": 88.6
+      },
+      "shorts": [
+        {
+          "file": "fe_lan_short1.mp4",
+          "title": "ネットワーク機器と層",
+          "seconds": 28.6
+        },
+        {
+          "file": "fe_lan_short2.mp4",
+          "title": "VLANとは",
+          "seconds": 24.5
+        },
+        {
+          "file": "fe_lan_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.6
+        }
+      ]
+    },
+    {
+      "id": "fe_sysconf",
+      "title": "システム構成とRAID",
+      "category": "コンピュータ",
+      "main": {
+        "file": "fe_sysconf.mp4",
+        "seconds": 88.9
+      },
+      "shorts": [
+        {
+          "file": "fe_sysconf_short1.mp4",
+          "title": "デュアルとデュプレックス",
+          "seconds": 27.2
+        },
+        {
+          "file": "fe_sysconf_short2.mp4",
+          "title": "RAIDの容量",
+          "seconds": 27.9
+        },
+        {
+          "file": "fe_sysconf_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.2
+        }
+      ]
+    },
+    {
+      "id": "fe_btree",
+      "title": "B木とインデックス",
+      "category": "データベース",
+      "main": {
+        "file": "fe_btree.mp4",
+        "seconds": 80.2
+      },
+      "shorts": [
+        {
+          "file": "fe_btree_short1.mp4",
+          "title": "インデックスとは",
+          "seconds": 23.6
+        },
+        {
+          "file": "fe_btree_short2.mp4",
+          "title": "B+木とハッシュ",
+          "seconds": 24.7
+        },
+        {
+          "file": "fe_btree_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 30.8
+        }
+      ]
+    },
+    {
+      "id": "fe_pattern",
+      "title": "デザインパターンとリファクタリング",
+      "category": "開発",
+      "main": {
+        "file": "fe_pattern.mp4",
+        "seconds": 84
+      },
+      "shorts": [
+        {
+          "file": "fe_pattern_short1.mp4",
+          "title": "デザインパターン",
+          "seconds": 26.5
+        },
+        {
+          "file": "fe_pattern_short2.mp4",
+          "title": "リファクタリング",
+          "seconds": 23.3
+        },
+        {
+          "file": "fe_pattern_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32.1
+        }
+      ]
+    },
+    {
+      "id": "fe_bcp",
+      "title": "BCPとRTO・RPO",
+      "category": "マネジメント",
+      "main": {
+        "file": "fe_bcp.mp4",
+        "seconds": 83.1
+      },
+      "shorts": [
+        {
+          "file": "fe_bcp_short1.mp4",
+          "title": "BCPとは",
+          "seconds": 24.8
+        },
+        {
+          "file": "fe_bcp_short2.mp4",
+          "title": "RPOとRTO",
+          "seconds": 25.2
+        },
+        {
+          "file": "fe_bcp_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 31.1
+        }
+      ]
+    },
+    {
+      "id": "fe_fiveforce",
+      "title": "ファイブフォースとバリューチェーン",
+      "category": "ストラテジ",
+      "main": {
+        "file": "fe_fiveforce.mp4",
+        "seconds": 83.7
+      },
+      "shorts": [
+        {
+          "file": "fe_fiveforce_short1.mp4",
+          "title": "ファイブフォース",
+          "seconds": 26.8
+        },
+        {
+          "file": "fe_fiveforce_short2.mp4",
+          "title": "バリューチェーン",
+          "seconds": 26.6
+        },
+        {
+          "file": "fe_fiveforce_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 29.2
+        }
+      ]
+    }
+  ]
+}

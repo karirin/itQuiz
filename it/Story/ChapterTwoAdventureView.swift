@@ -55,6 +55,7 @@ final class ChapterTwoStore: ObservableObject {
         if correct { AudioManager.shared.playCorrectSound() }
         else { AudioManager.shared.playUnCorrectSound() }
         guard !isPreview, AuthManager.shared.currentUserId == accountID else { return }
+        question?.recordFirstWeekAnswer(userID: accountID, correct: correct, course: .itPassport)
         AuthManager.shared.recordAnswer(isCorrect: correct)
         if !correct, let question {
             let level = AdventureQuizBank.level(for: .itPassport)
@@ -328,7 +329,7 @@ struct ChapterTwoAdventureView: View {
 
     private func preloadBattleAd() {
         guard !isFinishingBattle, store.progress.battle != nil else { return }
-        interstitial.preloadStoryBattleAd(isPreview: store.isPreview)
+        interstitial.preloadBattleAd(isPreview: store.isPreview)
     }
 
     private func advanceBattleAfterExplanation() {
@@ -339,7 +340,7 @@ struct ChapterTwoAdventureView: View {
             return
         }
         isFinishingBattle = true
-        interstitial.presentAfterStoryBattle(
+        interstitial.presentAfterBattle(
             isPreview: store.isPreview,
             surface: "story_adventure_chapter02",
             from: adPresenter.viewController

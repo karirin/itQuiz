@@ -41,6 +41,10 @@ final class AdvertisingPrivacyCoordinator {
     }
 }
 final class UIViewController {}
+enum QuestReplay {
+    static var isAdVisible = false
+    static func advertising(_ owner: AnyObject, visible: Bool) { isAdVisible = visible }
+}
 enum AdPresenterResolver {
     static var isAvailable = true
     static func resolve(preferred: UIViewController) -> UIViewController? {
@@ -175,6 +179,7 @@ var rewardCount = 0
 var firstAd: RewardedAd? = sdk.ads[firstID]
 weak var retainedAd = firstAd
 assert(manager.present(from: presenter, onReward: { rewardCount += 1 }))
+assert(QuestReplay.isAdVisible)
 assert(!manager.present(from: presenter, onReward: { rewardCount += 100 }))
 assert(sdk.polls == 1 && manager.isPresenting)
 firstAd?.earnReward()
@@ -186,6 +191,7 @@ firstAd = nil
 assert(retainedAd != nil && sdk.stops == [firstID], "stop refill but retain the presenting ad")
 let oldRewardHandler = retainedAd?.rewardHandler
 retainedAd?.dismiss()
+assert(!QuestReplay.isAdVisible)
 assert(!manager.isPresenting && !manager.isLoaded && retainedAd == nil)
 
 // Failure callbacks do not start another loader; SDK recovery updates the UI.
@@ -203,6 +209,7 @@ assert(manager.present(from: presenter, onReward: { secondRewardCount += 1 }))
 oldRewardHandler?()
 assert(rewardCount == 1 && secondRewardCount == 0, "ignore callbacks from a previous presentation")
 secondAd.failToPresent()
+assert(!QuestReplay.isAdVisible)
 secondAd.earnReward()
 assert(secondRewardCount == 0 && !manager.isPresenting)
 

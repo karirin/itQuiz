@@ -2,59 +2,14 @@
 //  LoginBonusModernView.swift
 //  it
 //
-//  モダンなログインボーナス画面
-//  - 5日間のスタンプカード式UI（連続ログインで日付が進む）
-//  - リッチなアニメーション
-//  - コイン獲得エフェクト
+//  ログインボーナス画面（冒険手帳デザイン）
+//  - ライムを Rive で動かす。通常日は5種類からランダム、節目（5/10/20/30/50/100日）は専用の動き
+//  - 紙吹雪・星・今日のスタンプはライムの動きと同じ時刻に出す
+//  - 「受け取る」を押すと、ライムがコインを頭で受け止める
 //
 
 import SwiftUI
 
-// MARK: - Login Bonus Day Model
-struct LoginBonusDay: Identifiable {
-    let id: Int
-    let day: Int
-    let coinAmount: Int
-    let isToday: Bool
-    let isCollected: Bool
-    
-    var icon: String {
-        switch day {
-        case 1: return "star.fill"
-        case 2: return "flame.fill"
-        case 3: return "bolt.fill"
-        case 4: return "sparkles"
-        case 5: return "crown.fill"
-        default: return "star.fill"
-        }
-    }
-    
-    var dayColor: Color {
-        switch day {
-        case 1: return Color(red: 0.4, green: 0.7, blue: 1.0)
-        case 2: return Color(red: 0.5, green: 0.8, blue: 0.4)
-        case 3: return Color(red: 1.0, green: 0.6, blue: 0.3)
-        case 4: return Color(red: 0.9, green: 0.4, blue: 0.6)
-        case 5: return Color(red: 1.0, green: 0.8, blue: 0.2)
-        default: return .blue
-        }
-    }
-}
-
-// MARK: - Main Login Bonus View
-//
-//  LoginBonusModernView.swift
-//  it
-//
-//  モダンなログインボーナス画面（500日対応）
-//  - 5日間ずつのスタンプカード（ページング）
-//  - 5日ごと特別ボーナス演出
-//  - 全報酬一覧モーダル
-//
-
-import SwiftUI
-
-// MARK: - Main Login Bonus View
 struct LoginBonusModernView: View {
     @Binding var isPresented: Bool
     /// 連続ログイン日数（1〜500）
@@ -63,552 +18,533 @@ struct LoginBonusModernView: View {
     let currentBonus: Int
     @ObservedObject var authManager: AuthManager
     var onCollected: (() -> Void)? = nil
-    
-    @State private var appearAnimation = false
-    @State private var stampAnimation = false
-    @State private var coinBurstAnimation = false
-    @State private var shimmerOffset: CGFloat = -300
-    @State private var particlePhase: CGFloat = 0
-    @State private var todayStampScale: CGFloat = 0.0
-    @State private var bonusTextScale: CGFloat = 0.0
-    @State private var backgroundPulse = false
-    @State private var confettiActive = false
+    /// 確認用に動きを固定する（通常は nil で日数から選ぶ）。
+    var motionOverride: LoginBonusLimeMotionID? = nil
+    /// 確認用: 受け取っても画面を閉じない。
+    var staysOpenAfterCollect = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var lime = LoginBonusLimePlayer()
+    @State private var effects = LoginBonusEffects()
+    @State private var motion: LoginBonusLimeMotion?
+    @State private var stageFrame: CGRect = .zero
+    @State private var stamped = false
+    @State private var inkRing = false
+    @State private var shownAmount: Double = 0
     @State private var hasCollected = false
     @State private var showRewardList = false
-    
-    /// 現在のページ（5日単位）
-    private var currentPage: Int {
-        LoginBonusConfig.currentPage(for: loginCount)
-    }
-    
-    /// 現在ページの5日間
-    private var currentDays: [Int] {
-        let range = LoginBonusConfig.dayRange(for: currentPage)
-        return Array(range)
-    }
-    
-    /// 5日ごとマイルストーンか
-    private var isMilestone: Bool {
-        LoginBonusConfig.isMilestone(day: loginCount)
-    }
+    @State private var appeared = false
+    @State private var effectsRunning = false
+    @State private var isPerforming = false
+    @State private var shakeCount: CGFloat = 0
+    @State private var shakeAmount: CGFloat = 0
+    @State private var scheduled: [Task<Void, Never>] = []
 
-    private var currentItemRewards: [InventoryReward] {
-        LoginBonusConfig.itemRewards(for: loginCount)
-    }
-    
+    private static let paper = Color(hex: "FFF8E9")
+    private static let ink = Color(hex: "3B3226")
+    private static let inkSub = Color(hex: "806D4E")
+
+    private var page: ClosedRange<Int> { LoginBonusConfig.dayRange(for: LoginBonusConfig.currentPage(for: loginCount)) }
+    private var itemRewards: [InventoryReward] { LoginBonusConfig.itemRewards(for: loginCount) }
+
     var body: some View {
-        ZStack {
-            backgroundLayer
-            
-            if confettiActive {
-                ConfettiEffectView().allowsHitTesting(false)
-            }
-            
-            VStack(spacing: 0) {
-                Spacer()
-                
-                headerSection
-                    .opacity(appearAnimation ? 1 : 0)
-                    .offset(y: appearAnimation ? 0 : -30)
-                    .animation(.spring(response: 0.6, dampingFraction: 0.8).delay(0.1), value: appearAnimation)
-                
-                Spacer().frame(height: 20)
-                
-                stampCardSection
-                    .opacity(appearAnimation ? 1 : 0)
-                    .offset(y: appearAnimation ? 0 : 40)
-                    .animation(.spring(response: 0.6, dampingFraction: 0.8).delay(0.3), value: appearAnimation)
-                
-                Spacer().frame(height: 24)
-                
-                todayBonusSection
-                    .opacity(appearAnimation ? 1 : 0)
-                    .scaleEffect(bonusTextScale)
-                    .animation(.spring(response: 0.5, dampingFraction: 0.6).delay(0.8), value: bonusTextScale)
-                
-                // マイルストーンメッセージ
-                milestoneMessage
-                    .opacity(appearAnimation ? 1 : 0)
-                    .animation(.easeIn(duration: 0.5).delay(1.0), value: appearAnimation)
-                
-                Spacer().frame(height: 24)
-                
-                // ボタン群
-                VStack(spacing: 12) {
-                    collectButton
-                        .opacity(appearAnimation ? 1 : 0)
-                        .offset(y: appearAnimation ? 0 : 30)
-                        .animation(.spring(response: 0.6, dampingFraction: 0.8).delay(1.0), value: appearAnimation)
-                    
-                    // 報酬一覧ボタン
-                    Button(action: { showRewardList = true }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "list.bullet.rectangle")
-                                .font(.system(size: 14, weight: .semibold))
-                            Text("報酬一覧を見る")
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        }
-                        .foregroundColor(.white.opacity(0.6))
-                        .padding(.vertical, 10)
-                    }
-                    .opacity(appearAnimation ? 1 : 0)
-                    .animation(.easeIn(duration: 0.3).delay(1.2), value: appearAnimation)
+        GeometryReader { geo in
+            let limeFrame = limeRect(in: geo.size)
+            ZStack(alignment: .top) {
+                Self.paper.ignoresSafeArea()
+
+                effectLayer(rays: true, limeFrame: limeFrame, size: geo.size)
+
+                // 表示枠が決まってから Rive のビューを作る（大きさ0で作ると描画されないことがある）。
+                if limeFrame.width > 0 {
+                    limeView
+                        .frame(width: limeFrame.width, height: limeFrame.height)
+                        .position(x: limeFrame.midX, y: limeFrame.midY)
+                        .opacity(appeared ? 1 : 0)
                 }
-                
-                Spacer()
-            }
-            .padding(.horizontal, 24)
-            
-            if coinBurstAnimation {
-                CoinBurstEffectView().allowsHitTesting(false)
-            }
-        }
-        .sheet(isPresented: $showRewardList) {
-            LoginBonusListView(currentDay: loginCount)
-        }
-        .onAppear { startAnimationSequence() }
-    }
-    
-    // MARK: - Milestone Message
-    @ViewBuilder
-    private var milestoneMessage: some View {
-        if LoginBonusConfig.isUltraMilestone(day: loginCount) {
-            Text("👑 \(loginCount)日達成！超特別ボーナス！（5倍）")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundColor(Color(red: 1, green: 0.84, blue: 0))
-                .padding(.top, 8)
-        } else if LoginBonusConfig.isSuperMilestone(day: loginCount) {
-            Text("💎 \(loginCount)日達成！特大ボーナス！（3倍）")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundColor(Color(red: 0.7, green: 0.5, blue: 1))
-                .padding(.top, 8)
-        } else if LoginBonusConfig.isMilestone(day: loginCount) {
-            Text("⭐ 5日区切りボーナス！（2倍）")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundColor(Color(red: 1, green: 0.6, blue: 0.2))
-                .padding(.top, 8)
-        } else {
-            EmptyView()
-        }
-    }
-    
-    // MARK: - Background
-    private var backgroundLayer: some View {
-        LinearGradient(
-            colors: [
-                Color(red: 0.07, green: 0.07, blue: 0.14),
-                Color(red: 0.1, green: 0.08, blue: 0.18),
-                Color(red: 0.06, green: 0.06, blue: 0.12)
-            ],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        )
-        .ignoresSafeArea()
-        // 装飾の円は画面幅（SEは375pt）より大きいので、overlayに置いてレイアウトの幅に影響させない。
-        .overlay {
-            ZStack {
-                Circle()
-                    .fill(RadialGradient(colors: [Color.yellow.opacity(0.08), .clear], center: .center, startRadius: 0, endRadius: 200))
-                    .frame(width: 400, height: 400).offset(x: -50, y: -200)
-                    .scaleEffect(backgroundPulse ? 1.1 : 0.9)
-                    .animation(.easeInOut(duration: 3).repeatForever(autoreverses: true), value: backgroundPulse)
 
-                Circle()
-                    .fill(RadialGradient(colors: [Color.orange.opacity(0.06), .clear], center: .center, startRadius: 0, endRadius: 180))
-                    .frame(width: 360, height: 360).offset(x: 100, y: 300)
-                    .scaleEffect(backgroundPulse ? 0.9 : 1.1)
-                    .animation(.easeInOut(duration: 4).repeatForever(autoreverses: true), value: backgroundPulse)
+                effectLayer(rays: false, limeFrame: limeFrame, size: geo.size)
 
-                LoginBonusParticleView().opacity(0.6)
+                content
+                    .frame(maxWidth: 460)
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity)
             }
+            .coordinateSpace(name: "loginBonusScreen")
+            .modifier(LoginBonusShake(amount: shakeAmount, animatableData: shakeCount))
         }
+        .preferredColorScheme(.light)
+        .sheet(isPresented: $showRewardList) { LoginBonusListView(currentDay: loginCount) }
+        .onAppear(perform: start)
+        .onDisappear(perform: stopAll)
+        .onChange(of: scenePhase) { phase in
+            if phase != .active, isPerforming { skipToEnd() }
+        }
+        .accessibilityAddTraits(.isModal)
     }
-    
-    // MARK: - Header
-    private var headerSection: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .stroke(AngularGradient(colors: [.yellow, .orange, .yellow, .white, .yellow], center: .center), lineWidth: 3)
-                    .frame(width: 90, height: 90)
-                    .rotationEffect(.degrees(particlePhase))
-                    .animation(.linear(duration: 8).repeatForever(autoreverses: false), value: particlePhase)
-                
-                Circle()
-                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.85, blue: 0.4), Color(red: 0.95, green: 0.6, blue: 0.2)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 72, height: 72)
-                    .shadow(color: .orange.opacity(0.5), radius: 15, x: 0, y: 5)
-                
-                Image(systemName: isMilestone ? "trophy.fill" : "gift.fill")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(.white)
-                    .shadow(color: .orange.opacity(0.8), radius: 5)
+
+    // MARK: - レイアウト
+
+    /// ステージの高さから、ライム（正方形のアートボード）の表示枠を決める。
+    /// アートボードはステージより上下に少し大きく、ジャンプしても切れない余白をとってある。
+    private func limeRect(in size: CGSize) -> CGRect {
+        guard stageFrame.height > 0 else { return .zero }
+        let side = min(stageFrame.height / 0.84, size.width * 1.04)
+        return CGRect(x: stageFrame.midX - side / 2, y: stageFrame.midY - side / 2, width: side, height: side)
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            header
+                .padding(.top, 8)
+            Color.clear
+                .frame(maxHeight: .infinity)
+                .frame(minHeight: 180)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: LoginBonusStageFrameKey.self, value: proxy.frame(in: .named("loginBonusScreen")))
+                })
+                .contentShape(Rectangle())
+                .onTapGesture { if isPerforming { skipToEnd() } }
+                .accessibilityHidden(true)
+            rewardCard
+                .padding(.top, 8)
+            stampCard
+                .padding(.top, 12)
+            collectButton
+                .padding(.top, 22)
+            Button { showRewardList = true } label: {
+                Text("報酬一覧を見る")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundColor(Self.inkSub)
+                    .frame(minHeight: 40)
             }
-            
+            .padding(.bottom, 4)
+        }
+        .onPreferenceChange(LoginBonusStageFrameKey.self) { stageFrame = $0 }
+        .opacity(appeared ? 1 : 0)
+    }
+
+    private var header: some View {
+        VStack(spacing: 6) {
             Text("ログインボーナス")
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-                .foregroundColor(.white)
-            
-            HStack(spacing: 4) {
+                .font(.system(size: 23, weight: .black, design: .rounded))
+                .foregroundColor(Self.ink)
+            HStack(spacing: 2) {
                 Text("連続")
-                    .foregroundColor(.white.opacity(0.6))
-                Text("\(loginCount)")
-                    .foregroundColor(.yellow)
-                    .fontWeight(.bold)
+                Text("\(loginCount)").font(.system(size: 16, weight: .black, design: .rounded)).monospacedDigit()
                 Text("日目")
-                    .foregroundColor(.white.opacity(0.6))
             }
-            .font(.system(size: 15, weight: .medium, design: .rounded))
+            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .foregroundColor(Self.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "F8CE69")))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Self.ink, lineWidth: 2))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Self.ink).offset(y: 3))
+            .rotationEffect(.degrees(-3))
+            .accessibilityElement(children: .combine)
         }
     }
-    
-    // MARK: - Stamp Card (5日単位)
-    private var stampCardSection: some View {
-        VStack(spacing: 16) {
-            // ページヘッダー
+
+    @ViewBuilder private var limeView: some View {
+        if let model = lime.model {
+            model.view().allowsHitTesting(false).accessibilityHidden(true)
+        } else {
+            Image("ライム").resizable().scaledToFit().padding(80).accessibilityHidden(true)
+        }
+    }
+
+    private func effectLayer(rays: Bool, limeFrame: CGRect, size: CGSize) -> some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !effectsRunning)) { timeline in
+            Canvas { context, _ in
+                effects.limeFrame = limeFrame
+                effects.screenSize = size
+                if rays {
+                    effects.drawRays(in: context)
+                } else {
+                    effects.update(now: timeline.date)
+                    effects.draw(in: context)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - 報酬カード
+
+    private var multiplierLabel: String? {
+        switch LoginBonusConfig.milestoneRank(day: loginCount) {
+        case .ultra: return "100日ボーナス ×5"
+        case .super_: return "50日ボーナス ×3"
+        case .normal: return "5日ボーナス ×2"
+        case .none: return nil
+        }
+    }
+
+    private var rewardCard: some View {
+        VStack(spacing: 4) {
             HStack {
-                Text("Day \(currentDays.first ?? 1) - \(currentDays.last ?? 5)")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.5))
+                Text("今日の報酬")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundColor(Self.inkSub)
                 Spacer()
-                Text("\(currentPage + 1) / \(LoginBonusConfig.maxDay / 5)")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundColor(.white.opacity(0.3))
-            }
-            
-            HStack(spacing: 8) {
-                ForEach(currentDays, id: \.self) { day in
-                    DayStampView(
-                        day: day,
-                        coinAmount: LoginBonusConfig.coinAmount(for: day),
-                        itemRewardText: LoginBonusConfig.itemRewardText(for: day),
-                        isToday: day == loginCount,
-                        isCollected: day < loginCount,
-                        todayStampScale: day == loginCount ? todayStampScale : 1.0
-                    )
+                if let multiplierLabel {
+                    Text(multiplierLabel)
+                        .font(.system(size: 12, weight: .black, design: .rounded))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color(hex: "D9483B")))
+                        .overlay(Capsule().stroke(Self.ink, lineWidth: 2))
+                        .rotationEffect(.degrees(-8))
+                        .scaleEffect(stamped ? 1 : 0.01)
+                        .opacity(stamped ? 1 : 0)
+                        .animation(.spring(response: 0.4, dampingFraction: 0.55), value: stamped)
                 }
             }
-            
-            // Progress bar (5日間内)
-            GeometryReader { geo in
-                let posInPage = loginCount - (currentPage * 5)
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1)).frame(height: 6)
-                    
-                    Capsule()
-                        .fill(LinearGradient(colors: [Color(red: 1, green: 0.8, blue: 0.2), Color(red: 1, green: 0.5, blue: 0.2)], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: stampAnimation ? geo.size.width * CGFloat(posInPage) / 5.0 : 0, height: 6)
-                        .animation(.spring(response: 0.8, dampingFraction: 0.7).delay(0.5), value: stampAnimation)
+            HStack(alignment: .lastTextBaseline, spacing: 9) {
+                coinIcon.alignmentGuide(.lastTextBaseline) { $0[.bottom] - 6 }
+                if stamped {
+                    LoginBonusCountingNumber(value: shownAmount)
+                        .font(.system(size: 40, weight: .black, design: .rounded))
+                        .foregroundColor(Self.ink)
+                } else {
+                    Text("---")
+                        .font(.system(size: 40, weight: .black, design: .rounded))
+                        .foregroundColor(Color(hex: "CBBD9F"))
                 }
-            }
-            .frame(height: 8)
-        }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 24)
-                .fill(Color.white.opacity(0.06))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24)
-                        .stroke(LinearGradient(colors: [Color.yellow.opacity(0.3), Color.orange.opacity(0.1), .clear], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24)
-                        .fill(LinearGradient(colors: [.clear, Color.white.opacity(0.08), .clear], startPoint: .leading, endPoint: .trailing))
-                        .offset(x: shimmerOffset)
-                        .mask(RoundedRectangle(cornerRadius: 24))
-                )
-        )
-    }
-    
-    // MARK: - Today's Bonus
-    private var todayBonusSection: some View {
-        VStack(spacing: 12) {
-            Text("本日のボーナス")
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.6))
-            
-            HStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 44, height: 44)
-                        .shadow(color: .orange.opacity(0.6), radius: 8, x: 0, y: 3)
-                    Text("¢").font(.system(size: 22, weight: .bold)).foregroundColor(.white)
-                }
-                
-                Text("+\(currentBonus)")
-                    .font(.system(size: 44, weight: .bold, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.4), Color(red: 1, green: 0.7, blue: 0.2)], startPoint: .top, endPoint: .bottom))
-                    .shadow(color: .orange.opacity(0.5), radius: 10, x: 0, y: 3)
-                
                 Text("コイン")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.8))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundColor(Self.ink)
             }
-
-            if !currentItemRewards.isEmpty {
-                VStack(spacing: 8) {
-                    Text("追加アイテム")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white.opacity(0.55))
-
-                    VStack(spacing: 8) {
-                        ForEach(Array(currentItemRewards.enumerated()), id: \.offset) { entry in
-                            let reward = entry.element
-                            HStack(spacing: 10) {
-                                InventoryItemArtworkView(type: reward.type, width: 36, height: 36, cornerRadius: 10)
-
-                                Text(reward.type.displayName)
-                                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                                    .foregroundColor(.white)
-
-                                Spacer()
-
-                                Text("x\(reward.amount)")
-                                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                                    .foregroundColor(reward.type.accentColor)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(Color.white.opacity(0.07))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(currentBonus)コイン")
+            if !itemRewards.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(itemRewards.prefix(2).enumerated()), id: \.offset) { entry in
+                        HStack(spacing: 4) {
+                            InventoryItemArtworkView(type: entry.element.type, width: 20, height: 20, cornerRadius: 5)
+                            Text("\(entry.element.type.shortName) ×\(entry.element.amount)")
                         }
+                        .modifier(LoginBonusItemChip())
+                    }
+                    if itemRewards.count > 2 {
+                        Text("+\(itemRewards.count - 2)種").modifier(LoginBonusItemChip())
                     }
                 }
-                .padding(.top, 4)
+                .opacity(stamped ? 1 : 0)
+                .animation(.easeOut(duration: 0.3), value: stamped)
             }
         }
-    }
-    
-    // MARK: - Collect Button
-    private var collectButton: some View {
-        Button(action: {
-            guard !hasCollected else { return }
-            hasCollected = true
-            collectBonus()
-        }) {
-            HStack(spacing: 10) {
-                Image(systemName: "hand.tap.fill").font(.system(size: 20, weight: .bold))
-                Text("受け取る").font(.system(size: 20, weight: .bold, design: .rounded))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "FFFDF5")))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Self.ink, lineWidth: 2))
+        .overlay(alignment: .top) {
+            HStack {
+                tape(-12)
+                Spacer()
+                tape(12)
             }
-            .foregroundColor(Color(red: 0.2, green: 0.1, blue: 0.05))
-            .frame(maxWidth: .infinity).frame(height: 58)
-            .background(
-                ZStack {
-                    LinearGradient(colors: [Color(red: 1, green: 0.88, blue: 0.4), Color(red: 1, green: 0.7, blue: 0.2)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    LinearGradient(colors: [.clear, Color.white.opacity(0.3), .clear], startPoint: .leading, endPoint: .trailing).offset(x: shimmerOffset * 0.5)
-                }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .shadow(color: Color.orange.opacity(0.5), radius: 16, x: 0, y: 8)
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.4), lineWidth: 1))
-        }
-        .buttonStyle(BonusButtonStyle())
-        .opacity(hasCollected ? 0.5 : 1.0)
-    }
-    
-    // MARK: - Animations
-    private func startAnimationSequence() {
-        backgroundPulse = true
-        particlePhase = 360
-        withAnimation(.linear(duration: 3).repeatForever(autoreverses: false)) { shimmerOffset = 400 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { withAnimation { appearAnimation = true } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.5)) { stampAnimation = true; todayStampScale = 1.0 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) { bonusTextScale = 1.0 }
+            .padding(.horizontal, 22)
+            .offset(y: -5)
+            .accessibilityHidden(true)
         }
     }
-    
-    private func collectBonus() {
-        let impactMed = UIImpactFeedbackGenerator(style: .medium)
-        impactMed.impactOccurred()
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        withAnimation(.spring(response: 0.3)) { coinBurstAnimation = true; confettiActive = true }
-        authManager.fetchInventory()
-        onCollected?()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-            withAnimation(.easeOut(duration: 0.3)) { appearAnimation = false }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { isPresented = false }
-        }
-    }
-}
 
-// MARK: - Day Stamp View (Updated for 500-day system)
-struct DayStampView: View {
-    let day: Int
-    let coinAmount: Int
-    let itemRewardText: String
-    let isToday: Bool
-    let isCollected: Bool
-    let todayStampScale: CGFloat
-    @State private var glowPulse = false
-    
-    private var dayColor: Color { LoginBonusConfig.color(for: day) }
-    private var dayIcon: String { LoginBonusConfig.icon(for: day) }
-    private var milestone: LoginBonusConfig.MilestoneRank { LoginBonusConfig.milestoneRank(day: day) }
-    
-    var body: some View {
-        VStack(spacing: 5) {
-            // Day番号
-            Text("\(day)")
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .foregroundColor(isToday ? dayColor : isCollected ? .white.opacity(0.8) : .white.opacity(0.35))
-            
-            ZStack {
-                // 今日のグローエフェクト
-                if isToday {
-                    Circle().fill(dayColor.opacity(0.3)).frame(width: 58, height: 58).blur(radius: 10)
-                        .scaleEffect(glowPulse ? 1.2 : 0.8)
-                        .animation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true), value: glowPulse)
-                }
-                
-                // マイルストーン外枠
-                if milestone != .none && (isToday || isCollected) {
-                    Circle()
-                        .stroke(dayColor.opacity(0.6), lineWidth: 2)
-                        .frame(width: 54, height: 54)
-                }
-                
-                Circle()
-                    .fill(
-                        isCollected || isToday
-                        ? LinearGradient(colors: [dayColor, dayColor.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        : LinearGradient(colors: [Color.white.opacity(0.08), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-                    .frame(width: 48, height: 48)
-                    .overlay(
-                        Circle().stroke(
-                            isToday ? dayColor : isCollected ? dayColor.opacity(0.5) : Color.white.opacity(0.1),
-                            lineWidth: isToday ? 2.5 : 1
-                        )
-                    )
-                    .shadow(color: isToday ? dayColor.opacity(0.5) : isCollected ? dayColor.opacity(0.2) : .clear, radius: isToday ? 10 : 5)
-                
-                if isCollected {
-                    Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundColor(.white)
-                } else if isToday {
-                    Image(systemName: dayIcon).font(.system(size: 20, weight: .bold)).foregroundColor(.white).shadow(color: .white.opacity(0.5), radius: 3)
-                } else {
-                    Image(systemName: "lock.fill").font(.system(size: 14, weight: .medium)).foregroundColor(.white.opacity(0.2))
+    private func tape(_ degrees: Double) -> some View {
+        Rectangle().fill(Color(hex: "EFCF90").opacity(0.85)).frame(width: 22, height: 9).rotationEffect(.degrees(degrees))
+    }
+
+    private var coinIcon: some View {
+        Circle()
+            .fill(RadialGradient(colors: [Color(hex: "FFEAA1"), Color(hex: "F2B42F")], center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 22))
+            .frame(width: 34, height: 34)
+            .overlay(Circle().stroke(Self.ink, lineWidth: 2))
+            .overlay(Text("C").font(.system(size: 17, weight: .black, design: .rounded)).foregroundColor(Color(hex: "8F5F0C")))
+            .background(Circle().fill(Self.ink).offset(y: 3))
+            .accessibilityHidden(true)
+    }
+
+    // MARK: - スタンプ
+
+    private var stampCard: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("\(page.lowerBound)〜\(page.upperBound)日目")
+                Spacer()
+                Text("5日ごとにボーナス")
+            }
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .foregroundColor(Self.inkSub)
+            HStack(spacing: 6) {
+                ForEach(Array(page), id: \.self) { day in
+                    stampCell(day)
                 }
             }
-            .scaleEffect(isToday ? todayStampScale : 1.0)
-            
-            // コイン額
-            Text(formatCoin(coinAmount))
-                .font(.system(size: milestone != .none ? 10 : 9, weight: .bold, design: .rounded))
-                .foregroundColor(isToday ? dayColor : isCollected ? .white.opacity(0.6) : .white.opacity(0.3))
+        }
+    }
+
+    private func stampCell(_ day: Int) -> some View {
+        let isToday = day == loginCount
+        let isDone = day < loginCount
+        return VStack(spacing: 6) {
+            Text(isToday ? "今日" : "\(day)日")
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundColor(isToday ? Self.paper : Self.ink)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 4).fill(isToday ? Self.ink : .clear))
+            ZStack {
+                if isDone {
+                    Circle().fill(Color(hex: "E8EDDA")).overlay(Circle().stroke(Color(hex: "608869"), lineWidth: 2))
+                    Image(systemName: "checkmark").font(.system(size: 18, weight: .bold)).foregroundColor(Color(hex: "608869"))
+                } else if isToday {
+                    if stamped {
+                        Circle().fill(Color(hex: "FFF1E8")).overlay(Circle().stroke(Color(hex: "D9483B"), lineWidth: 2.5))
+                        Image(systemName: todayIcon).font(.system(size: 19, weight: .bold)).foregroundColor(Color(hex: "D9483B"))
+                    } else {
+                        Circle().fill(Color(hex: "FFF3CF")).overlay(Circle().stroke(Self.ink, style: StrokeStyle(lineWidth: 2, dash: [4, 3])))
+                        Text("\(day)日").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundColor(Self.ink)
+                    }
+                } else {
+                    Circle().fill(Color(hex: "F4ECDC")).overlay(Circle().stroke(Color(hex: "C9BEA9"), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])))
+                    Image(systemName: "lock.fill").font(.system(size: 13, weight: .medium)).foregroundColor(Color(hex: "B3A68E"))
+                }
+            }
+            .frame(width: 46, height: 46)
+            .rotationEffect(.degrees(isDone || (isToday && stamped) ? -10 : 0))
+            .scaleEffect(isToday && stamped && !inkRing ? 1.7 : 1)
+            .overlay {
+                if isToday && stamped {
+                    Circle().stroke(Color(hex: "D9483B"), lineWidth: 3)
+                        .frame(width: 62, height: 62)
+                        .scaleEffect(inkRing ? 1.5 : 0.7)
+                        .opacity(inkRing ? 0 : 0.9)
+                        .accessibilityHidden(true)
+                }
+            }
+            Text(formatCoin(LoginBonusConfig.coinAmount(for: day)))
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(Self.inkSub.opacity(day > loginCount ? 0.55 : 1))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-
-            if !itemRewardText.isEmpty {
-                Text(itemRewardText)
-                    .font(.system(size: 7, weight: .bold, design: .rounded))
-                    .foregroundColor(isToday ? .white : isCollected ? .white.opacity(0.65) : .white.opacity(0.28))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.7)
-            }
         }
         .frame(maxWidth: .infinity)
-        .onAppear { if isToday { glowPulse = true } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isDone ? "\(day)日目 受け取り済み" : isToday ? (stamped ? "今日 スタンプ済み" : "今日") : "\(day)日目")
     }
-    
-    private func formatCoin(_ amount: Int) -> String {
-        if amount >= 10000 {
-            let k = Double(amount) / 1000.0
-            return String(format: "%.0fk", k)
-        } else if amount >= 1000 {
-            let k = Double(amount) / 1000.0
-            return String(format: "%.1fk", k)
+
+    private var todayIcon: String {
+        switch LoginBonusConfig.milestoneRank(day: loginCount) {
+        case .ultra: return "crown.fill"
+        case .super_: return "diamond.fill"
+        default: return "star.fill"
         }
+    }
+
+    private func formatCoin(_ amount: Int) -> String {
+        if amount >= 10000 { return String(format: "%.0fk", Double(amount) / 1000) }
+        if amount >= 1000 { return String(format: "%.1fk", Double(amount) / 1000) }
         return "\(amount)"
     }
+
+    // MARK: - 受け取りボタン
+
+    private var collectButton: some View {
+        Button(action: collect) {
+            Text(hasCollected ? "受け取りました" : "受け取る")
+                .font(.system(size: 17, weight: .black, design: .rounded))
+                .foregroundColor(Self.ink)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(RoundedRectangle(cornerRadius: 14).fill(hasCollected ? Color(hex: "E0EBD5") : Color(hex: "FFBF38")))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Self.ink, lineWidth: 2))
+                .background(RoundedRectangle(cornerRadius: 14).fill(Self.ink).offset(y: 4))
+        }
+        .buttonStyle(LoginBonusPressStyle())
+        .disabled(hasCollected)
+        .accessibilityIdentifier("loginBonus.collect")
+    }
+
+    // MARK: - 進行
+
+    private func start() {
+        let id = motionOverride ?? LoginBonusLimeMotionID.forLogin(day: loginCount)
+        let chosen = LoginBonusLimeMotion.motion(id)
+        motion = chosen
+        withAnimation(.easeOut(duration: 0.3)) { appeared = true }
+        guard !reduceMotion, scenePhase == .active else {
+            lime.showEnd(of: chosen, keepIdle: false)
+            stampNow(animated: false)
+            return
+        }
+        perform(chosen, delay: 0.35)
+    }
+
+    private func perform(_ chosen: LoginBonusLimeMotion, delay: Double) {
+        cancelScheduled()
+        isPerforming = true
+        effectsRunning = true
+        schedule(after: delay) {
+            lime.play(chosen)
+            effects.start(chosen, at: Date())
+        }
+        if let stampTime = chosen.stampTime {
+            schedule(after: delay + stampTime) { stampNow(animated: true) }
+        }
+        for shake in chosen.shakes {
+            schedule(after: delay + shake.time) {
+                shakeAmount = shake.amount
+                withAnimation(.linear(duration: 0.34)) { shakeCount += 1 }
+            }
+        }
+        schedule(after: delay + chosen.duration) { isPerforming = false }
+        schedule(after: delay + chosen.duration + 3.5) { effectsRunning = false }
+    }
+
+    private func stampNow(animated: Bool) {
+        guard !stamped else { return }
+        if animated {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            inkRing = false
+            shownAmount = 0
+            stamped = true
+            // 押した直後の大きいスタンプを一度描いてから、縮める・数える
+            DispatchQueue.main.async {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.55)) { inkRing = true }
+                withAnimation(.easeOut(duration: 0.7)) { shownAmount = Double(currentBonus) }
+            }
+        } else {
+            stamped = true
+            inkRing = true
+            shownAmount = Double(currentBonus)
+        }
+    }
+
+    /// 画面をタップしたとき・アプリが裏に回ったときは、演出を最後まで飛ばす。
+    private func skipToEnd() {
+        guard let motion else { return }
+        cancelScheduled()
+        lime.showEnd(of: motion, keepIdle: !reduceMotion)
+        effects.skip()
+        stampNow(animated: false)
+        isPerforming = false
+        effectsRunning = false
+    }
+
+    private func collect() {
+        guard !hasCollected else { return }
+        hasCollected = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if isPerforming, let motion {
+            cancelScheduled()
+            lime.showEnd(of: motion, keepIdle: true)
+            effects.skip()
+        }
+        stampNow(animated: false)
+        authManager.fetchInventory()
+        onCollected?()
+        let reaction = LoginBonusLimeMotion.motion(.coinCatch)
+        if reduceMotion {
+            schedule(after: 0.6, close)
+        } else {
+            perform(reaction, delay: 0)
+            schedule(after: reaction.duration + 0.15, close)
+        }
+    }
+
+    private func close() {
+        guard !staysOpenAfterCollect else { return }
+        withAnimation(.easeOut(duration: 0.3)) { appeared = false }
+        schedule(after: 0.35) { isPresented = false }
+    }
+
+    private func schedule(after seconds: Double, _ action: @escaping @MainActor () -> Void) {
+        scheduled.append(Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            action()
+        })
+    }
+
+    private func cancelScheduled() {
+        scheduled.forEach { $0.cancel() }
+        scheduled = []
+    }
+
+    private func stopAll() {
+        cancelScheduled()
+        lime.stop()
+        effects.stop()
+        effectsRunning = false
+    }
 }
 
-// MARK: - Bonus Button Style
-struct BonusButtonStyle: ButtonStyle {
+// MARK: - 部品
+
+private struct LoginBonusStageFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    // ステージ以外の兄弟ビューは既定値（.zero）を返すので、それで上書きしない。
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
+/// 数字を 0 から目標まで増やして見せる（iOS 16 でも使えるよう Animatable で実装）。
+private struct LoginBonusCountingNumber: View, Animatable {
+    var value: Double
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        Text(Int(value.rounded()).formatted())
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+    }
+}
+
+/// 着地の衝撃で画面を小さく揺らす。
+private struct LoginBonusShake: GeometryEffect {
+    var amount: CGFloat
+    var animatableData: CGFloat
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let progress = animatableData - floor(animatableData)
+        guard progress > 0, amount > 0 else { return ProjectionTransform(.identity) }
+        let decay = 1 - progress
+        return ProjectionTransform(CGAffineTransform(translationX: amount * sin(progress * .pi * 10) * decay,
+                                                     y: amount * 0.6 * cos(progress * .pi * 12) * decay))
+    }
+}
+
+private struct LoginBonusItemChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .foregroundColor(Color(hex: "3B3226"))
+            .lineLimit(1)
+            .padding(.leading, 5)
+            .padding(.trailing, 9)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color(hex: "F6ECD5")))
+            .overlay(Capsule().stroke(Color(hex: "D7C39A"), lineWidth: 1.5))
+    }
+}
+
+private struct LoginBonusPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
-            .brightness(configuration.isPressed ? -0.05 : 0)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
-    }
-}
-
-// MARK: - Coin Burst Effect
-struct CoinBurstEffectView: View {
-    @State private var coins: [CoinParticle] = []
-    struct CoinParticle: Identifiable {
-        let id = UUID(); var x, y, targetX, targetY, scale: CGFloat; var rotation, delay: Double
-    }
-    var body: some View {
-        GeometryReader { _ in ForEach(coins) { coin in CoinParticleView(coin: coin) } }
-        .onAppear {
-            let cx = UIScreen.main.bounds.midX, cy = UIScreen.main.bounds.midY
-            coins = (0..<12).map { i in
-                let angle = Double(i) * (360.0 / 12.0) * .pi / 180.0
-                let dist = CGFloat.random(in: 80...180)
-                return CoinParticle(x: cx, y: cy, targetX: cx + dist * CGFloat(cos(angle)), targetY: cy + dist * CGFloat(sin(angle)), scale: .random(in: 0.5...1.0), rotation: .random(in: 0...360), delay: Double(i) * 0.03)
-            }
-        }
-    }
-}
-struct CoinParticleView: View {
-    let coin: CoinBurstEffectView.CoinParticle; @State private var isAnimating = false
-    var body: some View {
-        Circle().fill(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom)).frame(width: 20, height: 20)
-            .overlay(Text("¢").font(.system(size: 10, weight: .bold)).foregroundColor(.white))
-            .shadow(color: .orange.opacity(0.6), radius: 5)
-            .scaleEffect(isAnimating ? 0 : coin.scale)
-            .position(x: isAnimating ? coin.targetX : coin.x, y: isAnimating ? coin.targetY - 50 : coin.y)
-            .opacity(isAnimating ? 0 : 1).rotationEffect(.degrees(isAnimating ? coin.rotation : 0))
-            .onAppear { withAnimation(.easeOut(duration: 0.8).delay(coin.delay)) { isAnimating = true } }
-    }
-}
-
-// MARK: - Confetti Effect
-struct ConfettiEffectView: View {
-    @State private var pieces: [ConfettiPiece] = []
-    struct ConfettiPiece: Identifiable { let id = UUID(); let x: CGFloat; let color: Color; let size: CGFloat; let speed, delay, rotation: Double }
-    var body: some View {
-        GeometryReader { geo in ForEach(pieces) { p in ConfettiPieceView(piece: p, screenHeight: geo.size.height) } }
-        .onAppear {
-            pieces = (0..<40).map { _ in
-                ConfettiPiece(x: .random(in: 0...UIScreen.main.bounds.width), color: [.yellow, .orange, .red, .pink, .purple, .blue, .cyan].randomElement()!, size: .random(in: 4...10), speed: .random(in: 1.5...3.0), delay: .random(in: 0...0.5), rotation: .random(in: 0...720))
-            }
-        }
-    }
-}
-struct ConfettiPieceView: View {
-    let piece: ConfettiEffectView.ConfettiPiece; let screenHeight: CGFloat; @State private var isAnimating = false
-    var body: some View {
-        RoundedRectangle(cornerRadius: 2).fill(piece.color).frame(width: piece.size, height: piece.size * 1.5)
-            .rotationEffect(.degrees(isAnimating ? piece.rotation : 0))
-            .position(x: piece.x + (isAnimating ? .random(in: -30...30) : 0), y: isAnimating ? screenHeight + 50 : -20)
-            .opacity(isAnimating ? 0 : 1)
-            .onAppear { withAnimation(.easeIn(duration: piece.speed).delay(piece.delay)) { isAnimating = true } }
-    }
-}
-
-// MARK: - Particle Background
-struct LoginBonusParticleView: View {
-    @State private var particles: [StarParticle] = []
-    struct StarParticle: Identifiable { let id = UUID(); var x, y, size: CGFloat; var opacity, blinkSpeed: Double }
-    var body: some View {
-        GeometryReader { geo in ForEach(particles) { p in BlinkingStar(particle: p, geoSize: geo.size) } }
-        .onAppear { particles = (0..<25).map { _ in StarParticle(x: .random(in: 0...1), y: .random(in: 0...1), size: .random(in: 2...5), opacity: .random(in: 0.2...0.6), blinkSpeed: .random(in: 1.5...4.0)) } }
-    }
-}
-struct BlinkingStar: View {
-    let particle: LoginBonusParticleView.StarParticle; let geoSize: CGSize; @State private var isBlinking = false
-    var body: some View {
-        Circle().fill(Color.white).frame(width: particle.size, height: particle.size)
-            .opacity(isBlinking ? particle.opacity : particle.opacity * 0.3)
-            .position(x: particle.x * geoSize.width, y: particle.y * geoSize.height)
-            .blur(radius: particle.size > 3 ? 1 : 0)
-            .onAppear { withAnimation(.easeInOut(duration: particle.blinkSpeed).repeatForever(autoreverses: true)) { isBlinking = true } }
+            .offset(y: configuration.isPressed ? 3 : 0)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }
 
@@ -616,9 +552,9 @@ struct BlinkingStar: View {
 struct LoginBonusModernView_Previews: PreviewProvider {
     static var previews: some View {
         Group {
-            LoginBonusModernView(isPresented: .constant(true), loginCount: 1, currentBonus: 100, authManager: AuthManager.shared).previewDisplayName("Day 1")
-            LoginBonusModernView(isPresented: .constant(true), loginCount: 3, currentBonus: 500, authManager: AuthManager.shared).previewDisplayName("Day 3")
-            LoginBonusModernView(isPresented: .constant(true), loginCount: 5, currentBonus: 1000, authManager: AuthManager.shared).previewDisplayName("Day 5")
+            LoginBonusModernView(isPresented: .constant(true), loginCount: 3, currentBonus: 150, authManager: AuthManager.shared).previewDisplayName("Day 3")
+            LoginBonusModernView(isPresented: .constant(true), loginCount: 5, currentBonus: 500, authManager: AuthManager.shared).previewDisplayName("Day 5")
+            LoginBonusModernView(isPresented: .constant(true), loginCount: 100, currentBonus: 25000, authManager: AuthManager.shared).previewDisplayName("Day 100")
         }
     }
 }

@@ -5,18 +5,26 @@ struct AdventurePlayerStats: Codable, Equatable {
     let companionName: String?
     let companionHP: Int
     let companionAttack: Int
+    var companionLevel: Int? = nil
 
-    init(level: Int, companionName: String? = nil, companionHP: Int = 0, companionAttack: Int = 0) {
+    init(level: Int, companionName: String? = nil, companionHP: Int = 0, companionAttack: Int = 0, companionLevel: Int = 1) {
         self.level = max(1, level)
         self.companionName = companionName
         self.companionHP = max(0, companionHP)
         self.companionAttack = max(0, companionAttack)
+        self.companionLevel = min(50, max(1, companionLevel))
     }
 
     var baseHP: Int { 100 + (level - 1) * 10 }
     var baseAttack: Int { 20 + (level - 1) * 2 }
     var maximumHP: Int { baseHP + companionHP }
     var attack: Int { baseAttack + companionAttack }
+    var monsterDifficulty: MonsterDifficulty {
+        let growth = 1 + Double(max(0, (companionLevel ?? 1) - 1)) * 0.02
+        return MonsterDifficulty(userLevel: level, companionLevel: companionLevel ?? 1,
+                                 companionAttack: Int((Double(companionAttack) / growth).rounded()),
+                                 companionHP: Int((Double(companionHP) / growth).rounded()))
+    }
     var isValid: Bool { level >= 1 && companionHP >= 0 && companionAttack >= 0 }
 }
 
@@ -29,6 +37,7 @@ struct AdventureBattle: Codable, Equatable {
     // Missing snapshots belong to an old, interrupted battle. Keep its original balance.
     var enemyMaximumHP: Int?
     var enemyAttack: Int?
+    var levelStats: MonsterLevelStats? = nil
     var otomo: OtomoBattle?
     var otomoGrowth: OtomoBattleGrowth?
     var maximumEnemyHP: Int { enemyMaximumHP ?? (nodeID == 9 ? 90 : 60) }
@@ -84,6 +93,7 @@ struct AdventureProgress: Codable, Equatable {
     private(set) var checkpointID = 0
     private(set) var clearedNodeIDs: Set<Int> = [0]
     private(set) var deliveredRewardIDs: Set<Int> = []
+    private(set) var battleRewards: [Int: MonsterLevelStats]? = nil
     private(set) var hp = 100
     // Optional for compatibility with saves made before level/companion stats existed.
     private(set) var playerStats: AdventurePlayerStats?
@@ -110,7 +120,18 @@ struct AdventureProgress: Codable, Equatable {
     var currentNode: AdventureNode { AdventureWorld.node(currentNodeID) ?? AdventureWorld.nodes[0] }
     var hasForestLight: Bool { clearedNodeIDs.contains(9) }
     var isChapterComplete: Bool { clearedNodeIDs.contains(10) }
-    var earnedCoins: Int { AdventureWorld.nodes.filter { clearedNodeIDs.contains($0.id) }.reduce(0) { $0 + $1.coins } }
+    var earnedCoins: Int { AdventureWorld.nodes.filter { clearedNodeIDs.contains($0.id) }.reduce(0) { $0 + rewardCoins(for: $1.id) } }
+    func enemyStats(for node: AdventureNode) -> MonsterLevelStats? {
+        if let battle, battle.nodeID == node.id { return battle.levelStats }
+        if let saved = battleRewards?[node.id] { return saved }
+        guard node.isBattle, !clearedNodeIDs.contains(node.id) else { return nil }
+        return playerStats?.monsterDifficulty.stats(hp: node.enemyHP, attack: node.enemyAttack,
+                                                   experience: node.coins, coins: node.coins)
+    }
+
+    func rewardCoins(for id: Int) -> Int { battleRewards?[id]?.coins ?? (AdventureWorld.node(id)?.coins ?? 0) }
+    func rewardExperience(for id: Int) -> Int { battleRewards?[id]?.experience ?? 0 }
+
     var pendingRewardIDs: [Int] {
         AdventureWorld.nodes.filter { $0.coins > 0 && clearedNodeIDs.contains($0.id) && !deliveredRewardIDs.contains($0.id) }.map(\.id)
     }
@@ -286,8 +307,10 @@ struct AdventureProgress: Codable, Equatable {
         if battle != nil { return battle?.nodeID == currentNodeID }
         let validQuestions = questions.filter(\.isValid)
         guard !validQuestions.isEmpty else { return false }
-        battle = AdventureBattle(nodeID: currentNodeID, questions: validQuestions, enemyHP: currentNode.enemyHP,
-                                 enemyMaximumHP: currentNode.enemyHP, enemyAttack: currentNode.enemyAttack,
+        let stats = enemyStats(for: currentNode)
+        battle = AdventureBattle(nodeID: currentNodeID, questions: validQuestions, enemyHP: stats?.hp ?? currentNode.enemyHP,
+                                 enemyMaximumHP: stats?.hp ?? currentNode.enemyHP, enemyAttack: stats?.attack ?? currentNode.enemyAttack,
+                                 levelStats: stats,
                                  otomo: OtomoSkill(companionName: playerStats?.companionName).map {
                                      OtomoBattle(skill: $0, maxHP: maximumHP)
                                  },
@@ -339,6 +362,10 @@ struct AdventureProgress: Codable, Equatable {
             return .defeat
         }
         if next.enemyHP == 0 {
+            if let stats = next.levelStats {
+                if battleRewards == nil { battleRewards = [:] }
+                battleRewards?[next.nodeID] = stats
+            }
             clearedNodeIDs.insert(next.nodeID)
             battle = nil
             return .victory

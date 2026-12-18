@@ -14,27 +14,8 @@ struct Treasure: Codable {
     let reward: Int
 }
 
-struct StoryCoinModalView: View {
-    @ObservedObject var authManager = AuthManager.shared
-    @ObservedObject var audioManager = AudioManager.shared
-    let coin: Int
-    @Binding var isPresented: Bool
-    @State var toggle = false
-    @State private var text: String = ""
-    @State private var coinImage: String = ""
-    @State private var coinTitle: String = ""
-    @State private var hasGrantedTreasure = false
-    @State private var rewardAmount: Int = 0
-    @State private var itemRewards: [InventoryReward] = []
-    @State private var dungeonBoostRewards: [DungeonBoost] = []
-    
-    @State private var scale: CGFloat = 0.85
-    @State private var opacity: Double = 0
-    @State private var coinScale: CGFloat = 0.5
-    @State private var showSparkles = false
-    @State private var glowOpacity: Double = 0.3
-    
-    let treasures: [Int: Treasure] = [
+enum DungeonTreasureCatalog {
+    private static let treasures: [Int: Treasure] = [
         1: Treasure(coinImage: "コイン1", coinTitle: "100コインゲット！！", reward: 100),
         2: Treasure(coinImage: "コイン1", coinTitle: "100コインゲット！！", reward: 100),
         3: Treasure(coinImage: "コイン1", coinTitle: "100コインゲット！！", reward: 100),
@@ -67,6 +48,50 @@ struct StoryCoinModalView: View {
         30: Treasure(coinImage: "宝箱30", coinTitle: "2000コインゲット！！", reward: 2000),
     ]
 
+    static func treasure(for id: Int) -> Treasure? {
+        DungeonExpansion.treasure(for: id) ?? treasures[id]
+    }
+
+    static func boosts(for treasureID: Int) -> [DungeonBoost] {
+        if treasureID > 30 { return DungeonExpansion.treasureBoosts(for: treasureID) }
+        switch treasureID {
+        case 5:
+            return [DungeonBoost(type: .safeShield, charges: 1)]
+        case 14:
+            return [DungeonBoost(type: .attackSurge, charges: 2)]
+        case 24:
+            return [DungeonBoost(type: .coinBonus, charges: 1)]
+        case 30:
+            return [
+                DungeonBoost(type: .attackSurge, charges: 2),
+                DungeonBoost(type: .safeShield, charges: 1)
+            ]
+        default:
+            return []
+        }
+    }
+}
+
+struct StoryCoinModalView: View {
+    @ObservedObject var audioManager = AudioManager.shared
+    let coin: Int
+    let rewardAmount: Int
+    @Binding var isPresented: Bool
+
+    private var coinImage: String { DungeonTreasureCatalog.treasure(for: coin)?.coinImage ?? "" }
+    private var itemRewards: [InventoryReward] { DungeonRewardPlanner.treasureRewards(for: coin) }
+    private var dungeonBoostRewards: [DungeonBoost] { DungeonTreasureCatalog.boosts(for: coin) }
+    private var coinTitle: String {
+        if isItemTreasure { return itemTreasureTitle(for: itemRewards) }
+        return "\(rewardAmount)コインゲット！！"
+    }
+
+    @State private var scale: CGFloat = 0.85
+    @State private var opacity: Double = 0
+    @State private var coinScale: CGFloat = 0.5
+    @State private var showSparkles = false
+    @State private var glowOpacity: Double = 0.3
+
     private var primaryItemReward: InventoryReward? {
         itemRewards.first
     }
@@ -74,7 +99,7 @@ struct StoryCoinModalView: View {
     private var isItemTreasure: Bool {
         !itemRewards.isEmpty
     }
-    
+
     var body: some View {
         ZStack {
             // 背景オーバーレイ
@@ -302,8 +327,6 @@ struct StoryCoinModalView: View {
             .opacity(opacity)
         }
         .onAppear {
-            setTreasureParameters(coin: coin)
-            
             // 入場アニメーション
             withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
                 scale = 1.0
@@ -327,37 +350,6 @@ struct StoryCoinModalView: View {
         }
     }
     
-    private func setTreasureParameters(coin: Int) {
-        guard !hasGrantedTreasure else { return }
-        if let treasure = DungeonExpansion.treasure(for: coin) ?? treasures[coin] {
-            hasGrantedTreasure = true
-            let plannedItemRewards = DungeonRewardPlanner.treasureRewards(for: coin)
-            let plannedBoostRewards = treasureBoostRewards(for: coin)
-            coinImage = treasure.coinImage
-            itemRewards = plannedItemRewards
-            dungeonBoostRewards = plannedBoostRewards
-            let finalCoinReward = plannedItemRewards.isEmpty
-                ? PositionViewModel.shared.applyCoinTreasureBonus(to: treasure.reward)
-                : 0
-            rewardAmount = finalCoinReward
-            coinTitle = plannedItemRewards.isEmpty
-                ? treasure.coinTitle
-                : itemTreasureTitle(for: plannedItemRewards)
-
-            if plannedItemRewards.isEmpty {
-                AuthManager.shared.addMoney(amount: finalCoinReward)
-            } else {
-                AuthManager.shared.addItems(plannedItemRewards)
-            }
-
-            for boost in plannedBoostRewards {
-                PositionViewModel.shared.addDungeonBoost(type: boost.type, charges: boost.charges, magnitude: boost.magnitude)
-            }
-        } else {
-            print("未知の宝物")
-        }
-    }
-
     private func itemTreasureTitle(for rewards: [InventoryReward]) -> String {
         guard let firstReward = rewards.first, rewards.count == 1 else {
             return "アイテムゲット！！"
@@ -365,25 +357,6 @@ struct StoryCoinModalView: View {
         return "\(firstReward.type.displayName)ゲット！！"
     }
 
-    private func treasureBoostRewards(for treasureID: Int) -> [DungeonBoost] {
-        if treasureID > 30 { return DungeonExpansion.treasureBoosts(for: treasureID) }
-        switch treasureID {
-        case 5:
-            return [DungeonBoost(type: .safeShield, charges: 1)]
-        case 14:
-            return [DungeonBoost(type: .attackSurge, charges: 2)]
-        case 24:
-            return [DungeonBoost(type: .coinBonus, charges: 1)]
-        case 30:
-            return [
-                DungeonBoost(type: .attackSurge, charges: 2),
-                DungeonBoost(type: .safeShield, charges: 1)
-            ]
-        default:
-            return []
-        }
-    }
-    
     private func dismissModal() {
         generateHapticFeedback()
         audioManager.playCancelSound()
@@ -473,5 +446,5 @@ struct Sparkle: Identifiable {
 }
 
 #Preview {
-    StoryCoinModalView(coin: 23, isPresented: .constant(true))
+    StoryCoinModalView(coin: 23, rewardAmount: 1200, isPresented: .constant(true))
 }

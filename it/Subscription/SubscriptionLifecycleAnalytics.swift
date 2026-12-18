@@ -1,6 +1,8 @@
 import Foundation
 import FirebaseAnalytics
 import StoreKit
+import FirebaseAuth
+import FirebaseCore
 
 /// StoreKitトランザクション単位で無料体験開始と更新課金を分けて記録する。
 enum SubscriptionLifecycleAnalytics {
@@ -86,5 +88,87 @@ enum SubscriptionLifecycleAnalytics {
         case .none: return "none"
         default: return "unknown"
         }
+    }
+}
+
+/// Small durable queue: no email, name, question text, or raw error descriptions.
+/// The server authenticates the Firebase account and owns the token mapping.
+@MainActor
+enum SubscriptionActivityTelemetry {
+    private static var tasks: [String: Task<Void, Never>] = [:]
+    private static let endpoint = "subscriptionAnalytics"
+
+    static func identify(userID: String?) {
+#if !DEBUG
+        Analytics.setUserID(userID.flatMap { UserDefaults.standard.string(forKey: "subscription.analyticsIdentity.\($0)") })
+        if let userID { flush(userID: userID) }
+#endif
+    }
+
+    static func record(_ kind: String, parameters: [String: Any] = [:]) {
+#if !DEBUG
+        guard let userID = Auth.auth().currentUser?.uid else { return }
+        var pending = queue(userID)
+        var event = parameters
+        event["kind"] = kind
+        event["eventID"] = UUID().uuidString
+        event["occurredAt"] = Int(Date().timeIntervalSince1970 * 1000)
+        event["appVersion"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        pending.append(event)
+        // Bound offline storage. Retries preserve event IDs for server deduplication.
+        UserDefaults.standard.set(Array(pending.suffix(200)), forKey: queueKey(userID))
+        flush(userID: userID)
+#endif
+    }
+
+    private static func queueKey(_ userID: String) -> String { "subscription.telemetryQueue.\(userID)" }
+    private static func queue(_ userID: String) -> [[String: Any]] {
+        UserDefaults.standard.array(forKey: queueKey(userID)) as? [[String: Any]] ?? []
+    }
+
+    private static func flush(userID: String) {
+        guard tasks[userID] == nil else { return }
+        tasks[userID] = Task { @MainActor in
+            defer { tasks[userID] = nil }
+            do {
+                let registration = try await send(["kind": "register"], userID: userID)
+                guard Auth.auth().currentUser?.uid == userID else { return }
+                if let identity = registration["analyticsUserID"] as? String {
+                    UserDefaults.standard.set(identity, forKey: "subscription.analyticsIdentity.\(userID)")
+                    Analytics.setUserID(identity)
+                }
+                while let next = queue(userID).first {
+                    _ = try await send(next, userID: userID)
+                    var pending = queue(userID)
+                    pending.removeAll { ($0["eventID"] as? String) == (next["eventID"] as? String) }
+                    UserDefaults.standard.set(pending, forKey: queueKey(userID))
+                }
+            } catch {
+                // Keep events for the next authenticated launch / learning event.
+                // Telemetry must never block purchases, learning, or account changes.
+            }
+        }
+    }
+
+    private static func send(_ payload: [String: Any], userID: String) async throws -> [String: Any] {
+        guard let user = Auth.auth().currentUser, user.uid == userID,
+              let project = FirebaseApp.app()?.options.projectID,
+              let token = SubscriptionLifecycleAnalytics.appAccountToken(for: userID),
+              let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(endpoint)") else {
+            throw CancellationError()
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(try await user.getIDToken())", forHTTPHeaderField: "Authorization")
+        var data = payload
+        data["appAccountToken"] = token.uuidString
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["data": data])
+        let (responseData, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let envelope = try JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+              let result = envelope["result"] as? [String: Any] else { throw URLError(.badServerResponse) }
+        return result
     }
 }

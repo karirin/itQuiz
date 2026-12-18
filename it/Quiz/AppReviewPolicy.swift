@@ -61,11 +61,11 @@ final class AppReviewPolicy {
               now.timeIntervalSince(firstUse) >= 3 * day,
               completedQuizCount >= 3,
               (defaults.array(forKey: Key.learningDays) as? [Date] ?? []).count >= 2,
-              defaults.string(forKey: Key.lastVersion) != currentVersion else { return false }
+              !currentVersion.isEmpty else { return false }
 
         let dates = recentRequestDates(at: now)
-        guard dates.count < 3 else { return false }
-        return dates.max().map { now.timeIntervalSince($0) >= 120 * day } ?? true
+        // StoreKit determines the display quota. A request can be silently skipped.
+        return dates.max().map { now.timeIntervalSince($0) >= 7 * day } ?? true
     }
 
     @discardableResult

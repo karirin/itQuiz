@@ -87,7 +87,10 @@ struct StoryQuizView: View {
     @State private var selectedAnswerIndex: Int? = nil
     @State private var currentQuizIndex: Int = 0
     @State private var showCompletionMessage: Bool = false
+    @State private var battleSaveFailed = false
     @State private var showSubFlag: Bool = false
+    @State private var showsBookmarkPremium = false
+    @State private var isQuestionDetailPresented = false
     @State private var remainingSeconds: Int = 30
     @State private var timer: Timer? = nil
     @State private var navigateToQuizResultView: Bool = false
@@ -110,7 +113,6 @@ struct StoryQuizView: View {
     @State private var battleLoadFailed = false
     @State private var battleLoadRequestID = UUID()
     @State private var isBattleVisible = false
-    @State private var hasHandledCompletion = false
     @State private var countdownValue: Int = 3
     @State private var showCountdown: Bool = false
     @State private var playerHP: Int = 100
@@ -118,6 +120,7 @@ struct StoryQuizView: View {
     @State private var monsterHP: Int = 100
     @State private var monsterUnderHP: Int = 30
     @State private var monsterAttack: Int = 30
+    @State private var monsterLevel: Int?
     @State var showAlert: Bool = false
     @State private var userName: String = ""
     @State private var avator: [[String: Any]] = []
@@ -163,10 +166,7 @@ struct StoryQuizView: View {
     @State private var rewardFlag: Int = 0
     @State private var comboCount: Int = 0
     @State private var comboPulse: Bool = false
-    @State private var comboBurstTitle: String = ""
-    @State private var comboBurstSubtitle: String = ""
-    @State private var comboBurstColors: [Color] = [Color.blue, Color.cyan]
-    @State private var showComboBurst: Bool = false
+    @State private var timeoutMessage: String?
     @State private var itemRewards: [InventoryReward] = []
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.presentationMode) var presentationMode
@@ -222,8 +222,16 @@ struct StoryQuizView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .questScreen(navigateToQuizResultView ? .dungeonResult : .dungeonBattle)
         .onChange(of: canRunQuestionTimer) { canRun in
             if canRun { resumeTimer() } else { pauseTimer() }
+        }
+        .onChange(of: authManager.currentUserId) { uid in
+            if hasInitializedBattle && uid != learningSessionUserID { isPresenting = false }
+        }
+        .alert("戦闘結果を端末に保存できませんでした", isPresented: $battleSaveFailed) {
+            Button("もう一度保存", action: finishBattle)
+            Button("ダンジョンに戻る", role: .cancel) { isPresenting = false }
         }
     }
 
@@ -232,8 +240,8 @@ struct StoryQuizView: View {
         isBattleVisible && isBattleReady && isPresenting
             && !showCompletionMessage && !navigateToQuizResultView
             && !showCountdown && !hasAnswered && selectedAnswerIndex == nil
-            && !showExplanationModal && !showHomeModal && !showSubFlag
-            && !showModal && !showAlert && tutorialNum == 0
+            && !showExplanationModal && !showHomeModal && !showSubFlag && !showsBookmarkPremium
+            && !showModal && !showAlert && !isQuestionDetailPresented && tutorialNum == 0
     }
 
     private func moveDebugQuestion(by offset: Int) {
@@ -257,9 +265,9 @@ struct StoryQuizView: View {
     private var canRunQuestionTimer: Bool {
         isBattleVisible && isBattleReady && isPresenting && scenePhase == .active
             && learningSessionUserID != nil && authManager.currentUserId == learningSessionUserID
-            && !showCompletionMessage && !navigateToQuizResultView && !hasAnswered
+            && !showCompletionMessage && !battleSaveFailed && !navigateToQuizResultView && !hasAnswered && monsterHP > 0
             && !showCountdown && !showExplanationModal && !showHomeModal
-            && !showSubFlag && !showModal && !showAlert && tutorialNum == 0
+            && !showSubFlag && !showsBookmarkPremium && !isQuestionDetailPresented && !showModal && !showAlert && tutorialNum == 0
     }
 
     private var appliesOtomoSkills: Bool {
@@ -270,8 +278,14 @@ struct StoryQuizView: View {
     }
 
     private var otomoEffectsEnabled: Bool {
-        isBattleVisible && isBattleReady && !showCountdown && !showHomeModal
-            && !showExplanationModal && !showCompletionMessage
+        isBattleVisible && isBattleReady && isPresenting && scenePhase == .active
+            && !isQuestionDetailPresented && !showAlert && !showCountdown && !showHomeModal
+            && !showExplanationModal && !showCompletionMessage && !showsBookmarkPremium
+            && !showSubFlag && !showModal && tutorialNum == 0
+    }
+
+    private var canUseOtomoAttack: Bool {
+        canRunQuestionTimer && playerHP > 0 && monsterHP > 0 && remainingSeconds > 0
     }
 
     private var battleResult: some View {
@@ -292,217 +306,110 @@ struct StoryQuizView: View {
             sourceQuestions: quizzes,
             battleID: quizSessionID,
             battleUserID: learningSessionUserID,
-            battleStartPosition: battleStartPosition,
             rewardMultiplier: battleRewardMultiplier,
             otomoAward: earnedOtomoAward
         )
         .navigationBarBackButtonHidden(true)
     }
 
+    private var battleExercise: some View {
+        DungeonBattleExercise(
+            floor: min((battleStartPosition ?? viewModel.userPosition) + 1, DungeonExpansion.finalFloor),
+            question: currentQuiz, level: quizLevel, questionIndex: currentQuizIndex,
+            selectedAnswerIndex: selectedAnswerIndex, remainingSeconds: remainingSeconds,
+            tutorialStep: tutorialNum, isInputEnabled: canRunQuestionTimer,
+            isMotionEnabled: otomoEffectsEnabled, impact: attackImpact, combo: comboCount,
+            timeoutMessage: selectedAnswerIndex == nil ? timeoutMessage : nil,
+            onAnswer: answerSelectionAction,
+            onDetailPresentationChanged: { isQuestionDetailPresented = $0 },
+            onMenu: {
+                generateHapticFeedback()
+                pauseTimer()
+                showHomeModal = true
+                audioManager.playSound()
+            },
+            onBookmarkPremiumRequested: {
+                pauseTimer()
+                showsBookmarkPremium = true
+            }
+        ) {
+            if appliesOtomoSkills {
+                PracticeEnemyHUD(name: DungeonExpansion.displayName(for: monsterName), level: monsterLevel,
+                                 hp: monsterHP, maximum: monsterUnderHP, isMotionEnabled: otomoEffectsEnabled)
+            } else {
+                Spacer()
+            }
+        } artwork: { size in
+            opponent(size: size)
+        } playerStatus: {
+            if appliesOtomoSkills {
+                battleAllyStatus
+            } else {
+                DungeonBattleReviewProgress(remaining: incorrectCount, total: incorrectAnswerCount)
+            }
+        }
+        .background(showIncorrectBackground ? Color.red.opacity(0.1) : .clear)
+    }
+
+    private func opponent(size: CGFloat) -> some View {
+        let imageName = DungeonExpansion.artworkName(for: monsterName)
+        return PracticeGroundedMonsterStage(imageName: imageName, size: size, showsShadow: monsterHP > 0,
+                                            measuresFooting: true) {
+            QuizMonsterImpactView(
+                imageName: imageName, width: size, impact: attackImpact,
+                isIdleEnabled: monsterHP > 0 && !hasAnswered,
+                motionStyle: .learningStyle(for: imageName), allowsHopping: true,
+                lungeID: monsterLungeID, isMotionEnabled: otomoEffectsEnabled, usesPoseArtwork: true,
+                showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0,
+                isDefeated: showMonsterDownImage && monsterHP <= 0
+            )
+            .overlay {
+                OtomoSkillOverlay(activation: otomoSkillActivation, placement: .enemy,
+                                  delay: attackImpact?.hitDelay ?? 0, isEnabled: otomoEffectsEnabled)
+            }
+        }
+    }
+
+    private var battleAllyStatus: some View {
+        DungeonBattleAllyStatus(hp: playerHP, maximum: userMaxHp, shield: otomoBattle?.shield ?? 0,
+                                combo: comboCount, isSkillReady: otomoBattle?.canUseChargedAttack == true,
+                                isPulsing: comboPulse, showsMultiplier: true,
+                                isMotionEnabled: otomoEffectsEnabled, helper: activeHelper) {
+            OtomoBattlePortrait(name: (avator.first?["name"] as? String) ?? "defaultIcon",
+                                battle: otomoBattle, allowsActivation: canUseOtomoAttack,
+                                onActivate: activateOtomoAttack,
+                                isMotionEnabled: otomoEffectsEnabled)
+        }
+        .overlay {
+            OtomoSkillOverlay(activation: otomoSkillActivation, placement: .player,
+                              delay: selectedAnswerIndex == currentQuiz.correctAnswerIndex ? attackImpact?.hitDelay ?? 0 : 0,
+                              isEnabled: otomoEffectsEnabled)
+        }
+        .overlay {
+            if showAttackImage, let selectedAnswerIndex, selectedAnswerIndex != currentQuiz.correctAnswerIndex {
+                let damage = otomoBattle?.lastIncoming ?? monsterAttack
+                if damage > 0 {
+                    QuizPlayerDamageEffectView(sequence: answerCount, damage: damage, isMotionEnabled: otomoEffectsEnabled)
+                        .offset(y: 15)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
     private var battleContent: some View {
-        ZStack{
-            
-            R2Artwork(backgroundName)
-                 .edgesIgnoringSafeArea(.all)
-            GeometryReader { geometry in
-            let layout = QuizBattleLayoutMetrics(availableHeight: geometry.size.height, isPad: isIPad())
-            VStack(spacing: 8) {
-                HStack {
-                    Button(action: {
-                        generateHapticFeedback()
-                        showHomeModal.toggle()
-                        audioManager.playSound()
-                    }) {
-                        ZStack {
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 52, height: 52)
-                                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
+        ZStack {
+            QuizBackgroundView(imageName: backgroundName, isMotionEnabled: otomoEffectsEnabled)
 
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundColor(Color("fontGray"))
-                        }
-                    }
-                    .padding(.leading)
-                    .foregroundColor(.gray)
-                    Spacer()
-                    TimerView(remainingSeconds: $remainingSeconds)
-                        .dungeonBattleTutorialTarget(7, activeStep: tutorialNum)
-                }
-                .padding(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-//                    .padding(.top,40)
-                QuizBattleReadingScrollView(metrics: layout, questionIndex: currentQuizIndex) {
-                    // 学習モード(QuizView)と同じ問題カード。○/×マークはカード内で描画される
-                    QuestionCardView(
-                        question: currentQuiz.question,
-                        selectedAnswerIndex: selectedAnswerIndex,
-                        correctAnswerIndex: currentQuiz.correctAnswerIndex,
-                        maximumHeight: .infinity
-                    )
-                    .dungeonBattleTutorialTarget(4, activeStep: tutorialNum)
-                    .padding(.horizontal, 16)
-                    .layoutValue(key: QuizReadingRoleKey.self, value: .question)
-                    QuizReadingMonsterView(maximumSize: layout.monsterSize) { monsterSize in
-                        ZStack {
-                            ZStack{
-                                QuizMonsterImpactView(
-                                    imageName: DungeonExpansion.artworkName(for: monsterName),
-                                    width: monsterSize,
-                                    impact: attackImpact,
-                                    isIdleEnabled: monsterHP > 0 && !showCompletionMessage,
-                                    lungeID: monsterLungeID,
-                                    isMotionEnabled: !showHomeModal && !showExplanationModal && !showCompletionMessage,
-                                    usesPoseArtwork: true,
-                                    showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0
-                                )
-                                .overlay {
-                                    OtomoSkillOverlay(activation: otomoSkillActivation, placement: .enemy,
-                                                      delay: attackImpact?.hitDelay ?? 0, isEnabled: otomoEffectsEnabled)
-                                }
+            battleExercise
+                .environment(\.practiceAreaTheme, .resolve(backgroundName))
+                .allowsHitTesting(!showExplanationModal && !showHomeModal)
+                .accessibilityHidden(showExplanationModal || showHomeModal)
 
-                                if showMonsterDownImage && monsterHP <= 0 {
-                                    Image("倒す")
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(height:80)
-                                }
-
-                            }
-
-                            // コンボバッジをモンスターの右に表示（ZStackで重ねて表示位置がずれない）
-                            if comboCount >= 2 {
-                                MonsterComboBadgeView(
-                                    comboCount: comboCount,
-                                    multiplier: MonsterComboSystem.multiplier(for: comboCount),
-                                    isPulsing: comboPulse
-                                )
-                                .scaleEffect(min(1, monsterSize / 72))
-                                .offset(x: isSmallDevice() ? 65 : 90, y: 0)
-                                .transition(.scale.combined(with: .opacity))
-                                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: comboCount)
-                            }
-                        }
-                    }
-if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel != .incorrectInfoAnswer && quizLevel != .incorrectAppliedAnswer {
-                        
-                        ZStack{
-                            VStack{
-                                HStack{
-                                    ProgressBar3(value: Double(monsterHP), maxValue: Double(monsterUnderHP), color: Color("hpMonsterColor"))
-                                        .frame(height: 20)
-                                    Text("\(monsterHP)/\(monsterUnderHP)")
-                                        .padding(.horizontal,10)
-                                        .padding(.vertical, 3)
-                                        .foregroundColor(Color(.white))
-                                        .background(Color.black.opacity(0.5))
-                                        .cornerRadius(30)
-                                }
-                                .padding(.horizontal)
-                                // 味方キャラのHP
-                                HStack{
-                                    Image(otomo: avator.isEmpty ? "defaultIcon" : (avator.first?["name"] as? String) ?? "")
-                                        .resizable()
-                                        .frame(width: 30,height:30)
-                                    ProgressBar3(
-                                        value: Double(playerHP),
-                                        maxValue: Double(self.userMaxHp),
-                                        color: Color("hpUserColor")
-                                    )
-                                        .frame(height: 20)
-                                    Text("\(playerHP)/\(self.userMaxHp)")
-                                        .padding(.horizontal,10)
-                                        .padding(.vertical, 3)
-                                        .foregroundColor(Color(.white))
-                                        .background(Color.black.opacity(0.5))
-                                        .cornerRadius(30)
-                                    if let otomoBattle {
-                                        OtomoSkillStatus(battle: otomoBattle)
-                                    }
-                                }
-                                .padding(.horizontal)
-                                .overlay {
-                                    OtomoSkillOverlay(activation: otomoSkillActivation, placement: .player,
-                                                      delay: selectedAnswerIndex == currentQuiz.correctAnswerIndex
-                                                          ? attackImpact?.hitDelay ?? 0 : 0,
-                                                      isEnabled: otomoEffectsEnabled)
-                                }
-                                if let activeHelper {
-                                    HStack(spacing: 6) {
-                                        Image(otomo: activeHelper.avatarName)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(width: 24, height: 24)
-                                        Text("\(activeHelper.ownerName)の助っ人と共闘中（攻撃+\(activeHelper.attackBonus)）")
-                                            .font(.system(size: 11, weight: .medium))
-                                    }
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(Color.pink.opacity(0.85))
-                                    .cornerRadius(20)
-                                    .padding(.horizontal)
-                                }
-                            }
-
-                            if let selected = selectedAnswerIndex, selected != currentQuiz.correctAnswerIndex {
-                                let damage = otomoBattle?.lastIncoming ?? monsterAttack
-                                if showAttackImage && damage > 0 {
-                                    QuizPlayerDamageEffectView(sequence: answerCount, damage: damage, isMotionEnabled: !showHomeModal && !showExplanationModal)
-                                        .offset(y: 15)
-                                }
-                            }
-                        }
-                        .dungeonBattleTutorialTarget(6, activeStep: tutorialNum)
-                    } else {
-                        HStack {
-                            VStack{
-                                Text("問題数")
-                                Text("\(incorrectCount)")
-                                    .font(.system(size: 24))
-                            }
-                            .foregroundColor(Color("fontGray"))
-                            ProgressBar3(value: Double(incorrectCount), maxValue: Double(self.incorrectAnswerCount), color: Color("loading"))
-                                .frame(height: 20)
-                        }
-                        .padding()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                QuizAnswerScrollView(questionIndex: currentQuizIndex) {
-                    VStack(spacing: 0) {
-                        
-                        AnswerSelectionView(
-                            choices: currentQuiz.choices,
-                            correctAnswerIndex: hasAnswered ? currentQuiz.correctAnswerIndex : nil,
-                            canSelect: canAcceptAnswer
-                        ) { index in
-                            answerSelectionAction(index: index)
-                        }
-                        .id(currentQuizIndex)
-                        .disabled(!canRunQuestionTimer)
-                        .frame(maxWidth: .infinity)
-                        .shadow(radius: 1)
-                        .dungeonBattleTutorialTarget(5, activeStep: tutorialNum)
-                        
-                    }
-                                        }
-                    .frame(height: layout.answerHeight)
-                    .padding(.bottom, 8)
-                    
-                    .sheet(isPresented: $showModal) {
-                        ExperienceModalView(showModal: $showModal, addedExperience: 10, addedMoney: 10, authManager: authManager)
-                    }
-            }
-            .background(showIncorrectBackground ? Color(.red).opacity(0.1) : Color(.white).opacity(0))
-            }
-            .allowsHitTesting(!showExplanationModal)
-            .accessibilityHidden(showExplanationModal)
             if showExplanationModal {
                 ZStack {
                     Color.black.opacity(0.7).edgesIgnoringSafeArea(.all)
-                    if let selectedIndex = selectedAnswerIndex, selectedIndex < currentQuiz.choices.count {
+                    if let selectedIndex = selectedAnswerIndex, currentQuiz.choices.indices.contains(selectedIndex) {
                         ModalExplanationView(
                             isPresented: $showExplanationModal,
                             selectedAnswerIndex: $selectedAnswerIndex, showAlert: $showAlert, audioManager: audioManager , question: currentQuiz.question, userAnswer: currentQuiz.choices[selectedIndex],
@@ -511,7 +418,9 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                             userFlag: $userFlag, pauseTimer:pauseTimer, startTimer: startTimer,
                             onContinue: continueAfterExplanation,
                             onHideExplanation: hideExplanation,
-                            bookmarkQuestion: currentQuiz
+                            bookmarkQuestion: currentQuiz,
+                            isCorrect: selectedIndex == currentQuiz.correctAnswerIndex,
+                            usesPracticeStyle: true, practiceCombo: comboCount
                         )
                     }else{
                         ModalReturnView(
@@ -520,11 +429,13 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                 }
             }
             if showHomeModal {
-                ZStack {
-                    Color.black.opacity(0.7)
-                        .edgesIgnoringSafeArea(.all)
-                    ModalView(isSoundOn: $isSoundOn, isPresented: $showHomeModal, isPresenting: $isPresenting, audioManager: audioManager, showHomeModal: $showHomeModal,tutorialNum: $tutorialNum,pauseTimer:pauseTimer,resumeTimer: resumeTimer, userFlag: $userFlag)
-                }
+                ModalView(
+                    isSoundOn: $isSoundOn, isPresented: $showHomeModal, isPresenting: $isPresenting,
+                    audioManager: audioManager, showHomeModal: $showHomeModal, tutorialNum: $tutorialNum,
+                    pauseTimer: pauseTimer, resumeTimer: resumeTimer, userFlag: $userFlag,
+                    exitTitle: "ダンジョンに戻る", exitIcon: "map.fill", usesPracticeMenuStyle: true
+                )
+                .accessibilityAddTraits(.isModal)
             }
             if showSubFlag {
                 ZStack {
@@ -533,16 +444,6 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                     SubModalView(isSoundOn: $isSoundOn, isPresented: $showSubFlag, isPresenting: $isPresenting, audioManager: audioManager, showHomeModal: $showHomeModal,pauseTimer:pauseTimer,resumeTimer: resumeTimer, userFlag: $userFlag)
                 }
             }
-
-            MonsterComboBurstView(
-                title: comboBurstTitle,
-                subtitle: comboBurstSubtitle,
-                colors: comboBurstColors,
-                isVisible: showComboBurst && attackImpact?.isFinisher != true
-            )
-            .offset(y: -100)
-            .allowsHitTesting(false)
-            .accessibilityHidden(!showComboBurst || attackImpact?.isFinisher == true)
 
             if !isBattleReady && !showCompletionMessage {
                 QuizBattleLoadingView(
@@ -564,16 +465,23 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                            .bold()
                    }
                }
-    }
+        }
+        .sheet(isPresented: $showModal) {
+            ExperienceModalView(showModal: $showModal, addedExperience: 10, addedMoney: 10, authManager: authManager)
+        }
+        .sheet(isPresented: $showsBookmarkPremium) {
+            PreView(audioManager: audioManager, source: .questionBookmarks)
+                .environmentObject(appState)
+        }
         .dungeonBattleTutorial(step: isBattleReady && !showCountdown ? tutorialNum : 0,
                                onStepChange: setBattleTutorialStep)
         .quizFinisherPresentation(impact: attackImpact,
                                   avatarName: (avator.first?["name"] as? String) ?? "defaultIcon",
-                                  isEnabled: isBattleVisible && isBattleReady && !showHomeModal && !showExplanationModal && !showCompletionMessage && !showCountdown,
+                                  isEnabled: otomoEffectsEnabled,
                                   shakesBattleContent: false)
         .fontWeight(.bold)
         .quizResultRewardPreloading(isEnabled:
-            !navigateToQuizResultView && connectivity.isConnected && appState.shouldShowAds
+            playerMoney > 0 && !navigateToQuizResultView && connectivity.isConnected && appState.shouldShowAds
         )
         .onAppear {
             isBattleVisible = true
@@ -694,36 +602,7 @@ if quizLevel != .incorrectAnswer && quizLevel != .incorrectITAnswer && quizLevel
                 self.showIncorrectBackground = false
             }
         }
-        .onChange(of: showCompletionMessage) { newValue in
-            guard newValue, !hasHandledCompletion else { return }
-            hasHandledCompletion = true
-            timer?.invalidate()
-            victoryFlag = monsterHP <= 0 && playerHP > 0
-            battleRewardMultiplier = victoryFlag ? max(authManager.rewardFlag, 1) : 1
-            if !victoryFlag {
-                playerExperience = 5
-                playerMoney = 5
-                itemRewards = []
-            }
-            persistQuizStatsIfPossible()
 
-            if let userID = learningSessionUserID ?? authManager.currentUserId {
-                let award = QuizResult.otomoAward(name: avator.first?["name"] as? String, results: quizResults)
-                if authManager.enqueueQuizReward(
-                    sessionID: quizSessionID, userID: userID,
-                    experience: playerExperience * battleRewardMultiplier,
-                    coins: playerMoney * battleRewardMultiplier,
-                    items: itemRewards, otomoAward: award
-                ) {
-                    earnedOtomoAward = award
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                guard isPresenting, showCompletionMessage else { return }
-                showModal = false
-                navigateToQuizResultView = true
-            }
-        }
     }
 }
 
@@ -786,6 +665,19 @@ extension StoryQuizView {
                 self.otomoBattle = battle
                 self.otomoSkillActivation = battle.activation
             }
+            if appliesOtomoSkills {
+                let difficulty = MonsterDifficulty(userLevel: max(1, (self.userHp - 100) / 10 + 1),
+                    companionLevel: growth.level, companionAttack: self.avator.first?["attack"] as? Int ?? 0,
+                    companionHP: self.avator.first?["health"] as? Int ?? 0)
+                let stats = difficulty.stats(hp: self.monsterUnderHP, attack: self.monsterAttack,
+                                             experience: self.playerExperience, coins: self.playerMoney)
+                self.monsterLevel = stats.level
+                self.monsterHP = stats.hp
+                self.monsterUnderHP = stats.hp
+                self.monsterAttack = stats.attack
+                self.playerExperience = stats.experience
+                self.playerMoney = stats.coins
+            }
             self.isBattleReady = true
             if self.tutorialNum == 0 && !showCountdown {
                 startTimer()
@@ -802,10 +694,12 @@ extension StoryQuizView {
         pauseTimer()
         guard canRunQuestionTimer else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { timer in
-            guard canRunQuestionTimer else { timer.invalidate(); return }
+            guard canRunQuestionTimer, self.timer === timer else { timer.invalidate(); return }
             remainingSeconds = max(0, remainingSeconds - 1)
             if remainingSeconds == 0 {
                 timer.invalidate()
+                answerCount += 1
+                quizResults.append(.timedOut(currentQuiz))
                 applyTimeoutComboPenalty()
                 applyMonsterDamage(timedOut: true)
                 moveToNextQuiz()
@@ -852,60 +746,66 @@ extension StoryQuizView {
         resumeTimer()
     }
 
-    func moveToNextQuiz() {
-        guard !showCompletionMessage else { return }
-        guard quizzes.indices.contains(currentQuizIndex) else {
+    private func finishBattle() {
+        guard !showCompletionMessage, isPresenting, let userID = learningSessionUserID,
+              authManager.currentUserId == userID, let position = battleStartPosition else { return }
+        pauseTimer()
+        victoryFlag = monsterHP <= 0 && playerHP > 0
+        battleRewardMultiplier = victoryFlag ? max(authManager.rewardFlag, 1) : 1
+        if !victoryFlag {
+            playerExperience = 5
+            playerMoney = 5
             itemRewards = []
-            showCompletionMessage = true
-            timer?.invalidate()
+        } else {
+            itemRewards = DungeonRewardPlanner.battleRewards(for: monsterName)
+        }
+        persistQuizStatsIfPossible()
+
+        let award = QuizResult.otomoAward(name: avator.first?["name"] as? String, results: quizResults)
+        guard viewModel.queueBattleResult(
+            id: quizSessionID, userID: userID, from: position, victory: victoryFlag,
+            experience: playerExperience * battleRewardMultiplier,
+            coins: playerMoney * battleRewardMultiplier, items: itemRewards, otomoAward: award, isBoss: monsterName.hasPrefix("ボス")
+        ) else {
+            battleSaveFailed = true
+            return
+        }
+        earnedOtomoAward = award
+        showCompletionMessage = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            guard isPresenting, showCompletionMessage, authManager.currentUserId == userID else { return }
+            showModal = false
+            navigateToQuizResultView = true
+        }
+    }
+
+    func moveToNextQuiz() {
+        guard !showCompletionMessage, !battleSaveFailed else { return }
+        guard quizzes.indices.contains(currentQuizIndex), monsterHP > 0, playerHP > 0,
+              currentQuizIndex + 1 < quizzes.count else {
+            finishBattle()
             return
         }
 
-        if monsterHP <= 0 {
-            itemRewards = DungeonRewardPlanner.battleRewards(for: monsterName)
-            showCompletionMessage = true
-            timer?.invalidate()
-        } else if playerHP <= 0 {
-            itemRewards = []
-            showCompletionMessage = true
-            timer?.invalidate()
-            playerExperience = 5
-            playerMoney = 5
-        } else if remainingSeconds == 0 {
-            if currentQuizIndex + 1 < quizzes.count {
-                currentQuizIndex += 1
-                selectedAnswerIndex = nil
-                hasAnswered = false
-                startTimer()
-            } else {
-                itemRewards = []
-                showCompletionMessage = true
-                timer?.invalidate()
-            }
-        } else if currentQuizIndex + 1 < quizzes.count {
-            if userFlag == 0 {
-                showExplanationModal = true
-            } else {
-                currentQuizIndex += 1
-                selectedAnswerIndex = nil
-                hasAnswered = false
-                startTimer()
-            }
+        if remainingSeconds > 0 && userFlag == 0 {
+            showExplanationModal = true
             hasAnswered = false
         } else {
-            itemRewards = []
-            showCompletionMessage = true
-            timer?.invalidate()
+            advanceQuestion()
         }
+    }
+
+    private func advanceQuestion() {
+        currentQuizIndex += 1
+        selectedAnswerIndex = nil
+        hasAnswered = false
+        startTimer()
     }
 
     private func continueAfterExplanation() {
         guard showExplanationModal, isPresenting, !showCompletionMessage else { return }
         showExplanationModal = false
-        currentQuizIndex += 1
-        selectedAnswerIndex = nil
-        hasAnswered = false
-        startTimer()
+        advanceQuestion()
     }
 
     private func hideExplanation() {
@@ -935,6 +835,8 @@ extension StoryQuizView {
         timer?.invalidate()
 
         let isAnswerCorrect = selectedAnswerIndex == currentQuiz.correctAnswerIndex
+        OtomoWeekExperiment.shared.recordAnswer(userID: authManager.currentUserId ?? InitialLearningPlanStore.localGuestID,
+                                                question: currentQuiz, correct: isAnswerCorrect)
         authManager.recordAnswer(isCorrect: isAnswerCorrect)
         if isAnswerCorrect {
             let feedbackDelay = QuizFinisherChoreography.windUp(strength: QuizComboPresentation.strength(for: comboCount + 1))
@@ -953,10 +855,9 @@ extension StoryQuizView {
                 if appliesOtomoSkills {
                     displayedDamage = damage
                     if var battle = otomoBattle {
-                        let result = battle.correct(otomoTurn, damage: damage)
+                        let result = battle.correct(otomoTurn, damage: damage, storesSkillCharge: true)
                         monsterHP = result.enemyHP
                         playerHP = result.hp
-                        displayedDamage = damage + result.followup
                         otomoBattle = battle
                         otomoSkillActivation = battle.activation
                     } else {
@@ -980,7 +881,7 @@ extension StoryQuizView {
                         showMonsterDownImage = true
                     }
                 } else if playerHP <= 0 {
-                    showCompletionMessage = true
+                    finishBattle()
                     timer?.invalidate()
                 }
             }
@@ -1014,11 +915,14 @@ extension StoryQuizView {
                 moveToNextQuiz()
                 showMonsterDownImage = false
                 if monsterHP <= 0 && !showCompletionMessage {
+                    attackImpact = nil
+                    otomoSkillActivation = nil
                     monsterType += 1
                 }
             }
         } else {
-            resetCombo(withTitle: "COMBO BREAK", subtitle: "倍率リセット", colors: [Color.gray, Color.black.opacity(0.8)])
+            comboCount = 0
+            comboPulse = false
             if quizLevel != .incorrectAnswer,
                !quizLevel.isLocalIncorrectReview,
                let userId = authManager.currentUserId {
@@ -1049,7 +953,7 @@ extension StoryQuizView {
                 applyMonsterDamage()
                 showAttackImage = true
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 guard isPresenting, !showCompletionMessage,
                       authManager.currentUserId == learningSessionUserID else { return }
                 moveToNextQuiz()
@@ -1079,6 +983,31 @@ extension StoryQuizView {
                         enemyHP: monsterHP, enemyMaxHP: monsterUnderHP, enemyID: monsterType)
     }
 
+    private func activateOtomoAttack() {
+        guard canUseOtomoAttack, var battle = otomoBattle,
+              let outcome = battle.useChargedAttack(otomoTurn) else { return }
+        otomoBattle = battle
+        otomoSkillActivation = battle.activation
+        playerHP = outcome.hp
+        monsterHP = outcome.enemyHP
+        attackImpact = nil
+        monsterLungeID = nil
+        audioManager.playAttackSound()
+        generateHapticFeedback()
+
+        guard monsterHP == 0 else { return }
+        pauseTimer()
+        showMonsterDownImage = true
+        audioManager.playDownSound()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            guard isPresenting, !showCompletionMessage,
+                  authManager.currentUserId == learningSessionUserID else { return }
+            otomoSkillActivation = nil
+            showMonsterDownImage = false
+            moveToNextQuiz()
+        }
+    }
+
     private func applyMonsterDamage(timedOut: Bool = false) {
         if var battle = otomoBattle {
             playerHP = battle.miss(otomoTurn, damage: monsterAttack, timedOut: timedOut).hp
@@ -1090,61 +1019,21 @@ extension StoryQuizView {
     }
 
     private func registerSuccessfulCombo() {
-        let previousTier = MonsterComboSystem.tier(for: comboCount)
         comboCount += 1
-        triggerComboPulse()
-
-        guard let currentTier = MonsterComboSystem.tier(for: comboCount) else { return }
-        // Tier changes and the extended combo milestone celebrate progress.
-        guard previousTier?.requiredStreak != currentTier.requiredStreak || comboCount == 12 else { return }
-        let subtitle = "\(comboCount >= 12 ? "極限連撃" : currentTier.title)  ·  ATK x\(String(format: "%.1f", currentTier.multiplier))"
-        presentComboBurst(title: "\(comboCount) COMBO", subtitle: subtitle, colors: currentTier.colors)
-    }
-
-    private func applyTimeoutComboPenalty() {
-        guard comboCount > 0 else { return }
-        let reducedCombo = MonsterComboSystem.reducedComboCountAfterTimeout(from: comboCount)
-        comboCount = reducedCombo
-        comboPulse = false
-
-        if reducedCombo >= 3, let tier = MonsterComboSystem.tier(for: reducedCombo) {
-            presentComboBurst(
-                title: "TIME OUT",
-                subtitle: "\(reducedCombo) COMBO まで減少",
-                colors: tier.colors
-            )
-        } else {
-            comboCount = 0
-            presentComboBurst(
-                title: "TIME OUT",
-                subtitle: "コンボ消失",
-                colors: [Color.gray, Color.black.opacity(0.8)]
-            )
-        }
-    }
-
-    private func resetCombo(withTitle title: String, subtitle: String, colors: [Color]) {
-        guard comboCount > 0 else { return }
-        comboCount = 0
-        comboPulse = false
-        presentComboBurst(title: title, subtitle: subtitle, colors: colors)
-    }
-
-    private func triggerComboPulse() {
         comboPulse = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
             comboPulse = false
         }
     }
 
-    private func presentComboBurst(title: String, subtitle: String, colors: [Color]) {
-        comboBurstTitle = title
-        comboBurstSubtitle = subtitle
-        comboBurstColors = colors
-        showComboBurst = true
-
+    private func applyTimeoutComboPenalty() {
+        guard comboCount > 0 else { return }
+        let reduced = MonsterComboSystem.reducedComboCountAfterTimeout(from: comboCount)
+        comboCount = reduced >= 3 && MonsterComboSystem.tier(for: reduced) != nil ? reduced : 0
+        comboPulse = false
+        timeoutMessage = comboCount > 0 ? "\(comboCount) COMBO まで減少" : "コンボ消失"
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) {
-            showComboBurst = false
+            timeoutMessage = nil
         }
     }
 

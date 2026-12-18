@@ -15,6 +15,7 @@ final class InitialLearningTour: ObservableObject {
     var isActive: Bool { step != nil }
     var hasCompleted: Bool { UserDefaults.standard.bool(forKey: Self.completedKey) }
     var needsPresentation: Bool {
+        guard InitialTutorialLaunchGate.isFirstLaunchSession else { return false }
         let defaults = UserDefaults.standard
         return defaults.bool(forKey: "onboarding.offersInitialPractice")
             && defaults.bool(forKey: "growth.analytics.initialDiagnosticCompleted") && !defaults.bool(forKey: Self.skippedKey) && !hasCompleted

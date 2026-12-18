@@ -24,6 +24,12 @@ struct ITManagerListView: View {
     @ObservedObject var audioManager = AudioManager.shared
     @Environment(\.presentationMode) var presentationMode
     @Binding var isPresenting: Bool
+    private let onOpenWeakness: (() -> Void)?
+    private let tutorialStep: Binding<Int?>?
+    private var isEmbedded: Bool { onOpenWeakness != nil }
+    @StateObject private var reviewCount = LearningModeReviewCountStore()
+    private var incorrectCount: Int { reviewCount.count ?? 0 }
+    private var isLoading: Bool { reviewCount.count == nil }
     
     // Quiz Presentation States
     @State private var isPresentingQuizBasic: Bool = false
@@ -36,8 +42,6 @@ struct ITManagerListView: View {
     @ObservedObject private var learningTour = InitialLearningTour.shared
     
     // UI States
-    @State private var isLoading: Bool = true
-    @State private var incorrectCount: Int = 0
     @State private var showAlert: Bool = false
     @State private var preFlag: Bool = false
     @State private var accuracyData: [String: QuizData] = [:]
@@ -46,7 +50,7 @@ struct ITManagerListView: View {
     @State private var accuracyLoadFailed = false
     
     // Tutorial
-    @State private var tutorialNum: Int = 0
+    @State private var standaloneTutorialNum: Int = 0
     @State private var buttonRect: CGRect = .zero
     @State private var bubbleHeight: CGFloat = 0.0
     
@@ -59,58 +63,67 @@ struct ITManagerListView: View {
     @State private var animateCards: Bool = false
     
     // MARK: - Init
-    init(isPresenting: Binding<Bool>) {
+    init(isPresenting: Binding<Bool>, onOpenWeakness: (() -> Void)? = nil, tutorialStep: Binding<Int?>? = nil) {
         _isPresenting = isPresenting
+        self.onOpenWeakness = onOpenWeakness
+        self.tutorialStep = tutorialStep
     }
     
     // MARK: - Body
     var body: some View {
-        ZStack {
-            // Background
-            backgroundView
-            
-            // Main Content
-            VStack(spacing: 0) {
-                // Navigation Bar
-                navigationBar
-                
-                // Content
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 24) {
-                        // Review Section
-                        reviewSection
+        if isEmbedded {
+            listContent
+        } else {
+            listContent.navigationBarHidden(true)
+        }
+    }
 
-                        
-                        // Category Section
+    private var listContent: some View {
+        ZStack {
+            if !isEmbedded { backgroundView }
+
+            VStack(spacing: 0) {
+                if !isEmbedded { navigationBar }
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: isEmbedded ? 16 : 24) {
+                        if let onOpenWeakness {
+                            LearningModeReviewActions(
+                                reviewSubtitle: compactReviewSubtitle,
+                                reviewEnabled: reviewEnabled,
+                                reviewIdentifier: "learning.it.review",
+                                onReview: openReview,
+                                onWeakness: onOpenWeakness
+                            )
+                        } else {
+                            reviewSection
+                        }
                         categorySection
                     }
-                    .padding(.top, 16)
+                    .padding(.top, isEmbedded ? 12 : 16)
                     .padding(.bottom, 120)
                 }
             }
-            
-            // Floating Reward Button
-            floatingRewardButton
-            
-            // Tutorial Overlay
-            if tutorialNum == 3 && !learningTour.isActive {
+
+            if !isEmbedded { floatingRewardButton }
+            if (tutorialStep?.wrappedValue ?? standaloneTutorialNum) == 3,
+               !learningTour.isActive, !buttonRect.isEmpty {
                 tutorialOverlay
             }
         }
         .onAppear(perform: setupView)
+        .task(id: reviewCountRefreshID) {
+            if !isShowingQuiz { await refreshReviewCount() }
+        }
         .task(id: accuracyRefreshID) {
             await refreshAccuracy()
         }
-        .onChange(of: connectivity.isConnected) { isConnected in
-            refreshIncorrectCount()
+        .onChange(of: connectivity.isConnected) { _ in setupView() }
+        .background {
+            if !isEmbedded {
+                Color.clear.interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
+            }
         }
-        .onChange(of: appState.isSubscribed) { _ in refreshIncorrectCount() }
-        .onChange(of: isPresentingQuizBasic) { _ in refreshIncorrectCount() }
-        .onChange(of: isPresentingQuizStrategy) { _ in refreshIncorrectCount() }
-        .onChange(of: isPresentingQuizTechnology) { _ in refreshIncorrectCount() }
-        .onChange(of: isPresentingQuizManagement) { _ in refreshIncorrectCount() }
-        .onChange(of: isPresentingQuizIncorrect) { _ in refreshIncorrectCount() }
-        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .fullScreenCover(isPresented: $preFlag) {
             PreView(
                 audioManager: audioManager,
@@ -156,36 +169,15 @@ struct ITManagerListView: View {
                 }
             )
         }
-        .navigationBarHidden(true)
         .learningTourOverlay(step: .category, target: .category)
     }
 
     
     // MARK: - Background View
     private var backgroundView: some View {
-        ZStack {
-            Color(uiColor: .systemGroupedBackground)
-            LinearGradient(
-                colors: [Color(hex: "b9e9e1").opacity(0.4), Color(hex: "d4d9fa").opacity(0.3), Color(hex: "f5d8e7").opacity(0.35)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            GeometryReader { geometry in
-                Circle()
-                    .fill(Color(hex: "38c9ae").opacity(0.2))
-                    .frame(width: 300, height: 300)
-                    .blur(radius: 40)
-                    .offset(x: -100, y: -50)
-                Circle()
-                    .fill(Color(hex: "667eea").opacity(0.22))
-                    .frame(width: 250, height: 250)
-                    .blur(radius: 40)
-                    .offset(x: geometry.size.width - 100, y: geometry.size.height - 200)
-            }
-        }
-        .ignoresSafeArea()
+        LearningModeGlassBackground()
     }
-    
+
     // MARK: - Navigation Bar
     private var navigationBar: some View {
         HStack {
@@ -258,17 +250,27 @@ struct ITManagerListView: View {
         }
     }
     
+    private var compactReviewSubtitle: String {
+        if isLoading { return "読み込み中" }
+        if incorrectCount > 0 { return "\(incorrectCount)問" }
+        return appState.isSubscribed ? "通常問題へ" : "まずは3問"
+    }
+
+    private var reviewEnabled: Bool { !isLoading }
+
+    private func openReview() {
+        generateHapticFeedback()
+        audioManager.playKetteiSound()
+        if incorrectCount > 0 {
+            isPresentingQuizIncorrect = true
+        } else {
+            isPresentingStarterQuiz = !appState.isSubscribed
+            isPresentingQuizBasic = true
+        }
+    }
+
     private var reviewButton: some View {
-        Button(action: {
-            generateHapticFeedback()
-            audioManager.playKetteiSound()
-            if incorrectCount > 0 {
-                isPresentingQuizIncorrect = true
-            } else {
-                isPresentingStarterQuiz = !appState.isSubscribed
-                isPresentingQuizBasic = true
-            }
-        }) {
+        Button(action: openReview) {
             LearningModeGlassCard(
                 title: "復習問題",
                 subtitle: reviewCardSubtitle,
@@ -282,7 +284,7 @@ struct ITManagerListView: View {
             )
         }
         .buttonStyle(PlainButtonStyle())
-        .disabled(isLoading)
+        .disabled(!reviewEnabled)
         .accessibilityIdentifier("learning.it.review")
     }
 
@@ -333,17 +335,14 @@ struct ITManagerListView: View {
                 }
                 .learningTourTarget(.category)
                 .accessibilityIdentifier("learningTour.selectBasic")
-                .overlay(
+                .background {
                     GeometryReader { geometry in
+                        let frame = geometry.frame(in: .global)
                         Color.clear
-                            .onAppear {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                    self.buttonRect = geometry.frame(in: .global)
-                                }
-                            }
+                            .onAppear { buttonRect = frame }
+                            .onChange(of: frame) { buttonRect = $0 }
                     }
-                    .allowsHitTesting(false)
-                )
+                }
                 
                 categoryButton(
                     title: "ストラテジ",
@@ -520,8 +519,6 @@ struct ITManagerListView: View {
     }
     
     // MARK: - Tutorial Overlay
-    @State private var tutorialPulse: Bool = false
-
     private var tutorialOverlay: some View {
         TutorialSpotlight(
             spotlight: buttonRect,
@@ -534,20 +531,21 @@ struct ITManagerListView: View {
             placement: .below,
             onSkip: {
                 generateHapticFeedback()
-                tutorialNum = 0
-                authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 0) { _ in }
+                setTutorialStep(0)
             }
         )
         .onTapGesture {
             audioManager.playSound()
-            tutorialNum = 0
-            authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 4) { _ in }
+            setTutorialStep(4)
         }
     }
-    
-    // MARK: - Gestures
 
-    
+    private func setTutorialStep(_ step: Int) {
+        standaloneTutorialNum = 0
+        tutorialStep?.wrappedValue = step
+        authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: step) { _ in }
+    }
+
     // MARK: - Setup
     private func finishGuidedQuizDismissal() {
         guard isPresentingLearningTourQuiz else { return }
@@ -561,51 +559,15 @@ struct ITManagerListView: View {
     }
 
     private func setupView() {
-        if connectivity.isConnected {
-            reward.LoadReward()
-        }
-        fetchIncorrectCount()
-        
+        animateCards = true
+        guard !isEmbedded, connectivity.isConnected else { return }
+        reward.LoadReward()
+
         authManager.fetchUserInfo { _, _, _, _, _, tutorial in
-            if let tutorial = tutorial {
-                tutorialNum = tutorial
-            }
-        }
-        
-        // Start animation
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            animateCards = true
+            if let tutorial { standaloneTutorialNum = tutorial }
         }
     }
-    
-    private func fetchIncorrectCount() {
-        guard let userId = authManager.currentUserId else {
-            incorrectCount = 0
-            isLoading = false
-            return
-        }
 
-        let localCount = LocalIncorrectAnswerStore.count(userId: userId, category: .itPassport)
-        guard appState.isSubscribed, connectivity.isConnected else {
-            incorrectCount = localCount
-            isLoading = false
-            return
-        }
-
-        let ref = Database.database().reference().child("IncorrectITAnswers").child(userId)
-        ref.observeSingleEvent(of: .value) { snapshot in
-            let count = Int(snapshot.childrenCount)
-            DispatchQueue.main.async {
-                self.incorrectCount = max(count, localCount)
-                self.isLoading = false
-            }
-        }
-    }
-    
-    private func refreshIncorrectCount() {
-        fetchIncorrectCount()
-    }
-    
     private var reviewCardSubtitle: String {
         guard !isLoading else { return "復習問題を読み込み中" }
         if incorrectCount > 0 {
@@ -621,6 +583,17 @@ struct ITManagerListView: View {
     private var isShowingQuiz: Bool {
         isPresentingQuizBasic || isPresentingQuizStrategy || isPresentingQuizTechnology
             || isPresentingQuizManagement || isPresentingQuizIncorrect || preFlag
+    }
+
+    private var reviewCountRefreshID: String { "\(accuracyRefreshID)-\(appState.isSubscribed)" }
+
+    private func refreshReviewCount() async {
+        let userID = authManager.currentUserId
+        let localCount = userID.map { LocalIncorrectAnswerStore.count(userId: $0, category: .itPassport) } ?? 0
+        await reviewCount.refresh(
+            path: "IncorrectITAnswers", userID: userID,
+            useRemote: appState.isSubscribed && connectivity.isConnected, localCount: localCount
+        )
     }
 
     private var accuracyRefreshID: String {

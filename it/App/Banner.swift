@@ -5,6 +5,7 @@
 //  Created by hashimo ryoya on 2023/11/30.
 //
 
+import Clarity
 import GoogleMobileAds
 import SwiftUI
 
@@ -76,6 +77,7 @@ private struct AdaptiveBannerAdView: View {
                         adHeight = newHeight
                     }
                     .frame(width: availableWidth, height: adHeight)
+                    .clarityMask()
                 }
             }
             .clipped()
@@ -177,6 +179,14 @@ private struct AdaptiveBannerContainer: UIViewRepresentable {
                 self.pendingBannerView?.load(Request())
                 self.pendingBannerView = nil
             }
+        }
+
+        func bannerViewWillPresentScreen(_ bannerView: BannerView) {
+            QuestReplay.advertising(self, visible: true)
+        }
+
+        func bannerViewDidDismissScreen(_ bannerView: BannerView) {
+            QuestReplay.advertising(self, visible: false)
         }
 
         func bannerViewDidReceiveAd(_ bannerView: BannerView) {

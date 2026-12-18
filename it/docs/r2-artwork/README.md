@@ -1,5 +1,33 @@
 # R2画像配信のiOS試作
 
+## 本番ビルド（2026-11-20以降）
+
+通常の `it.xcodeproj` は `RuntimeAssets.xcassets` を使います。
+`Assets.xcassets` は高画質の原本として残し、アプリへ直接同梱しません。
+高画質版の配信先は `Info.plist` の `ITQuestArtworkBaseURL` です。
+画像を追加・変更したときは、新規の作業フォルダーに生成してから、既存の
+`RuntimeAssets.xcassets` と `RuntimeAssets.fingerprint.json` を更新します。
+
+```sh
+/Users/apple/.codex/bin/codex-heavy-task -- swift Scripts/prepare-r2-artwork.swift \
+  --production-catalog Assets.xcassets /tmp/itquest-new-artwork/RuntimeAssets.xcassets \
+  /tmp/itquest-new-artwork/r2-objects
+# 生成物を確認後、RuntimeAssets.xcassets と隣接する fingerprint.json を更新する。
+python3 Scripts/sync-production-artwork.py /tmp/itquest-new-artwork/r2-objects --upload
+/Users/apple/.codex/bin/codex-heavy-task -- python3 Scripts/test-r2-artwork.py
+```
+
+Releaseビルド末尾の `verify-production-artwork.py` は原本・生成物のSHA-256、
+配信先URL、コンパイル済みmanifestと全fallback名を検証します。
+原本更新後の再生成漏れ、画像データ450 MB超、アプリ本体550 MB超を検出すると
+ビルドを失敗させます。アップロード前にはR2の全オブジェクトの存在も照合します。
+
+`Tests/R2ArtworkUITests.swift` は別bundleの確認アプリを使い、キャッシュを空にして
+通信不可・HTTP 429・オンラインを検証します。端末の作成・起動はテストに含めません。
+テスト用の通信遮断や画面は `#if DEBUG` 内だけにあり、配布版には含まれません。
+
+以下は以前の別プロジェクトによる試作手順です。
+
 `it/` で次のコマンドを実行すると、指定した新規ディレクトリに試作用Xcodeプロジェクト、軽量アセットカタログ、R2に配置する元画像が生成されます。元のカタログは通常のXcodeプロジェクトで引き続き使えます。
 
 ```sh

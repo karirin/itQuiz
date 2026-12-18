@@ -353,7 +353,7 @@ final class FriendManager: ObservableObject {
                 "inviterUid": inviterUid,
                 "status": "pending",
                 "rewardCoins": FriendReferralPolicy.rewardCoins,
-                "createdAt": Int(Date().timeIntervalSince1970 * 1_000)
+                "createdAt": ServerValue.timestamp()
             ]
             return TransactionResult.success(withValue: mutableData)
         } andCompletionBlock: { error, committed, snapshot in

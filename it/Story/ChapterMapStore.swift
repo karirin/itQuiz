@@ -171,6 +171,7 @@ final class ChapterMapStore: ObservableObject {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.38)) { self.visualNodeID = id }
                     if !reduceMotion { try await Task.sleep(nanoseconds: 390_000_000) }
                 }
+                let wasComplete = self.progress.isChapterComplete
 #if DEBUG
                 let arrived = self.progress.arriveForDebug(at: target)
 #else
@@ -179,6 +180,7 @@ final class ChapterMapStore: ObservableObject {
                 guard arrived else { self.cancelMovement(); return }
                 self.isMoving = false
                 self.save()
+                if !wasComplete, self.progress.isChapterComplete { self.refreshMissionProgress() }
                 self.inspectCurrentNode()
                 self.syncRewards()
             } catch { self.isMoving = false; self.visualNodeID = self.progress.currentNodeID }
@@ -319,9 +321,15 @@ final class ChapterMapStore: ObservableObject {
     func openTreasure() {
         guard progress.collectTreasure() else { return }
         save()
+        refreshMissionProgress()
         presentation = .reward(progress.currentNodeID)
         AudioManager.shared.playTittleSound()
         syncRewards()
+    }
+
+    private func refreshMissionProgress() {
+        guard !isPreview, loadError == nil else { return }
+        MissionManager.shared.refreshAdventureMissions(userId: accountID)
     }
 
     func takeKey() {
@@ -361,6 +369,7 @@ final class ChapterMapStore: ObservableObject {
         guard let question = progress.battle?.currentQuestion, let correct = result else { return }
         save()
         guard !isPreview, AuthManager.shared.currentUserId == accountID else { return }
+        question.recordFirstWeekAnswer(userID: accountID, correct: correct, course: .itPassport)
         AuthManager.shared.recordAnswer(isCorrect: correct)
         if !correct {
             let level = AdventureQuizBank.level(for: .itPassport)
@@ -431,7 +440,8 @@ final class ChapterMapStore: ObservableObject {
             self.rewardMessage = "報酬は保管されています。接続後に受け取れます。"
             self.rewardAttempt = UUID()
         }
-        AuthManager.shared.grantRewardBundle(idempotencyKey: world.rewardKey(for: id), coinAmount: node.coins, itemRewards: []) { [weak self] success in
+        AuthManager.shared.grantRewardBundle(idempotencyKey: world.rewardKey(for: id), coinAmount: progress.rewardCoins(for: id), itemRewards: [],
+                                                   experienceAmount: progress.rewardExperience(for: id)) { [weak self] success in
             Task { @MainActor in
                 guard let self, self.rewardAttempt == attempt else { return }
                 self.rewardTimeout?.cancel()

@@ -789,19 +789,12 @@ private struct CompactHomeProfileCard: View {
     let avatarName: String
     let coins: Int
     let level: Int
-    let experience: Int
-    let maxExperience: Int
     let hp: Int
     let hpBonus: Int
     let attack: Int
     let attackBonus: Int
     let registerName: () -> Void
     let showUpdates: () -> Void
-
-    private var progress: Double {
-        guard maxExperience > 0 else { return 0 }
-        return min(max(Double(experience) / Double(maxExperience), 0), 1)
-    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -856,29 +849,12 @@ private struct CompactHomeProfileCard: View {
                     AppUpdateBellButton(action: showUpdates)
                 }
 
-                HStack(spacing: 8) {
-                    Text("Lv.\(level)")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.indigo)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.indigo.opacity(0.1), in: Capsule())
-
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color(uiColor: .systemGray5))
-                            Capsule()
-                                .fill(LinearGradient(colors: [.indigo, .purple], startPoint: .leading, endPoint: .trailing))
-                                .frame(width: proxy.size.width * progress)
-                        }
-                    }
-                    .frame(height: 7)
-
-                    Text("\(experience) / \(maxExperience)")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(CompactHomePalette.secondaryText)
-                        .monospacedDigit()
-                }
+                Text("Lv.\(level)")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.indigo)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.indigo.opacity(0.1), in: Capsule())
 
                 HStack(spacing: 8) {
                     statChip(symbol: "heart.fill", title: "HP \(hp)", bonus: hpBonus, color: .pink)
@@ -966,10 +942,17 @@ struct ViewPositionKey: PreferenceKey {
 }
 
 // MARK: - Main ContentView
+/// Defer destination initialization (including quiz selection) until SwiftUI displays the link.
+private struct HomeDestination<Content: View>: View {
+    let content: () -> Content
+    var body: some View { content() }
+}
+
 struct ContentView: View {
     @ObservedObject var authManager = AuthManager.shared
     var openAnalysis: (() -> Void)?
     var onRankedLeaguePresentationChanged: ((Bool) -> Void)?
+    var allowsReturningLaunchUpdate = false
     @ObservedObject private var missionManager = MissionManager.shared
     @ObservedObject private var friendManager = FriendManager.shared
     @ObservedObject private var guildManager = GuildManager.shared
@@ -989,6 +972,15 @@ struct ContentView: View {
     @State private var isPresentingQuizList: Bool = false
     @State private var isIntermediateQuizActive: Bool = false
     @State private var storyAdventureDestination: AdventureMapStyle?
+    @State private var isPresentingLearningVideos = false
+    @State private var isPresentingVideoFeatureNotice = false
+    @State private var isPresentingLearningModeUpdateNotice = false
+    @AppStorage(LearningModeUpdateNoticeState.storageKey) private var hasPresentedLearningModeUpdateNotice = false
+    @AppStorage(VideoFeatureNoticeState.storageKey) private var hasPresentedVideoFeatureNotice = false
+#if DEBUG
+    @State private var didPresentVideoNoticeThisSession = false
+    @State private var didPresentLearningUpdateThisSession = false
+#endif
     @State private var isPresentingGachaView: Bool = false
     @State private var isPresentingAvatarList: Bool = false
     @State private var isPresentingContactView: Bool = false
@@ -1000,6 +992,12 @@ struct ContentView: View {
     @State private var isPresentingFriendView: Bool = false
     @State private var isPresentingGuildView: Bool = false
     @State private var isPresentingRankedLeagueView: Bool = false
+#if DEBUG || BASICS_COURSE
+    @State private var isPresentingBasics = false
+#else
+    private var isPresentingBasics: Bool { false }
+#endif
+    @State private var courseCoversHome = false
     @State private var isPresentingBookmarks: Bool = false
     @State private var isPresentingGlossary: Bool = false
     @State private var otomoGlossaryTerm: GlossaryTerm?
@@ -1010,8 +1008,9 @@ struct ContentView: View {
     @State private var isPresentingInitialDiagnostic: Bool = false
     @State private var initialPracticeSessionID = UUID()
     @State private var initialLearningFlow = InitialLearningFlow(
-        hasSeenWelcome: UserDefaults.standard.bool(forKey: "hasSeenTutorial"),
-        hasPendingNameRegistration: UserDefaults.standard.bool(forKey: "onboarding.needsNameRegistration")
+        hasSeenWelcome: !InitialTutorialLaunchGate.previewLesson && UserDefaults.standard.bool(forKey: "hasSeenTutorial"),
+        hasPendingNameRegistration: UserDefaults.standard.bool(forKey: "onboarding.needsNameRegistration"),
+        isFirstLaunchSession: InitialTutorialLaunchGate.previewLesson || InitialTutorialLaunchGate.isFirstLaunchSession
     )
     @ObservedObject private var learningTour = InitialLearningTour.shared
     @AppStorage("growth.analytics.initialDiagnosticCompleted") private var hasCompletedInitialPractice = false
@@ -1026,6 +1025,7 @@ struct ContentView: View {
     @State private var scheduledReviewContext: LearningEntryContext?
     @State private var recordedLearningImpressions: Set<String> = []
     @State private var reviewSummaryRequestID = UUID()
+    @State private var otomoRemainingReviewCount = 0
     @State private var friendInitialSection: FriendListInitialSection = .friends
     @State private var isPresentingMissionView: Bool = false
     @State private var audioPlayerKettei: AVAudioPlayer?
@@ -1057,7 +1057,16 @@ struct ContentView: View {
     @State private var isSignUpFlag: Bool = true
     @State private var updateNameFlag: Bool = false
     @State private var offlineFeatureNotice: String?
+    @StateObject private var supportInbox = SupportInbox()
+    @State private var presentedReply: SupportReply?
     @State private var presentedAppUpdate: AppUpdate?
+    @State private var pendingWeeklyLeagueNotice: WeeklyLeagueRecoveryNotice?
+    @State private var presentedWeeklyLeagueNotice: WeeklyLeagueRecoveryNotice?
+    @State private var pendingDefenseReport: LeagueDefenseReport?
+    @State private var presentedDefenseReport: LeagueDefenseReport?
+    @State private var deferredDefenseReportID: String?
+    @State private var weeklyLeagueNoticeReservation: String?
+    @State private var weeklyLeagueNoticeAttempt: UUID?
     @StateObject private var appUpdateEventClock = LimitedGachaClock()
     @AppStorage(AppUpdateReadState.storageKey) private var readAppUpdateIDs = Data()
     @AppStorage(AppUpdateReadState.automaticPresentationKey) private var automaticallyPresentedUpdateID = ""
@@ -1066,8 +1075,25 @@ struct ContentView: View {
     /// 旧ホームの比較用。通常起動ではオトモステージを表示する。
     @AppStorage("debug.homeLayout") private var homeLayout = ""
 #endif
+    private struct WeekExerciseRoute: Identifiable {
+        let id = UUID()
+        let owner: String
+        let offer: OtomoWeekOffer
+        let questions: [QuizQuestion]
+        let answered: Int
+        let correct: Int
+    }
+
+    @Environment(\.isOtomoTabActive) private var isHomeTabActive
+    @State private var weekOffer: OtomoWeekOffer?
+    @State private var weekOfferOwner: String?
+    @State private var weekExercise: WeekExerciseRoute?
     @State private var otomoSuggestionIndex = 0
     @State private var otomoChatterOffset = 0
+    @State private var otomoOpeningSuggestionID: String?
+    @State private var showsStudyPlan = false
+    @AppStorage(LearningQualification.selectionPreferenceKey) private var planCourse = LearningQualification.itPassport.rawValue
+    @State private var otomoLineIndices: [String: Int] = [:]
     @State private var isPresentingHomeMenu = false
 
     private static let homeLoadingTimeout: TimeInterval = 8
@@ -1077,11 +1103,6 @@ struct ContentView: View {
     @State private var hasPresentedLoginBonusThisSession = false
     @State private var hasPendingLoginBonus = false
 
-    // 経験値の最大値（レベルに応じて変更可能）
-    private var maxExperience: Int {
-        return 100 // または authManager から取得
-    }
-    
     private var activeAvatar: Avatar? {
         if R2ArtworkCatalog.isPrototype && !connectivity.isConnected {
             return authManager.offlineOwnedAvatars?.first(where: { $0.usedFlag == 1 })
@@ -1146,33 +1167,75 @@ struct ContentView: View {
         CompactHomeSectionHeader(title: "挑戦する")
     }
 
+    private func homeLink<Destination: View>(_ isActive: Binding<Bool>,
+                                              @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink("", destination: HomeDestination(content: destination), isActive: isActive)
+    }
+
     private var navigationLinks: some View {
         Group {
-            NavigationLink("", destination: ManagerListView(isPresenting: $isPresentingQuizList).navigationBarBackButtonHidden(true), isActive: $isPresentingQuizList)
-            NavigationLink("", destination: StoryView(isReturnActive: .constant(true), isPresented: $isPresentingTraining).navigationBarBackButtonHidden(true), isActive: $isPresentingTraining)
-            NavigationLink("", destination: GachaManagerView(isPresenting: $isPresentingGachaView), isActive: $isPresentingGachaView)
-            NavigationLink("", destination: IllustratedView(isPresenting: .constant(false)).navigationBarBackButtonHidden(true), isActive: $isPresentingIllustratedView)
-            NavigationLink("", destination: TittlesView(isPresenting: .constant(false)).navigationBarBackButtonHidden(true), isActive: $isPresentingTittleView)
-            NavigationLink("", destination: RankingView(audioManager: audioManager).navigationBarBackButtonHidden(true), isActive: $isPresentingRankingView)
-            NavigationLink("", destination: RankedLeagueView(), isActive: $isPresentingRankedLeagueView)
-            NavigationLink("", destination: FriendListView(initialSection: friendInitialSection), isActive: $isPresentingFriendView)
-            NavigationLink("", destination: GuildEntryView(), isActive: $isPresentingGuildView)
-            NavigationLink("", destination: BookmarkedQuestionsView(), isActive: $isPresentingBookmarks)
-            NavigationLink("", destination: homeGlossaryDestination, isActive: $isPresentingGlossary)
-            NavigationLink("", destination: QuizIncorrectAnswerListView(
-                isPresenting: $isPresentingReviewFromNotification,
-                learningContext: scheduledReviewContext,
-                startsAtTopics: opensReviewThemes
-            ).id(scheduledReviewContext?.flowID).id(opensReviewThemes).navigationBarBackButtonHidden(true),
-                           isActive: $isPresentingReviewFromNotification)
-            NavigationLink("", destination: QuizITIncorrectAnswerListView(
-                isPresenting: $isPresentingITReview,
-                isDailyReview: true,
-                learningContext: dailyLearningContext
-            ).id(dailyLearningContext?.flowID).navigationBarBackButtonHidden(true), isActive: $isPresentingITReview)
-            NavigationLink("", destination: QuizITBasicList(isPresenting: $isPresentingInitialDiagnostic, questionLimit: 3, isInitialDiagnostic: true).id(initialPracticeSessionID).navigationBarBackButtonHidden(true), isActive: $isPresentingInitialDiagnostic)
-            NavigationLink("", destination: QuizITBasicList(isPresenting: $isPresentingDailyQuickQuiz, questionLimit: 3, learningContext: dailyLearningContext).id(dailyLearningContext?.flowID).navigationBarBackButtonHidden(true), isActive: $isPresentingDailyQuickQuiz)
-            NavigationLink("", destination: MissionView(), isActive: $isPresentingMissionView)
+            homeLink($isPresentingQuizList) {
+                ManagerListView(isPresenting: $isPresentingQuizList).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingTraining) {
+                StoryView(isReturnActive: .constant(true), isPresented: $isPresentingTraining).questScreen(.dungeon).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingGachaView) {
+                GachaManagerView(isPresenting: $isPresentingGachaView).questScreen(.gacha)
+            }
+            homeLink($isPresentingIllustratedView) {
+                IllustratedView(isPresenting: .constant(false)).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingTittleView) {
+                TittlesView(isPresenting: .constant(false)).questScreen(.titles).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingRankingView) {
+                RankingView(audioManager: audioManager).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingRankedLeagueView) {
+                RankedLeagueView()
+            }
+            homeLink($isPresentingFriendView) {
+                FriendListView(initialSection: friendInitialSection).questScreen(.friends)
+            }
+            homeLink($isPresentingGuildView) {
+                GuildEntryView().questScreen(.guild)
+            }
+#if DEBUG || BASICS_COURSE
+            homeLink($isPresentingBasics) {
+                BasicsCourseView(userID: authManager.currentUserId, otomoName: avatarName, otomoAttack: avatarBonusAttack, otomoHP: userHp + avatarBonusHp)
+                    .id(authManager.currentUserId)
+            }
+#endif
+            homeLink($isPresentingBookmarks) {
+                BookmarkedQuestionsView()
+            }
+            homeLink($isPresentingGlossary) {
+                homeGlossaryDestination
+            }
+            homeLink($isPresentingReviewFromNotification) {
+                QuizIncorrectAnswerListView(
+                    isPresenting: $isPresentingReviewFromNotification,
+                    learningContext: scheduledReviewContext,
+                    startsAtTopics: opensReviewThemes
+                ).id(scheduledReviewContext?.flowID).id(opensReviewThemes).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingITReview) {
+                QuizITIncorrectAnswerListView(
+                    isPresenting: $isPresentingITReview,
+                    isDailyReview: true,
+                    learningContext: dailyLearningContext
+                ).id(dailyLearningContext?.flowID).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingInitialDiagnostic) {
+                QuizITBasicList(isPresenting: $isPresentingInitialDiagnostic, questionLimit: 3, isInitialDiagnostic: true).id(initialPracticeSessionID).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingDailyQuickQuiz) {
+                QuizITBasicList(isPresenting: $isPresentingDailyQuickQuiz, questionLimit: 3, learningContext: dailyLearningContext).id(dailyLearningContext?.flowID).navigationBarBackButtonHidden(true)
+            }
+            homeLink($isPresentingMissionView) {
+                MissionView().questScreen(.missions)
+            }
         }
         .frame(width: 0, height: 0)
         .hidden()
@@ -1203,8 +1266,6 @@ struct ContentView: View {
                                             avatarName: avatarName,
                                             coins: userMoney,
                                             level: authManager.level,
-                                            experience: authManager.experience,
-                                            maxExperience: maxExperience,
                                             hp: userHp + avatarBonusHp,
                                             hpBonus: avatarBonusHp,
                                             attack: userAttack + avatarBonusAttack,
@@ -1262,46 +1323,22 @@ struct ContentView: View {
                                             }
                                         }
 
-                                        HomeModeTile(
-                                            title: "ストーリーモード",
-                                            artworkName: "HomeStoryButtonLandscapeV2",
-                                            aspectRatio: 4.3,
-                                            artworkVerticalPadding: 1,
-                                            artworkContentBounds: CGRect(x: 5.0 / 1923, y: 187.0 / 818,
-                                                                         width: 1913.0 / 1923, height: 439.0 / 818)
-                                        ) {
-                                            openHomeFeature("ストーリーモード") {
-                                                storyAdventureDestination = .storybook
-                                            }
-                                        }
+                                        HomeVideoAndLeagueRow(
+                                            spacing: 6,
+                                            openLearningVideos: openLearningVideos,
+                                            openRankedLeague: { openHomeMenuDestination(.rankedLeague) }
+                                        )
 
-                                        LazyVGrid(
-                                            columns: [
-                                                GridItem(.flexible(), spacing: 8),
-                                                GridItem(.flexible(), spacing: 8)
-                                            ],
-                                            spacing: 8
+                                        CompactHomeFeatureCard(
+                                            title: "ミッション",
+                                            subtitle: missionManager.totalClaimableCount > 0
+                                                ? "達成報酬を受け取ろう"
+                                                : "今日の目標を確認",
+                                            icon: .asset("HomeMissionIcon"),
+                                            accent: Color(red: 0.25, green: 0.48, blue: 0.95),
+                                            badge: missionManager.totalClaimableCount
                                         ) {
-                                            CompactHomeFeatureCard(
-                                                title: "リーグ戦",
-                                                subtitle: "5問で腕試し",
-                                                icon: .asset("HomeWeeklyLeagueIcon"),
-                                                accent: Color(red: 0.82, green: 0.59, blue: 0.04)
-                                            ) {
-                                                openSocialFeature("リーグ戦") { isPresentingRankedLeagueView = true }
-                                            }
-
-                                            CompactHomeFeatureCard(
-                                                title: "ミッション",
-                                                subtitle: missionManager.totalClaimableCount > 0
-                                                    ? "達成報酬を受け取ろう"
-                                                    : "今日の目標を確認",
-                                                icon: .asset("HomeMissionIcon"),
-                                                accent: Color(red: 0.25, green: 0.48, blue: 0.95),
-                                                badge: missionManager.totalClaimableCount
-                                            ) {
-                                                openOnlineFeature("ミッション") { isPresentingMissionView = true }
-                                            }
+                                            openHomeMenuDestination(.mission)
                                         }
 
                                         CompactHomeSectionHeader(title: "あつめる")
@@ -1417,7 +1454,7 @@ struct ContentView: View {
                             showLoginBonus = false
                             showCoinAlert = true
                         }
-                    StampAnimationView(loginCount: $loginCount)
+                    StampAnimationView(loginCount: $loginCount).questScreen(.loginBonus)
                         .onTapGesture {
                             showLoginBonus = false
                             showCoinAlert = true
@@ -1437,6 +1474,7 @@ struct ContentView: View {
                             }
                         }
                     )
+                    .questScreen(.loginBonus)
                     .transition(.opacity)
                     .zIndex(100)
                 }
@@ -1471,10 +1509,10 @@ struct ContentView: View {
 
                 if initialLearningFlow.phase == .welcome {
                     TutorialModalView(
-                        onStartPractice: startInitialPractice,
+                        onStartPractice: beginOpeningLesson,
                         onSkip: {
                             GrowthAnalytics.logOnboardingAction("skip")
-                            offersInitialPractice = true
+                            offersInitialPractice = false
                             needsInitialNameRegistration = true
                             AdvertisingPrivacyCoordinator.shared.isInitialLearningActive = true
                             initialLearningFlow.skipWelcome(canOfferNameRegistration: userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -1483,7 +1521,29 @@ struct ContentView: View {
                             continueHomePresentations()
                         }
                     )
+                    .questScreen(.onboarding)
+                    .onAppear { LaunchDiagnostics.advance(.welcome) }
                     .zIndex(300)
+                }
+
+                if initialLearningFlow.phase == .reminder {
+                    ReviewReminderOptInView(correctCount: 6, questionCount: 6,
+                        plan: InitialLearningPlan(completedAt: Date(), incorrectCount: 0, isOpeningLesson: true),
+                        onFinished: finishOpeningReminder)
+                        .questScreen(.onboarding)
+                        .zIndex(330)
+                }
+
+                if initialLearningFlow.phase == .departure {
+                    LimeOnboardingView(scene: .home, onAdvance: finishInitialDeparture) {
+                        EmptyView()
+                    } actions: {
+                        Button("ホームへ", action: finishInitialDeparture)
+                            .buttonStyle(LimeOnboardingButtonStyle())
+                            .accessibilityIdentifier("onboarding.goHome")
+                    }
+                    .questScreen(.onboarding)
+                    .zIndex(350)
                 }
 
                 if initialLearningFlow.phase == .nameRegistration {
@@ -1497,6 +1557,7 @@ struct ContentView: View {
                         registrationUnavailableMessage: nameRegistrationUnavailableMessage,
                         onNameSaved: { userName = $0 }
                     )
+                    .questScreen(.onboarding)
                     .zIndex(340)
                 }
 
@@ -1524,6 +1585,7 @@ struct ContentView: View {
         }
         .onAppear {
 
+            LaunchDiagnostics.advance(.home)
             GrowthAnalytics.logFirstOpenIfNeeded()
             resumeLearningTourIfNeeded()
 
@@ -1537,14 +1599,51 @@ struct ContentView: View {
             }
             initializeUserIfNeeded()
         }
+        .fullScreenCover(item: $weekExercise, onDismiss: refreshReviewSummary) { route in
+            OtomoWeekExercise(userID: route.owner, questions: route.questions,
+                isRetry: { if case .retry = route.offer.kind { return true }; return false }(),
+                initialAnsweredCount: route.answered, initialCorrectCount: route.correct, otomoName: avatarName,
+                onAnswer: { question, correct in
+                    guard weekOwner == route.owner else { return }
+                    OtomoWeekExperiment.shared.recordTaskAnswer(userID: route.owner, day: route.offer.day,
+                                                               question: question, correct: correct)
+                }, onComplete: { refreshWeekOffer() })
+        }
         .fullScreenCover(isPresented: $preFlag) {
             PreView(audioManager: audioManager, source: .ad)
+        }
+        .fullScreenCover(isPresented: $isPresentingLearningVideos, onDismiss: continueHomePresentations) {
+            LearningVideoLibraryView(accountID: authManager.currentUserId ?? "guest", entrySource: "home")
         }
         .fullScreenCover(item: $storyAdventureDestination) { style in
             StoryAdventureEntryView(mapStyle: style)
         }
         .sheet(item: $presentedAppUpdate, onDismiss: continueHomePresentations) { update in
-            AppUpdateSheet(update: update)
+            AppUpdateSheet(update: update, inbox: supportInbox)
+        }
+        .sheet(item: $presentedReply, onDismiss: continueHomePresentations) { reply in
+            SupportReplySheet(inbox: supportInbox, selectedID: reply.id)
+        }
+        .task(id: authManager.user?.uid) {
+            supportInbox.observe(authManager.user?.uid)
+        }
+        .sheet(item: $presentedWeeklyLeagueNotice, onDismiss: continueHomePresentations) { notice in
+            WeeklyLeagueRecoveryNoticeSheet(notice: notice)
+        }
+        .task(id: weeklyLeagueNoticeUserID) {
+            await loadWeeklyLeagueNotice(for: weeklyLeagueNoticeUserID)
+        }
+        .fullScreenCover(item: $presentedDefenseReport, onDismiss: continueHomePresentations) { report in
+            LeagueDefenseNotice(report: report, acknowledge: {
+                report.markRead()
+                presentedDefenseReport = nil
+            }, later: {
+                deferredDefenseReportID = report.id
+                presentedDefenseReport = nil
+            })
+        }
+        .task(id: weeklyLeagueNoticeUserID) {
+            await loadDefenseReport(for: weeklyLeagueNoticeUserID)
         }
         .sheet(item: $otomoPremiumTopic, onDismiss: continueHomePresentations) { topic in
             PreView(audioManager: audioManager,
@@ -1569,7 +1668,8 @@ struct ContentView: View {
                 completed: hasCompletedInitialPractice,
                 canOfferReminder: false,
                 canOfferSpotlight: learningTour.needsPresentation,
-                canOfferNameRegistration: needsInitialNameRegistration && userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                canOfferNameRegistration: needsInitialNameRegistration && userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                showsDeparture: true
             )
             if initialLearningFlow.phase == .spotlight { learningTour.start() }
             continueHomePresentations()
@@ -1594,6 +1694,9 @@ struct ContentView: View {
         .onChange(of: canPresentHomePrompt) { canPresent in
             if canPresent { continueHomePresentations() }
         }
+        .onChange(of: allowsReturningLaunchUpdate) { allowsUpdate in
+            if allowsUpdate { continueHomePresentations() }
+        }
         .onChange(of: isPresentingRankedLeagueView) { isPresenting in
             onRankedLeaguePresentationChanged?(isPresenting)
         }
@@ -1614,6 +1717,16 @@ struct ContentView: View {
         }
         .onChange(of: appState.isSubscribed) { _ in
             refreshReviewSummary()
+        }
+        .onChange(of: isHomeTabActive) { active in
+            if active {
+                refreshWeekOffer()
+                refreshRandomOtomoSuggestion()
+                continueHomePresentations()
+            } else {
+                isPresentingVideoFeatureNotice = false
+                isPresentingLearningModeUpdateNotice = false
+            }
         }
         .onChange(of: canRecordLearningImpressions) { visible in
             guard visible else { return }
@@ -1674,6 +1787,18 @@ struct ContentView: View {
             }
         }
         .onChange(of: authManager.user?.uid) { userId in
+            presentedReply = nil
+            presentedAppUpdate = nil
+            isPresentingVideoFeatureNotice = false
+            isPresentingLearningModeUpdateNotice = false
+            if let route = weekExercise, route.owner != weekOwner { weekExercise = nil }
+            pendingDefenseReport = nil
+            presentedDefenseReport = nil
+            deferredDefenseReportID = nil
+            pendingWeeklyLeagueNotice = nil
+            presentedWeeklyLeagueNotice = nil
+            weeklyLeagueNoticeReservation = nil
+            weeklyLeagueNoticeAttempt = nil
             refreshReviewSummary()
             handlePendingNotificationIfNeeded()
             confirmedNameUserID = nil
@@ -1688,7 +1813,10 @@ struct ContentView: View {
             initializeUserIfNeeded()
         }
         .onChange(of: scenePhase) { phase in
+            if phase == .background { deferredDefenseReportID = nil }
             guard phase == .active else { return }
+            refreshWeekOffer()
+            if isHomeTabActive { refreshRandomOtomoSuggestion() }
             guard connectivity.isConnected else {
                 refreshReviewSummary()
                 return
@@ -1702,7 +1830,27 @@ struct ContentView: View {
         }
         .background(Color("purple2").opacity(0.6))
         .edgesIgnoringSafeArea(.all)
+        .environment(\.unreadSupportReplies, supportInbox.unread.count)
+        .overlay(alignment: .top) {
+            SupportReplyBanner(
+                replyID: isHomeTabActive && canPresentHomePrompt && !learningTour.isActive
+                    ? supportInbox.unread.first?.id : nil,
+                open: showHomeUpdates
+            )
+        }
         .learningTourOverlay(step: .home, target: .home)
+        .videoFeatureNotice(
+            isPresented: isPresentingVideoFeatureNotice && isHomeTabActive && scenePhase == .active,
+            onShown: markVideoFeatureNoticePresented,
+            onOpen: openLearningVideos,
+            onLater: dismissVideoFeatureNotice
+        )
+        .learningModeUpdateNotice(
+            isPresented: isPresentingLearningModeUpdateNotice && isHomeTabActive && scenePhase == .active,
+            onShown: markLearningModeUpdateNoticePresented,
+            onOpen: openAdditionalQualification,
+            onLater: dismissLearningModeUpdateNotice
+        )
     }
 
     private func resumeLearningTourIfNeeded() {
@@ -1711,6 +1859,14 @@ struct ContentView: View {
         initialLearningFlow.resumeSpotlight()
         AdvertisingPrivacyCoordinator.shared.isInitialLearningActive = true
         learningTour.start()
+    }
+
+    private func finishInitialDeparture() {
+        guard initialLearningFlow.phase == .departure else { return }
+        generateHapticFeedback()
+        initialLearningFlow.finishDeparture()
+        if initialLearningFlow.phase == .spotlight { learningTour.start() }
+        continueHomePresentations()
     }
 
     private func finishInitialNameRegistration() {
@@ -1728,6 +1884,32 @@ struct ContentView: View {
     private func finishLearningTourIfHomeVisible() {
         guard initialLearningFlow.phase == .spotlight, !learningTour.isActive, !isPresentingQuizList else { return }
         initialLearningFlow.finishSpotlight(canOfferReminder: false)
+        continueHomePresentations()
+    }
+
+    private func beginOpeningLesson() {
+#if DEBUG || BASICS_COURSE
+        guard initialLearningFlow.phase == .welcome else { return }
+        GrowthAnalytics.logOnboardingAction("start_lesson")
+        offersInitialPractice = false
+        AdvertisingPrivacyCoordinator.shared.isInitialLearningActive = true
+        UserDefaults.standard.set(true, forKey: "hasSeenTutorial")
+        initialLearningFlow.startGuidedLesson()
+#else
+        startInitialPractice()
+#endif
+    }
+
+    private func endOpeningLesson(_ completed: Bool) {
+        guard initialLearningFlow.phase == .guidedLesson else { return }
+        initialLearningFlow.endGuidedLesson(completed: completed)
+        continueHomePresentations()
+    }
+
+    private func finishOpeningReminder() {
+        let offer = userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        needsInitialNameRegistration = offer
+        initialLearningFlow.finishReminder(offerName: offer)
         continueHomePresentations()
     }
 
@@ -1750,9 +1932,73 @@ struct ContentView: View {
         handlePendingNotificationIfNeeded()
         presentLoginBonusIfEligible()
         guard canPresentHomePrompt, !isCheckingLoginBonus, !hasPendingLoginBonus else { return }
-        if presentAppUpdateIfEligible() { return }
-        AdvertisingPrivacyCoordinator.shared.isInitialLearningActive = false
-        AdvertisingPrivacyCoordinator.shared.prepareIfPossible()
+        resumeAdvertisingIfEligible()
+    }
+
+    private func presentWeeklyLeagueNoticeIfEligible() -> Bool {
+        guard !isCheckingLoginBonus, !hasPendingLoginBonus,
+              let notice = pendingWeeklyLeagueNotice, notice.userID == weeklyLeagueNoticeUserID else { return false }
+        if weeklyLeagueNoticeReservation == notice.userID {
+            pendingWeeklyLeagueNotice = nil
+            presentedWeeklyLeagueNotice = notice
+        } else if weeklyLeagueNoticeAttempt == nil {
+            reserveWeeklyLeagueNotice(notice)
+        }
+        return true
+    }
+
+    private func loadDefenseReport(for userID: String?) async {
+        guard let userID else { return }
+        do {
+            let report = try await LeagueDefenseReport.load(for: userID, loadPage: RankedLeagueService().history)
+            guard !Task.isCancelled, weeklyLeagueNoticeUserID == userID else { return }
+            pendingDefenseReport = report
+            continueHomePresentations()
+        } catch {
+            // Failed or cancelled reads leave the checkpoint unchanged, so the next resume retries.
+        }
+    }
+
+    private func presentDefenseReportIfEligible() -> Bool {
+        guard let report = pendingDefenseReport, report.userID == authManager.currentUserId else { return false }
+        guard report.isUnread() else {
+            pendingDefenseReport = nil
+            return false
+        }
+        guard report.id != deferredDefenseReportID else { return false }
+        pendingDefenseReport = nil
+        presentedDefenseReport = report
+        return true
+    }
+
+    private var weeklyLeagueNoticeUserID: String? {
+        guard scenePhase == .active, connectivity.isConnected else { return nil }
+        return authManager.user?.uid
+    }
+
+    private func loadWeeklyLeagueNotice(for userID: String?) async {
+        guard let userID else { return }
+        let notice = try? await WeeklyLeagueRecoveryNotice.load(for: userID)
+        guard !Task.isCancelled, weeklyLeagueNoticeUserID == userID, let notice,
+              presentedWeeklyLeagueNotice == nil else { return }
+        pendingWeeklyLeagueNotice = notice
+        continueHomePresentations()
+    }
+
+    private func reserveWeeklyLeagueNotice(_ notice: WeeklyLeagueRecoveryNotice) {
+        let attempt = UUID()
+        weeklyLeagueNoticeAttempt = attempt
+        Task { @MainActor in
+            let reserved = (try? await notice.reservePresentation()) == true
+            guard weeklyLeagueNoticeAttempt == attempt else { return }
+            weeklyLeagueNoticeAttempt = nil
+            if reserved {
+                weeklyLeagueNoticeReservation = notice.userID
+            } else {
+                pendingWeeklyLeagueNotice = nil
+            }
+            resumeAdvertisingIfEligible()
+        }
     }
 
     private func initializeUserIfNeeded() {
@@ -1830,6 +2076,7 @@ struct ContentView: View {
     private func scheduleHomeLoadingFallback() {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.homeLoadingTimeout) {
             guard isLoading else { return }
+            LaunchDiagnostics.failed(.homeTimeout)
             print("Home loading timed out. Showing the home screen with available data.")
             isLoading = false
         }
@@ -1884,35 +2131,54 @@ struct ContentView: View {
     private var usesH1HomeLayout: Bool {
 #if DEBUG
         // 以前の未設定値（空文字）でも、通常起動でオトモステージを表示する。
-        homeLayout != "legacy"
+        homeLayout != "legacy" || initialLearningFlow.phase == .guidedLesson || InitialTutorialLaunchGate.previewLesson
 #else
         true
 #endif
     }
 
     /// H-1の吹き出しに出す候補。今のホームと通知の挙動を変えないよう、homeLearningActivitiesとは別に作る。
-    private var otomoRemainingReviewCount: Int {
-        guard let userID = authManager.currentUserId else { return 0 }
-        return ReviewScheduleService.localSummary(userId: userID).dueCount
-    }
-
     private var offersOtomoMoreReview: Bool {
-        guard let userID = authManager.currentUserId else { return false }
         return HomeOtomoStudyTopic.shouldOfferMoreReview(
             isSubscribed: appState.isSubscribed, hasResolvedSubscription: appState.hasResolvedSubscriptionState,
             isInitialPractice: offersInitialPractice && !hasCompletedInitialPractice,
-            freeRemaining: ReviewAccessPolicy.remaining(userID: userID),
+            freeRemaining: ReviewAccessPolicy.dailyFreeLimit - (dailyReviewProgress?.answeredCount ?? 0),
             remainingReviewCount: otomoRemainingReviewCount)
     }
 
+    private var weekOwner: String { authManager.currentUserId ?? InitialLearningPlanStore.localGuestID }
+
+    private func refreshWeekOffer() {
+        let owner = weekOwner
+        if scenePhase == .active { OtomoWeekExperiment.shared.recordActive(userID: owner) }
+        let offer = OtomoWeekExperiment.shared.offer(userID: owner)
+        if weekOffer != offer || weekOfferOwner != owner {
+            if weekOffer != nil || offer != nil { otomoSuggestionIndex = 0 }
+            weekOffer = offer
+            weekOfferOwner = owner
+        }
+        if usesH1HomeLayout && isHomeTabActive && canRecordLearningImpressions {
+            OtomoWeekExperiment.shared.recordHome(userID: owner)
+        }
+    }
+
     private var otomoSuggestions: [HomeOtomoSuggestion] {
+        var usual = usualOtomoSuggestions
+        if let index = usual.firstIndex(where: { $0.id == otomoOpeningSuggestionID }) {
+            usual.insert(usual.remove(at: index), at: 0)
+        }
+        guard let weekOffer, weekOfferOwner == weekOwner else { return usual }
+        return [.firstWeek(weekOffer)] + usual
+    }
+
+    private var usualOtomoSuggestions: [HomeOtomoSuggestion] {
         // ユーザーの学習データを読み込む前は、完了と誤って伝えず学習モードへ案内する。
         let needsNameRegistration = canRegisterName
         guard let userId = authManager.currentUserId, dailyLearningLoadedUserId == userId else {
             let first: HomeOtomoSuggestion = offersInitialPractice && !hasCompletedInitialPractice ? .initialPractice : .openLearningMode
             return needsNameRegistration ? [first, .registerName] : [first]
         }
-        return HomeOtomoSuggestion.candidates(
+        var choices = HomeOtomoSuggestion.candidates(
             offersInitialPractice: offersInitialPractice && !hasCompletedInitialPractice,
             learningActivities: homeLearningActivities,
             scheduledReviewCount: reviewSummary.dueCount,
@@ -1921,8 +2187,45 @@ struct ContentView: View {
             allowsPremiumTips: appState.hasResolvedSubscriptionState,
             offersMoreReview: offersOtomoMoreReview,
             hasMissionReward: connectivity.isConnected && missionManager.totalClaimableCount > 0,
-            loginStreak: openAnalysis != nil && connectivity.isConnected ? loginCount : 0
+            loginStreak: openAnalysis != nil && connectivity.isConnected ? loginCount : 0,
+            randomizesTopics: true
         )
+        if choices.first != .initialPractice {
+            choices.insert(.studyPlan, at: min(1, choices.count))
+            if openAnalysis != nil, connectivity.isConnected, LearningDates.calendar().component(.weekday, from: Date()) == 2 {
+                choices.insert(.weeklyReport, at: 0)
+            }
+        }
+        return choices
+    }
+
+    private var otomoLineContext: HomeOtomoLineContext {
+        HomeOtomoLineContext(date: Date(), otomoName: avatarName, loginStreak: loginCount,
+                             chatterOffset: otomoChatterOffset)
+    }
+
+    private func refreshRandomOtomoSuggestion() {
+        let choices = usualOtomoSuggestions
+        let storageKey = "home.otomo.lastSuggestion.\(weekOwner)"
+        let previous = UserDefaults.standard.string(forKey: storageKey)
+        let different = choices.filter { $0.id != previous }
+        let selected = (different.isEmpty ? choices : different).randomElement()
+        // 初回体験と実験の入口は、指定された先頭の位置で表示する。
+        if choices.first == .initialPractice || (choices.first == .weeklyReport && previous != HomeOtomoSuggestion.weeklyReport.id) {
+            otomoOpeningSuggestionID = choices.first?.id
+        } else {
+            otomoOpeningSuggestionID = selected?.id
+        }
+        otomoSuggestionIndex = 0
+        otomoChatterOffset = 0
+        var indices: [String: Int] = [:]
+        for suggestion in otomoSuggestions {
+            let key = "home.otomo.lastLine.\(weekOwner).\(avatarName).\(suggestion.id)"
+            indices[suggestion.id] = HomeOtomoLines.randomLineIndex(for: suggestion,
+                isSubscribed: appState.isSubscribed, context: otomoLineContext,
+                excluding: UserDefaults.standard.string(forKey: key))
+        }
+        otomoLineIndices = indices
     }
 
     private var currentOtomoSuggestion: HomeOtomoSuggestion {
@@ -1942,13 +2245,12 @@ struct ContentView: View {
     }
 
     private var h1HomeContent: some View {
-        let displayedSuggestion = currentOtomoSuggestion
+        let suggestions = otomoSuggestions
+        let displayedSuggestion = suggestions[otomoSuggestionIndex % suggestions.count]
         return HomeH1View(
             status: HomeH1Status(
                 userName: userName,
                 level: authManager.level,
-                experience: authManager.experience,
-                maxExperience: maxExperience,
                 coins: userMoney,
                 otomoName: avatarName,
                 hp: userHp + avatarBonusHp,
@@ -1958,10 +2260,11 @@ struct ContentView: View {
             ),
             avatarName: avatarName,
             suggestion: displayedSuggestion,
-            canShowNextSuggestion: otomoSuggestions.count > 1,
+            canShowNextSuggestion: suggestions.count > 1,
             isSubscribed: appState.isSubscribed,
             otomoLineContext: HomeOtomoLineContext(date: Date(), otomoName: avatarName,
-                                                  loginStreak: loginCount, chatterOffset: otomoChatterOffset),
+                loginStreak: loginCount, chatterOffset: otomoChatterOffset,
+                lineIndex: otomoLineIndices[displayedSuggestion.id]),
             menuState: homeMenuState,
             isPresentingMenu: $isPresentingHomeMenu,
             registerName: openNameRegistration,
@@ -1969,29 +2272,78 @@ struct ContentView: View {
             startSuggestion: { startOtomoSuggestion(displayedSuggestion) },
             showNextSuggestion: {
                 generateHapticFeedback()
-                otomoSuggestionIndex = (otomoSuggestionIndex + 1) % otomoSuggestions.count
+                otomoSuggestionIndex = (otomoSuggestionIndex + 1) % suggestions.count
             },
             openDungeon: openDungeon,
             openLearningMode: openLearningMode,
-            openStory: openStoryAdventure,
+            openLearningVideos: openLearningVideos,
             openMenuDestination: openHomeMenuDestination,
-            isBackgroundMotionEnabled: canPresentHomePrompt && !learningTour.isActive && offlineFeatureNotice == nil
+            isBackgroundMotionEnabled: canPresentHomePrompt && !learningTour.isActive && offlineFeatureNotice == nil,
+            monthlyBenefitsAccountID: authManager.currentUserId,
+            lessonAttack: avatarBonusAttack,
+            onCourseChange: { courseCoversHome = $0 },
+            guidesOpeningLesson: initialLearningFlow.phase == .guidedLesson,
+            onOpeningEnd: endOpeningLesson
         )
+        .sheet(isPresented: $showsStudyPlan) {
+            if let owner = authManager.currentUserId {
+                StudyPlanView(course: LearningQualification(rawValue: planCourse) ?? .itPassport, owner: owner)
+                    .id(owner + ":" + planCourse)
+            }
+        }
         .onChange(of: updateNameFlag) { _ in
             refreshUserProfile()
         }
         // 表示回数は、吹き出しに見えている1件だけを記録する。
-        .onAppear { recordOtomoSuggestionImpression(currentOtomoSuggestion) }
-        .onChange(of: currentOtomoSuggestion) { recordOtomoSuggestionImpression($0) }
+        .onAppear {
+            refreshRandomOtomoSuggestion()
+            recordOtomoSuggestionImpression(currentOtomoSuggestion)
+        }
+        .onChange(of: usualOtomoSuggestions.map(\.id)) { _ in
+            if !usualOtomoSuggestions.contains(where: { $0.id == otomoOpeningSuggestionID }) {
+                refreshRandomOtomoSuggestion()
+            }
+        }
+        .onChange(of: displayedSuggestion) { recordOtomoSuggestionImpression($0) }
     }
 
     private func recordOtomoSuggestionImpression(_ suggestion: HomeOtomoSuggestion) {
+#if DEBUG || BASICS_COURSE
+        if usesH1HomeLayout && suggestion != .initialPractice { return }
+#endif
+        if isHomeTabActive && canRecordLearningImpressions {
+            if suggestion != .openLearningMode {
+                UserDefaults.standard.set(suggestion.id, forKey: "home.otomo.lastSuggestion.\(weekOwner)")
+            }
+            var context = otomoLineContext
+            context.lineIndex = otomoLineIndices[suggestion.id]
+            let line = HomeOtomoLines.line(for: suggestion, isSubscribed: appState.isSubscribed, context: context)
+            UserDefaults.standard.set(line, forKey: "home.otomo.lastLine.\(weekOwner).\(avatarName).\(suggestion.id)")
+        }
+        if isHomeTabActive && canRecordLearningImpressions { OtomoWeekExperiment.shared.recordHome(userID: weekOwner) }
         guard let activity = suggestion.learningActivity else { return }
         recordLearningImpression(activity)
     }
 
     private func startOtomoSuggestion(_ suggestion: HomeOtomoSuggestion) {
         switch suggestion {
+        case .firstWeek(let offer):
+            let owner = weekOwner
+            let experiment = OtomoWeekExperiment.shared
+            guard weekExercise == nil, experiment.offer(userID: owner) == offer else {
+                refreshWeekOffer()
+                return
+            }
+            let questions = experiment.remainingQuestions(userID: owner, day: offer.day) { previous in
+                let count = offer.kind == .newThree ? 3 : 1
+                let excluded = Set((previous + InitialPracticeContent.questions).map(\.dailyReviewKey))
+                return OtomoWeekExercise.freshQuestions(count: count, excluding: excluded)
+            }
+            guard !questions.isEmpty else { return }
+            let progress = experiment.taskProgress(userID: owner, day: offer.day)
+            experiment.recordStart(userID: owner, day: offer.day)
+            weekExercise = WeekExerciseRoute(owner: owner, offer: offer, questions: questions,
+                                             answered: progress.answered, correct: progress.correct)
         case .initialPractice:
             startInitialPractice()
         case .learning(let activity):
@@ -2004,7 +2356,9 @@ struct ContentView: View {
             openNameRegistration()
         case .termQuiz(let quiz):
             openGlossary(term: Glossary.term(quiz.rawValue))
-        case .loginMilestone:
+        case .studyPlan:
+            showsStudyPlan = true
+        case .weeklyReport, .loginMilestone:
             if let openAnalysis {
                 openHomeFeature("分析", action: openAnalysis)
             }
@@ -2048,6 +2402,16 @@ struct ContentView: View {
             opensReviewThemes = startsAtTopics
             isPresentingReviewFromNotification = true
         }
+    }
+
+    private func openLearningVideos() {
+        if isPresentingVideoFeatureNotice {
+            markVideoFeatureNoticePresented()
+            isPresentingVideoFeatureNotice = false
+        }
+        generateHapticFeedback()
+        isPresentingLearningVideos = true
+        audioManager.playSound()
     }
 
     private func openStoryAdventure() {
@@ -2111,6 +2475,10 @@ struct ContentView: View {
 
     private func showHomeUpdates() {
         generateHapticFeedback()
+        if let reply = supportInbox.unread.first {
+            presentedReply = reply
+            return
+        }
         let updates = AppUpdate.homeUpdates(at: LimitedGachaEvent.now)
         presentedAppUpdate = updates.first {
             !AppUpdateReadState.contains($0.id, in: readAppUpdateIDs)
@@ -2120,6 +2488,14 @@ struct ContentView: View {
     /// メニューのシートを閉じた後に呼ばれる。遷移は今のホームのカードと同じ入口を通す。
     private func openHomeMenuDestination(_ destination: HomeMenuDestination) {
         switch destination {
+#if DEBUG || BASICS_COURSE
+        case .basics:
+            generateHapticFeedback()
+            isPresentingBasics = true
+            audioManager.playSound()
+#endif
+        case .story:
+            openStoryAdventure()
         case .mission:
             openOnlineFeature("ミッション") { isPresentingMissionView = true }
         case .rankedLeague:
@@ -2208,12 +2584,16 @@ struct ContentView: View {
               InitialPracticeContent.saveMissingReviewQuestions(topics: plan.incorrectTopics ?? [], userID: userID) else { return }
         _ = InitialLearningPlanStore.recordCompletion(userID: userID, incorrectCount: plan.incorrectCount,
                                                       incorrectTopics: plan.incorrectTopics, now: plan.completedAt)
+        OtomoWeekExperiment.shared.migrateGuest(from: InitialLearningPlanStore.localGuestID, to: userID)
         InitialLearningPlanStore.clearGuestPlan()
     }
 
     private func refreshReviewSummary() {
+        if let owner = authManager.currentUserId { importGuestInitialReview(userID: owner) }
+        refreshWeekOffer()
         let requestID = UUID()
         reviewSummaryRequestID = requestID
+        otomoRemainingReviewCount = 0
         reviewSummary = ReviewScheduleSummary(dueCount: 0, totalCount: 0, nextReviewDate: nil)
         guard let userId = authManager.currentUserId else {
             dailyReviewProgress = nil
@@ -2221,7 +2601,6 @@ struct ContentView: View {
             dailyLearningLoadedUserId = nil
             return
         }
-        importGuestInitialReview(userID: userId)
         dailyQuickQuizProgress = DailyQuickQuizStore.progress(state: DailyQuickQuizStore.load(userId: userId), now: Date())
 
         let localQuestions = LocalIncorrectAnswerStore.questions(
@@ -2229,6 +2608,9 @@ struct ContentView: View {
             category: .itPassport
         )
         dailyReviewProgress = Self.dailyReviewProgress(userId: userId, questions: localQuestions, subscribed: appState.isSubscribed)
+        if !appState.isSubscribed, dailyReviewProgress?.answeredCount == ReviewAccessPolicy.dailyFreeLimit {
+            otomoRemainingReviewCount = ReviewScheduleService.localSummary(userId: userId).dueCount
+        }
         dailyLearningLoadedUserId = userId
         guard appState.isSubscribed, connectivity.isConnected else { return }
         fetchITIncorrectAnswers(userId: userId) { remoteQuestions in
@@ -2259,12 +2641,13 @@ struct ContentView: View {
             guard answered + available > 0 else { return nil }
             return DailyReviewProgress(incorrectCount: questions.count, questionCount: answered + available, answeredCount: answered)
         }
+        let keys = questions.map(\.dailyReviewKey)
         var state = DailyReviewStore.startOrResume(
-            state: DailyReviewStore.load(userId: userId), shuffledAvailableKeys: questions.map(\.dailyReviewKey),
+            state: DailyReviewStore.load(userId: userId), shuffledAvailableKeys: keys,
             now: Date(), questionLimit: questions.count)
-        state.questionKeys = Array(Set(state.questionKeys).union(questions.map(\.dailyReviewKey)))
+        state.questionKeys = Array(Set(state.questionKeys).union(keys))
         guard !state.questionKeys.isEmpty else { return nil }
-        return DailyReviewStore.progress(state: state, availableKeys: questions.map(\.dailyReviewKey), now: Date())
+        return DailyReviewStore.progress(state: state, availableKeys: keys, now: Date())
     }
 
     private func openSocialFeature(_ featureName: String, action: () -> Void) {
@@ -2287,20 +2670,24 @@ struct ContentView: View {
     private var canPresentHomePrompt: Bool {
         scenePhase == .active && !isLoading && initialLearningFlow.allowsHomePrompts
             && !isPresentingInitialDiagnostic && !updateNameFlag
-            && !isPresentingDailyQuickQuiz && !isPresentingQuizList
+            && weekExercise == nil && !isPresentingDailyQuickQuiz && !isPresentingQuizList
             && !isPresentingITReview && !isPresentingReviewFromNotification
             && !isPresentingFriendView && !isPresentingRankedLeagueView
-            && !isPresentingBookmarks && !isPresentingGlossary
+            && !isPresentingBasics && !courseCoversHome && !isPresentingBookmarks && !isPresentingGlossary
             && !isPresentingGuildView && !isPresentingTraining
             && !isPresentingAvatarList && !isPresentingMissionView
             && !isPresentingGachaView && !isPresentingIllustratedView
             && !isPresentingRankingView && !isPresentingTittleView
-            && storyAdventureDestination == nil
-            && presentedAppUpdate == nil
+            && storyAdventureDestination == nil && !isPresentingLearningVideos
+            && presentedAppUpdate == nil && presentedReply == nil
+            && presentedWeeklyLeagueNotice == nil
+            && presentedDefenseReport == nil
             && otomoPremiumTopic == nil
             && !preFlag && !customerFlag && !csFlag && !helpFlag
             && !showLoginBonusModern && !showLoginBonus && !showCoinAlert
-            && !isPresentingHomeMenu
+            && !isPresentingHomeMenu && !showsStudyPlan
+            && !isPresentingVideoFeatureNotice
+            && !isPresentingLearningModeUpdateNotice
     }
 
     private func presentLoginBonusIfEligible() {
@@ -2350,7 +2737,11 @@ struct ContentView: View {
 
     private func resumeAdvertisingIfEligible() {
         guard canPresentHomePrompt else { return }
+        if presentWeeklyLeagueNoticeIfEligible() { return }
+        if presentDefenseReportIfEligible() { return }
         if presentAppUpdateIfEligible() { return }
+        if presentVideoFeatureNoticeIfEligible() { return }
+        if presentLearningModeUpdateNoticeIfEligible() { return }
         AdvertisingPrivacyCoordinator.shared.isInitialLearningActive = false
         AdvertisingPrivacyCoordinator.shared.prepareIfPossible()
     }
@@ -2361,11 +2752,94 @@ struct ContentView: View {
               let update = AppUpdateReadState.nextAutomaticUpdate(
                 at: LimitedGachaEvent.now, readIDs: readAppUpdateIDs,
                 presentedIDs: automaticallyPresentedUpdateIDs,
-                legacyPresentedID: automaticallyPresentedUpdateID
-              ) else { return false }
+                legacyPresentedID: automaticallyPresentedUpdateID,
+                allowsReturningLaunchUpdate: allowsReturningLaunchUpdate
+              ),
+              !update.requiresReturningLaunch || LaunchPromptGate.shared.claim() else { return false }
         automaticallyPresentedUpdateIDs = AppUpdateReadState.markingRead(update.id, in: automaticallyPresentedUpdateIDs)
         presentedAppUpdate = update
         return true
+    }
+
+    private func presentVideoFeatureNoticeIfEligible() -> Bool {
+        guard isHomeTabActive, usesH1HomeLayout, !learningTour.isActive,
+              !isCheckingLoginBonus, !hasPendingLoginBonus,
+              offlineFeatureNotice == nil,
+              VideoFeatureNoticeState.needsPresentation(
+                isFirstLaunchSession: InitialTutorialLaunchGate.isFirstLaunchSession,
+                hasPresented: hasPresentedVideoFeatureNotice && !requestsVideoFeatureNoticeReplay
+              ) else { return false }
+        AdvertisingPrivacyCoordinator.shared.isInitialLearningActive = true
+        isPresentingVideoFeatureNotice = true
+        return true
+    }
+
+    private func dismissVideoFeatureNotice() {
+        markVideoFeatureNoticePresented()
+        isPresentingVideoFeatureNotice = false
+        continueHomePresentations()
+    }
+
+    private func markVideoFeatureNoticePresented() {
+        hasPresentedVideoFeatureNotice = true
+#if DEBUG
+        didPresentVideoNoticeThisSession = true
+#endif
+    }
+
+    private var requestsVideoFeatureNoticeReplay: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-ReplayVideoFeatureNotice") && !didPresentVideoNoticeThisSession
+#else
+        false
+#endif
+    }
+
+    private func presentLearningModeUpdateNoticeIfEligible() -> Bool {
+        let homeIsAvailable = canPresentHomePrompt && isHomeTabActive && usesH1HomeLayout
+            && !learningTour.isActive && !isCheckingLoginBonus && !hasPendingLoginBonus
+            && offlineFeatureNotice == nil
+        guard LearningModeUpdateNoticeState.needsPresentation(
+            isFirstLaunchSession: InitialTutorialLaunchGate.isFirstLaunchSession,
+            hasPresentedVideoNotice: hasPresentedVideoFeatureNotice && !requestsVideoFeatureNoticeReplay,
+            hasPresented: hasPresentedLearningModeUpdateNotice && !requestsLearningModeUpdateNoticeReplay,
+            homeIsAvailable: homeIsAvailable
+        ) else { return false }
+        AdvertisingPrivacyCoordinator.shared.isInitialLearningActive = true
+        isPresentingLearningModeUpdateNotice = true
+        return true
+    }
+
+    private func markLearningModeUpdateNoticePresented() {
+        hasPresentedLearningModeUpdateNotice = true
+#if DEBUG
+        didPresentLearningUpdateThisSession = true
+#endif
+    }
+
+    private func dismissLearningModeUpdateNotice() {
+        markLearningModeUpdateNoticePresented()
+        isPresentingLearningModeUpdateNotice = false
+        continueHomePresentations()
+    }
+
+    private func openAdditionalQualification(_ exam: AdditionalExam?) {
+        let saved = UserDefaults.standard.string(forKey: LearningQualification.selectionPreferenceKey)
+        let destination = exam ?? AdditionalExam.allCases.first { $0.learningQualification.rawValue == saved }
+            ?? .securityManagement
+        markLearningModeUpdateNoticePresented()
+        isPresentingLearningModeUpdateNotice = false
+        UserDefaults.standard.set(destination.learningQualification.rawValue,
+                                  forKey: LearningQualification.selectionPreferenceKey)
+        openLearningMode()
+    }
+
+    private var requestsLearningModeUpdateNoticeReplay: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-ReplayLearningModeUpdateNotice") && !didPresentLearningUpdateThisSession
+#else
+        false
+#endif
     }
 
     private func openOnlineFeature(_ featureName: String, action: () -> Void) {
@@ -2430,7 +2904,8 @@ struct ContentView: View {
             if let activity = homeLearningActivities.first {
                 startDailyLearning(activity, source: .notification)
             }
-        case .initialLearning:
+        case .initialLearning, .openingLesson:
+            // Opening the app already shows the next lesson on the home screen.
             break
         case .friendRequests:
             friendInitialSection = .requests

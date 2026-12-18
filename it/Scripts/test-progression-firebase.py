@@ -66,6 +66,7 @@ final class GuildManager {
 }
 '''
 source += (ROOT / 'Quiz/OtomoProgress.swift').read_text()
+source += (ROOT / 'Quiz/QuizQuestion.swift').read_text()
 source += (ROOT / 'Quiz/ProgressionReward.swift').read_text()
 source += '''
 final class AuthManager {
@@ -76,6 +77,7 @@ final class AuthManager {
     var experience = 0, level = 1, money = 0
     var coinBalanceError: String?
     var levelUpEvent: ProgressionLevelUp?
+    var recentQuizRewardChanges: [QuizRewardExperienceChange] = []
     var publishedProgressionRewards = Set<String>()
     var titles: [String] = []
     init(database: Database, uid: String) { self.database = database; currentUserId = uid }
@@ -83,7 +85,7 @@ final class AuthManager {
     func setInventoryCount(_ value: Int, for type: InventoryItemType) {}
     func saveTitleForUser(userId: String, title: String) { titles.append(title) }
     func publishOtomoExperience(for award: OtomoExperienceAward, in data: [String: Any], userID: String) {}
-    func recordDungeonStep(position: Int) {}
+    func recordDungeonStep(position: Int, advanced: Bool = false) {}
 '''
 auth = (ROOT / 'Managers/AuthManager.swift').read_text()
 for marker in ['func commitProgressionReward(', 'func consumeLevelUpEvent()', 'func enqueueQuizReward(',
@@ -102,7 +104,7 @@ final class Progress {
     func consumeDefeatShield() -> Bool { if shields == 0 { return false }; shields -= 1; return true }
 '''
 story = (ROOT / 'Story/StoryView.swift').read_text()
-for marker in ['var dungeonStaminaCost:', 'func settleDungeonBattle(']:
+for marker in ['var dungeonStaminaCost:', 'func commitDungeonSettlement(']:
     source += declaration(story, marker) + '\n'
 source += r'''
 }
@@ -203,10 +205,11 @@ for id in [uid, "missing", "unreadable"] {
 write(dbA, "storys/" + uid, ["position": 2, "stamina": 100])
 let progress = Progress(auth: a)
 callbacks = 0
+let battle = DungeonRewardSettlement(kind: .victory, expectedPosition: 2, staminaCost: 10)
+let combinedReward = ProgressionReward(id: "battle-one", userID: uid, experience: 10, coins: 10, dungeon: battle)!
 for _ in 0..<2 {
-    progress.settleDungeonBattle(id: "battle-one", expectedPosition: 2, victory: true,
-        isRival: false, useDefeatShield: false) { result in
-        if case .failure = result { check(false, "SDK settlement succeeds") }
+    progress.commitDungeonSettlement(combinedReward) { result in
+        check(result == .applied, "SDK settlement succeeds")
         callbacks += 1
     }
 }
@@ -216,9 +219,9 @@ check(integer(position, "position") == 3 && integer(position, "stamina") == 90,
       "duplicate SDK settlement advances and charges once")
 let deniedProgress = Progress(auth: denied)
 done = false
-deniedProgress.settleDungeonBattle(id: "battle-denied", expectedPosition: 2, victory: true,
-    isRival: false, useDefeatShield: false) { result in
-    if case .success = result { check(false, "denied settlement must fail") }
+let deniedReward = ProgressionReward(id: "battle-denied", userID: "denied", experience: 10, coins: 10, dungeon: battle)!
+deniedProgress.commitDungeonSettlement(deniedReward) { result in
+    check(result == nil, "denied settlement must fail")
     done = true
 }
 wait { done }

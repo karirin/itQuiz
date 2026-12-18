@@ -302,6 +302,7 @@ final class AdventureStore: ObservableObject {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.38)) { self.visualNodeID = id }
                     if !reduceMotion { try await Task.sleep(nanoseconds: 390_000_000) }
                 }
+                let wasComplete = self.progress.isChapterComplete
 #if DEBUG
                 let arrived = self.progress.arriveForDebug(at: target)
 #else
@@ -310,6 +311,7 @@ final class AdventureStore: ObservableObject {
                 guard arrived else { self.cancelMovement(); return }
                 self.isMoving = false
                 self.save()
+                if !wasComplete, self.progress.isChapterComplete { self.refreshMissionProgress() }
                 self.inspectCurrentNode()
             } catch { self.isMoving = false; self.visualNodeID = self.progress.currentNodeID }
         }
@@ -345,9 +347,15 @@ final class AdventureStore: ObservableObject {
     func openTreasure() {
         guard progress.collectTreasure() else { return }
         save()
+        refreshMissionProgress()
         presentation = .reward(progress.currentNodeID)
         AudioManager.shared.playTittleSound()
         syncRewards()
+    }
+
+    private func refreshMissionProgress() {
+        guard !isPreview, loadError == nil else { return }
+        MissionManager.shared.refreshAdventureMissions(userId: accountID)
     }
 
     func takeKey() {
@@ -389,6 +397,7 @@ final class AdventureStore: ObservableObject {
             if correct { AudioManager.shared.playCorrectSound() } else { AudioManager.shared.playUnCorrectSound() }
         }
         guard !isPreview, AuthManager.shared.currentUserId == accountID else { return }
+        question.recordFirstWeekAnswer(userID: accountID, correct: correct, course: progress.course)
         AuthManager.shared.recordAnswer(isCorrect: correct)
         if !correct {
             let level = AdventureQuizBank.level(for: progress.course)
@@ -458,7 +467,8 @@ final class AdventureStore: ObservableObject {
             self.rewardMessage = "報酬は保管されています。接続後に受け取れます。"
             self.rewardAttempt = UUID()
         }
-        AuthManager.shared.grantRewardBundle(idempotencyKey: AdventureWorld.rewardKey(for: id), coinAmount: node.coins, itemRewards: []) { [weak self] success in
+        AuthManager.shared.grantRewardBundle(idempotencyKey: AdventureWorld.rewardKey(for: id), coinAmount: progress.rewardCoins(for: id), itemRewards: [],
+                                                   experienceAmount: progress.rewardExperience(for: id)) { [weak self] success in
             Task { @MainActor in
                 guard let self, self.rewardAttempt == attempt else { return }
                 self.rewardTimeout?.cancel()
@@ -487,14 +497,12 @@ extension OtomoBattleGrowth {
 }
 
 enum AdventureQuizBank {
-    // Bridge to the app's existing offline question collections; their views
-    // are never mounted, so no quiz screens or ad requests are presented here.
     @MainActor static func questions(for course: AdventureCourse) -> [AdventureQuestion] {
         let source: [QuizQuestion]
         switch course {
-        case .itPassport: source = QuizITBasicList(isPresenting: .constant(false)).quizBeginnerList
-        case .fundamental: source = QuizInfoBasicListView(isPresenting: .constant(false)).quizBeginnerList
-        case .applied: source = QuizAppliedBasicListView(isPresenting: .constant(false)).quizBeginnerList
+        case .itPassport: source = ITPassportQuestionBank.basic
+        case .fundamental: source = FundamentalQuestionBank.basic
+        case .applied: source = AppliedQuestionBank.basic
         }
         return source.enumerated().map { index, question in
             AdventureQuestion(id: "\(course.rawValue)-\(index)", question: question.question, choices: question.choices,

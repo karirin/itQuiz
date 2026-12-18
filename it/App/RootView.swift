@@ -28,7 +28,9 @@ final class ConnectivityMonitor: ObservableObject {
 
         monitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
-                self?.isConnected = path.status == .satisfied
+                let connected = path.status == .satisfied
+                guard let self, self.isConnected != connected else { return }
+                self.isConnected = connected
             }
         }
         monitor.start(queue: monitorQueue)
@@ -107,7 +109,7 @@ struct OfflineFeatureNotice: View {
 }
 
 struct RootView: View {
-    @ObservedObject var authManager: AuthManager
+    let authManager: AuthManager
     @State static private var showExperienceModalPreview = false
     @State var isActive = false
     @State private var isUserExists: Bool? = nil
@@ -122,7 +124,7 @@ struct RootView: View {
     private var isOtherAppsPromotionSuppressed = false
     @AppStorage("hasCompletedFirstLaunch")
     private var hasCompletedFirstLaunch = false
-    @State private var isFirstLaunchSession = false
+    @State private var isReturningLaunch = false
     @State private var isStartingInitialLoad = false
     @EnvironmentObject private var connectivity: ConnectivityMonitor
 
@@ -134,7 +136,8 @@ struct RootView: View {
             if !isActive {
                 SplashScreenView(party: partyPreview)
             } else {
-                TopView()
+                TopView(isReturningLaunch: isReturningLaunch)
+                    .environment(\.isReturningAppLaunch, isReturningLaunch)
             }
         }
         .sheet(isPresented: $isShowingOtherAppsSheet) {
@@ -144,9 +147,6 @@ struct RootView: View {
                 ])
         }
         .onAppear {
-            // チュートリアルの状態に関係なく、アプリ自体の初回起動を判定する。
-            // 初回起動中にチュートリアルを完了しても、このセッションでは他のアプリの案内を表示しない。
-            isFirstLaunchSession = !hasCompletedFirstLaunch
             beginInitialLoad()
         }
         .onChange(of: connectivity.isConnected) { isConnected in
@@ -164,6 +164,7 @@ struct RootView: View {
 
     private func beginInitialLoad() {
         guard !isDataReady, !isStartingInitialLoad else { return }
+        LaunchDiagnostics.advance(.loading)
         guard connectivity.isConnected else {
             completeInitialLoadWithDefaults()
             return
@@ -172,6 +173,7 @@ struct RootView: View {
         isStartingInitialLoad = true
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.startupTimeout) {
             guard !isDataReady else { return }
+            LaunchDiagnostics.failed(.startupTimeout)
             print("Initial loading timed out. Continuing with cached/default data.")
             completeInitialLoadWithDefaults()
         }
@@ -254,20 +256,22 @@ struct RootView: View {
     /// 起動時データの読み込みが完了したら、待ち時間を設けずスプラッシュを終了する
     private func tryActivate() {
         guard isDataReady, !isActive else { return }
+        // 初回起動を記録する前に判定し、記録のない旧版からの更新はチュートリアル履歴で補う。
+        isReturningLaunch = hasCompletedFirstLaunch || UserDefaults.standard.bool(forKey: "hasSeenTutorial")
         withAnimation {
             self.isActive = true
         }
+        scheduleOtherAppsSheetIfEligible()
         if !hasCompletedFirstLaunch {
             hasCompletedFirstLaunch = true
         }
-        scheduleOtherAppsSheetIfEligible()
     }
 
     private func scheduleOtherAppsSheetIfEligible() {
         guard isActive,
               connectivity.isConnected,
               isUserExists == true,
-              !isFirstLaunchSession,
+              hasCompletedFirstLaunch,
               !InitialLearningTour.shared.needsPresentation,
               UserDefaults.standard.bool(forKey: "hasSeenTutorial"),
               !isOtherAppsPromotionSuppressed,

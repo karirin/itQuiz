@@ -3,7 +3,7 @@ import FirebaseCore
 import Foundation
 
 struct LeagueStandings: Decodable {
-    private static let minimums = [0, 100, 300, 600, 1_000]
+    private static let minimums = [0, 200, 600, 1_200, 2_000]
 
     let lp: Int
     let rank: Int
@@ -40,11 +40,6 @@ struct LeagueStandings: Decodable {
     }
 }
 
-struct LeagueProfile: Decodable {
-    let name: String
-    let avatarName: String
-}
-
 struct LeagueQuizRun: Decodable, Identifiable {
     enum Status: String, Decodable {
         case answering, waiting, won, lost, draw, expired, cancelled
@@ -76,46 +71,6 @@ struct LeagueQuizRun: Decodable, Identifiable {
     let usesLearningScore: Bool?
 
     var expiresAt: Date { Date(timeIntervalSince1970: expiresAtMillis / 1_000) }
-}
-
-struct LeagueQuizResult: Decodable {
-    enum Outcome: String, Decodable {
-        case won, lost, draw
-
-        var title: String {
-            switch self {
-            case .won: return "勝利"
-            case .lost: return "敗北"
-            case .draw: return "引き分け"
-            }
-        }
-    }
-
-    let outcome: Outcome
-    let correct: Int?
-    let opponentCorrect: Int?
-    let lpBefore: Int
-    let lpAfter: Int
-    let remainingHP: Int?
-    let opponentRemainingHP: Int?
-
-    var lpChange: Int { lpAfter - lpBefore }
-}
-
-struct LeagueHistoryRecord: Decodable, Identifiable {
-    let id: String
-    let result: LeagueQuizResult
-    let opponent: LeagueProfile
-    let defense: Bool
-    let finishedAtMillis: Double
-    let usesLearningScore: Bool?
-
-    var finishedAt: Date { Date(timeIntervalSince1970: finishedAtMillis / 1_000) }
-}
-
-struct LeagueHistoryPage: Decodable {
-    let rows: [LeagueHistoryRecord]
-    let nextCursor: String?
 }
 
 struct LeagueLeaderboard: Decodable {
@@ -167,6 +122,19 @@ struct LeagueBattle: Decodable, Identifiable {
         let received: Int
     }
 
+    struct Skill: Decodable {
+        let name: OtomoSkill
+        let shield: Int
+        let attackGaugeProgress: Double?
+        let canUseChargedAttack: Bool
+        let activation: OtomoSkillActivation?
+
+        private enum CodingKeys: String, CodingKey {
+            case name = "skill"
+            case shield, attackGaugeProgress, canUseChargedAttack, activation
+        }
+    }
+
     let id: String
     let turn: Int
     let status: Status
@@ -179,6 +147,9 @@ struct LeagueBattle: Decodable, Identifiable {
     let question: LeagueQuizRun.Question?
     let lastTurn: Turn?
     let result: LeagueQuizResult?
+    let skill: Skill?
+    let lastSkillTurn: Int?
+    let expiresAtMillis: Double?
 }
 
 struct LeagueBattleUpdate: Decodable {
@@ -200,6 +171,7 @@ struct RankedLeagueService {
             case (_, "SELECT_COMPANION"): return "代表のおともを選んでください。"
             case (_, "NO_LEAGUE_OPPONENT"): return "対戦できる相手が見つかりませんでした。時間をおいてもう一度お試しください。"
             case (_, "MATCH_CHANGED"): return "対戦の状態が変わりました。最新の状態を確認してください。"
+            case (_, "SKILL_NOT_READY"): return "スキルの発動準備ができていません。"
             default: return "接続できませんでした。時間をおいてお試しください。"
             }
         }
@@ -212,11 +184,15 @@ struct RankedLeagueService {
     }
 
     func begin(requestID: UUID) async throws -> LeagueBattleUpdate {
-        try await call(["action": "beginBattle", "requestID": requestID.uuidString])
+        try await call(["action": "beginBattle", "requestID": requestID.uuidString, "supportsSkills": true])
     }
 
     func answer(_ battle: LeagueBattle, choice: Int) async throws -> LeagueBattleUpdate {
         try await call(["action": "answerBattle", "matchID": battle.id, "turn": battle.turn, "choice": choice])
+    }
+
+    func useSkill(_ battle: LeagueBattle) async throws -> LeagueBattleUpdate {
+        try await call(["action": "useBattleSkill", "matchID": battle.id, "turn": battle.turn])
     }
 
     func forfeit(_ battle: LeagueBattle) async throws -> LeagueBattleUpdate {

@@ -56,11 +56,20 @@ struct BattleFeedbackProbe {
     enum TourStep { case question, welcome }
     struct Tour { var step = TourStep.question }
     var isQuizVisible = true, isQuizReady = true, showCompletionMessage = false
-    var showCountdown = false, showExplanationModal = false, showHomeModal = false
+    enum ScenePhase { case active, inactive }
+    struct Auth { var currentUserId: String? = "player" }
+    var scenePhase = ScenePhase.active
+    var authManager = Auth()
+    var reviewSessionUserID: String? = "player"
+    var reviewAccessMessage: String?, reviewUnansweredReason: Int?
+    var isPresenting = true, navigateToQuizResultView = false, showAlert = false, showTutorial = false
+    var showExplanationModal = false, showHomeModal = false
     var showSubFlag = false, showModal = false, isLearningTour = false
+    var showsBookmarkPremium = false
+    var showsPracticeHelp = false
     var tutorialNum = 0, monsterHP = 0
     var learningTour = Tour()
-""" + declaration(quiz, "private var isMonsterMotionEnabled") + "\n" + declaration(quiz, "private var isBattleFeedbackEnabled") + """
+""" + declaration(quiz, "private var isMonsterMotionEnabled") + "\n" + declaration(quiz, "private var isBattleFeedbackEnabled") + "\n" + declaration(quiz, "private var showsPracticeTutorial") + """
     var feedbackEnabled: Bool { isBattleFeedbackEnabled }
     var idleEnabled: Bool { isMonsterMotionEnabled }
 }
@@ -138,6 +147,13 @@ final class MonsterTransitionProbe {
     var showMonsterDownImage = true
     var monsterType = 1
     var attackImpact: QuizAttackImpact?
+    var otomoSkillActivation: UUID? = UUID()
+    let id = UUID()
+    var isPresenting = true, hasAnswered = true
+    var authManager = BattleFeedbackProbe.Auth()
+    var reviewSessionUserID: String? = "player"
+    var answerID: UUID? { id }
+""" + declaration(quiz, "private func isCurrentAnswer") + """
     func moveToNextQuiz() { showCompletionMessage = completesOnAdvance }
     func advance() {
 """ + advance_body + """
@@ -155,7 +171,7 @@ for streak in [1, 2, 5, 8, 12] {
     precondition(previousPlayback.begin(eventID: killingBlow.id.uuidString, isEnabled: true))
     battle.advance()
     precondition(battle.monsterType == 2 && !battle.showMonsterDownImage)
-    precondition(battle.attackImpact == nil, "Old attack would replay on the replacement monster")
+    precondition(battle.attackImpact == nil && battle.otomoSkillActivation == nil, "Old attack or skill would replay on the replacement monster")
 }
 for completes in [false, true] {
     let battle = MonsterTransitionProbe()
@@ -187,5 +203,6 @@ with tempfile.TemporaryDirectory() as directory:
     source = Path(directory) / "main.swift"
     executable = Path(directory) / "checks"
     source.write_text(support + production + checks)
-    subprocess.run(["swiftc", str(source), "-o", str(executable)], check=True)
+    subprocess.run(["/Users/apple/.codex/bin/codex-heavy-task", "--", "swiftc",
+                    str(source), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)

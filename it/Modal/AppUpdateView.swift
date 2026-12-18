@@ -12,6 +12,7 @@ private enum UpdateStyle {
 
 struct AppUpdateBellButton: View {
     let action: () -> Void
+    @Environment(\.unreadSupportReplies) private var replyCount
     @StateObject private var eventClock = LimitedGachaClock()
     @AppStorage(AppUpdateReadState.storageKey) private var readIDs = Data()
 
@@ -29,7 +30,14 @@ struct AppUpdateBellButton: View {
                 .frame(width: 32, height: 32)
                 .background(UpdateStyle.surface, in: Circle())
                 .overlay(alignment: .topTrailing) {
-                    if isUnread {
+                    if replyCount > 0 {
+                        Text(replyCount > 99 ? "99+" : String(replyCount))
+                            .font(.caption2.bold()).foregroundStyle(.white)
+                            .padding(.horizontal, 5).frame(minWidth: 19, minHeight: 19)
+                            .background(.red, in: Capsule())
+                            .overlay(Capsule().stroke(UpdateStyle.surface, lineWidth: 1.5))
+                            .offset(x: 6, y: -6).accessibilityHidden(true)
+                    } else if isUnread {
                         Circle()
                             .fill(Color.red)
                             .frame(width: 8, height: 8)
@@ -42,9 +50,9 @@ struct AppUpdateBellButton: View {
         }
         .buttonStyle(.plain)
         .modifier(LimitedGachaRefreshModifier(clock: eventClock))
-        .accessibilityLabel("アップデート情報")
-        .accessibilityValue(isUnread ? "未読のお知らせがあります" : "既読")
-        .accessibilityHint("最新のアップデート情報を開きます")
+        .accessibilityLabel(replyCount > 0 ? "お問い合わせへの返信" : "アップデート情報")
+        .accessibilityValue(replyCount > 0 ? "未読の返信が\(replyCount)件あります" : isUnread ? "未読のお知らせがあります" : "既読")
+        .accessibilityHint(replyCount > 0 ? "運営からの返信を開きます" : "最新のアップデート情報を開きます")
         .accessibilityIdentifier("updates.home.entry")
     }
 }
@@ -63,12 +71,16 @@ private struct UpdateNewBadge: View {
 
 struct AppUpdateSheet: View {
     let update: AppUpdate
+    var inbox: SupportInbox? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             AppUpdateDetailView(update: update, showsHistoryLink: true)
                 .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        if let inbox { SupportReplyHistoryButton(inbox: inbox) }
+                    }
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button("閉じる") { dismiss() }
                             .accessibilityIdentifier("updates.close")

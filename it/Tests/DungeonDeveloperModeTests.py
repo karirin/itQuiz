@@ -29,7 +29,10 @@ final class AuthManager {
     static let shared = AuthManager()
     var currentUserId: String? = "player"
     var steps = 0
-    func recordDungeonStep(position: Int) { steps += 1 }
+    func recordDungeonStep(position: Int, advanced: Bool = false) {
+        precondition(advanced, "only a committed move counts toward travel missions")
+        steps += 1
+    }
 }
 final class GuildManager {
     static let shared = GuildManager()
@@ -92,6 +95,7 @@ final class PositionViewModel {
     var showMovementError = false
     var isPositionFetched = true
     var isMoving = false
+    var isSettlementPending = false
     var activeMoveID: UUID?
     init(position: Int = 1, stamina: Int = 100) {
         userPosition = position

@@ -2,6 +2,12 @@ import Foundation
 
 /// ブックマークの無料枠と、用語集の無料公開範囲。
 enum LearningLibraryAccessPolicy {
+    enum TermLookupDestination: Equatable {
+        case meaning
+        case premium
+        case checkingSubscription
+    }
+
     static let freeBookmarkLimit = 10
 
     /// 全カテゴリから代表的な50語を公開。並び替えや用語の追加で無料対象が変わらないようIDで固定する。
@@ -37,5 +43,11 @@ enum LearningLibraryAccessPolicy {
 
     static func canReadTerm(_ id: String, subscribed: Bool) -> Bool {
         subscribed || freeGlossaryTermIDs.contains(id)
+    }
+
+    static func termLookupDestination(_ id: String, subscribed: Bool,
+                                      subscriptionResolved: Bool) -> TermLookupDestination {
+        if canReadTerm(id, subscribed: subscribed) { return .meaning }
+        return subscriptionResolved ? .premium : .checkingSubscription
     }
 }

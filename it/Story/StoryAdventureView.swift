@@ -39,7 +39,8 @@ struct StoryAdventureView: View {
         }
         return AdventurePlayerStats(level: authManager.level, companionName: selectedCompanion?.name,
                                     companionHP: selectedCompanion?.effectiveHealth ?? 0,
-                                    companionAttack: selectedCompanion?.effectiveAttack ?? 0)
+                                    companionAttack: selectedCompanion?.effectiveAttack ?? 0,
+                                    companionLevel: selectedCompanion?.otomoProgress.level ?? 1)
     }
     private var avatarName: String { store.progress.playerStats?.companionName ?? "ネッキー" }
     private var coinBalance: Int { store.isPreview ? store.progress.earnedCoins : authManager.availableMoney }
@@ -84,6 +85,7 @@ struct StoryAdventureView: View {
         }
         .preferredColorScheme(usesTransparentHUD ? .dark : nil)
         .navigationBarHidden(true)
+        .questScreen(.story)
         .interactiveSwipeBackEnabled(onBack: { store.cancelMovement(); dismiss() })
         .sheet(item: eventSheetPresentation, onDismiss: eventSheetDidDismiss) { route in
             AdventureEventSheet(store: store, initialPresentation: route.presentation, coinBalance: coinBalance,
@@ -98,6 +100,7 @@ struct StoryAdventureView: View {
         }
         .fullScreenCover(isPresented: $isBattleFullscreenPresented, onDismiss: battleDidDismiss) {
             AdventureBattleView(store: store, avatarName: avatarName, onSuspend: {})
+                .questScreen(.storyBattle)
             .interactiveDismissDisabled(store.progress.battle != nil)
         }
         .fullScreenCover(isPresented: $isChapterTwoPresented) {

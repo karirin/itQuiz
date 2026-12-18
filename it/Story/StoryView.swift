@@ -162,6 +162,12 @@ struct DungeonBattleSnapshot: Codable, Hashable {
     let recordedAt: TimeInterval
 }
 
+private struct DungeonLocalState: Codable {
+    var boosts: [DungeonBoost] = []
+    var latestBattle: DungeonBattleSnapshot?
+    var appliedSettlementIDs: Set<String> = []
+}
+
 struct QuizStoryData: Identifiable {
     let id = UUID()
     let monsterName: String
@@ -192,18 +198,22 @@ class PositionViewModel: ObservableObject {
     @Published var monsterName: String = "モンスタ-1"
     @Published var showStaminaAlert: Bool = false
     @Published var showCoinAlert: Bool = false
+    @Published private(set) var treasureCoins = 0
     @Published var showMonsterAlert: Bool = false
     @Published var showUserStoryAlert: Bool = false
     @Published var showUserStoryQuiz: Bool = false
     @Published private(set) var isPositionFetched = false
     @Published private(set) var isMoving = false
     @Published var showMovementError = false
+    @Published private(set) var isSettlementPending = false
+    @Published private(set) var supersededSettlementID: String?
     var rivalEncounterPosition: Int?
+    var monsterEncounterPosition: Int?
     @Published var showMonsterQuizList = false
     @Published var avatarName: String = ""
     let recoveryCountdown = DungeonRecoveryCountdown()
-    @Published var activeBoosts: [DungeonBoost] = []
-    @Published var latestBattleSnapshot: DungeonBattleSnapshot? = nil
+    @Published private(set) var activeBoosts: [DungeonBoost] = []
+    @Published private(set) var latestBattleSnapshot: DungeonBattleSnapshot?
     private let authManager = AuthManager.shared
     @Published var selectedUser: User? = nil
     
@@ -241,8 +251,8 @@ class PositionViewModel: ObservableObject {
         stamina >= dungeonStaminaCost
     }
 
-    private let dungeonBoostsKey = "story.dungeon.boosts"
-    private let dungeonBattleSnapshotKey = "story.dungeon.battleSnapshot"
+    private var localState = DungeonLocalState()
+    private var pendingTreasurePresentationID: String?
     
     // MARK: - Singleton Instance
     static let shared: PositionViewModel = {
@@ -253,7 +263,11 @@ class PositionViewModel: ObservableObject {
     // MARK: - Initializer
     private init() {
         self.dbRef = Database.database().reference()
-        loadDungeonState()
+
+        NotificationCenter.default.publisher(for: Notification.Name("itquiz.dungeonSettlementChanged"))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshPendingSettlement() }
+            .store(in: &cancellables)
         
         // アバターの監視
         authManager.$avatars
@@ -360,12 +374,21 @@ class PositionViewModel: ObservableObject {
         }
         progressObservation = nil
         progressUserID = userID
+        loadDungeonState(for: userID)
+        refreshPendingSettlement()
         initializingProgressForUserID = nil
         recoveringStaminaForUserID = nil
         activeMoveID = nil
         rivalEncounterPosition = nil
+        monsterEncounterPosition = nil
         showUserStoryAlert = false
+        showMonsterAlert = false
+        showStaminaAlert = false
         showCoinAlert = false
+        showUserStoryQuiz = false
+        showMonsterQuizList = false
+        pendingTreasurePresentationID = nil
+        supersededSettlementID = nil
         isPositionFetched = false
         isMoving = false
         showMovementError = false
@@ -462,71 +485,126 @@ class PositionViewModel: ObservableObject {
     
     var hasDefeatShield: Bool { activeBoosts.contains { $0.type == .safeShield && $0.charges > 0 } }
 
-    /// Keep the same ID on retry: a lost acknowledgement cannot spend stamina twice.
-    func settleDungeonBattle(id: String, expectedPosition: Int, victory: Bool, isRival: Bool,
-                             useDefeatShield: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
-        guard let userID = authManager.currentUserId else {
-            completion(.failure(NSError(domain: "DungeonSettlement", code: 1))); return
+    func commitDungeonSettlement(
+        _ reward: ProgressionReward,
+        completion: @escaping (DungeonSettlementMutation.Receipt?) -> Void
+    ) {
+        guard let settlement = reward.dungeon, authManager.currentUserId == reward.userID else {
+            completion(nil)
+            return
         }
-        let reference = dbRef.child("storys").child(userID)
-        let cost = (victory && isRival) || (!victory && useDefeatShield) ? 0 : dungeonStaminaCost
-        var finished = false
-        var applied = false
-        func finish(_ result: Result<[String: Any], Error>) {
+        let reference = dbRef.child("storys").child(reward.userID)
+        reference.runTransactionBlock({ current in
+            guard self.authManager.currentUserId == reward.userID else { return .abort() }
+            // A cold cache may report nil until the server reruns the transaction.
+            guard current.value is [String: Any] else { return .success(withValue: current) }
+            guard let data = DungeonSettlementMutation.apply(
+                id: reward.id, expectedPosition: settlement.expectedPosition,
+                victory: settlement.kind != .defeat, staminaCost: settlement.staminaCost,
+                finalFloor: Constants.finalFloor, to: current.value
+            ) else { return .abort() }
+            current.value = data
+            return .success(withValue: current)
+        }, andCompletionBlock: { error, committed, snapshot in
             DispatchQueue.main.async {
-                guard !finished else { return }
-                finished = true
-                guard self.authManager.currentUserId == userID else {
-                    completion(.failure(NSError(domain: "DungeonSettlement", code: 2))); return
+                guard error == nil, committed, self.authManager.currentUserId == reward.userID,
+                      let data = snapshot?.value as? [String: Any],
+                      let receipts = data[DungeonSettlementMutation.receiptsKey] as? [String: Any],
+                      let value = receipts[reward.id] as? Int else {
+                    completion(nil)
+                    return
                 }
-                switch result {
-                case .failure(let error): completion(.failure(error))
-                case .success(let data):
-                    self.userPosition = ProgressionRewardMutation.integer(data["position"], fallback: expectedPosition)
-                    self.stamina = ProgressionRewardMutation.integer(data["stamina"], fallback: self.stamina)
-                    if !victory && useDefeatShield { _ = self.consumeDefeatShield() }
-                    self.refreshRecoveryCountdown()
-                    if victory && applied && expectedPosition < Constants.finalFloor {
-                        AuthManager.shared.recordDungeonStep(position: self.userPosition)
-                        GuildManager.shared.recordDungeonStep()
-                    }
-                    completion(.success(()))
-                }
+                completion(DungeonSettlementMutation.Receipt(rawValue: value))
+            }
+        }, withLocalEvents: false)
+    }
+
+    func finishDungeonSettlement(_ reward: ProgressionReward, receipt: DungeonSettlementMutation.Receipt) -> Bool {
+        guard let settlement = reward.dungeon, progressUserID == reward.userID,
+              authManager.currentUserId == reward.userID else { return false }
+        let presentsTreasure = pendingTreasurePresentationID == reward.id
+        if presentsTreasure { pendingTreasurePresentationID = nil }
+        guard receipt == .applied else {
+            supersededSettlementID = reward.id
+            return true
+        }
+        guard localState.appliedSettlementIDs.insert(reward.id).inserted else { return true }
+
+        if settlement.usesDefeatShield { removeBoost(.safeShield) }
+        if settlement.consumesCoinBonus { removeBoost(.coinBonus) }
+        if let treasure = settlement.treasureID {
+            for boost in DungeonTreasureCatalog.boosts(for: treasure) { mergeBoost(boost) }
+            if presentsTreasure {
+                coin = treasure
+                treasureCoins = reward.coins
+                showCoinAlert = true
             }
         }
-        reference.observeSingleEvent(of: .value, with: { snapshot in
-            guard let fetched = snapshot.value as? [String: Any] else {
-                finish(.failure(NSError(domain: "DungeonSettlement", code: 3))); return
-            }
-            var seeded = false
-            reference.runTransactionBlock({ current in
-                let value: Any?
-                if current.value is [String: Any] { value = current.value }
-                else if !seeded { value = fetched; seeded = true }
-                else { return .abort() }
-                let before = value as? [String: Any]
-                applied = victory && expectedPosition < Constants.finalFloor
-                    && ProgressionRewardMutation.integer(before?["position"], fallback: 1) == expectedPosition
-                    && (before?["battleSettlementReceipts"] as? [String: Any])?[id] == nil
-                guard let data = DungeonSettlementMutation.apply(id: id, expectedPosition: expectedPosition,
-                    victory: victory, staminaCost: cost, finalFloor: Constants.finalFloor, to: value) else { return .abort() }
-                current.value = data
-                return .success(withValue: current)
-            }, andCompletionBlock: { error, committed, snapshot in
-                if let error { finish(.failure(error)); return }
-                guard committed, let data = snapshot?.value as? [String: Any] else {
-                    finish(.failure(NSError(domain: "DungeonSettlement", code: 4))); return
-                }
-                finish(.success(data))
-            }, withLocalEvents: false)
-        }, withCancel: { error in finish(.failure(error)) })
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-            finish(.failure(NSError(domain: "DungeonSettlement", code: 5)))
+        persistDungeonState()
+
+        if settlement.kind != .defeat && settlement.expectedPosition < Constants.finalFloor {
+            authManager.recordDungeonStep(position: settlement.expectedPosition + 1, advanced: true)
+            GuildManager.shared.recordDungeonStep()
         }
+        if settlement.kind == .victory {
+            authManager.recordStoryCompleted(isBoss: settlement.isBoss)
+        }
+        return true
+    }
+
+    func hasAppliedDungeonSettlement(id: String, userID: String?) -> Bool {
+        progressUserID == userID && localState.appliedSettlementIDs.contains(id)
+    }
+
+    private func refreshPendingSettlement() {
+        isSettlementPending = progressUserID.map { uid in
+            ProgressionRewardOutbox.pending(userID: uid).contains { $0.dungeon != nil }
+        } ?? false
+    }
+
+    func queueBattleResult(id: String, userID: String, from position: Int, victory: Bool,
+                           experience: Int, coins: Int, items: [InventoryReward] = [],
+                           otomoAward: OtomoExperienceAward?, rivalID: String? = nil, isBoss: Bool = false) -> Bool {
+        guard userID == authManager.currentUserId, userID == progressUserID else { return false }
+        let usesDefeatShield = !victory && hasDefeatShield
+        let cost = (victory && rivalID != nil) || usesDefeatShield ? 0 : dungeonStaminaCost
+        let settlement = DungeonRewardSettlement(
+            kind: victory ? .victory : .defeat, expectedPosition: position, staminaCost: cost,
+            rivalID: rivalID, usesDefeatShield: usesDefeatShield, isBoss: isBoss
+        )
+        guard let reward = ProgressionReward(id: "quiz-" + id, userID: userID, experience: experience,
+                                              coins: coins, items: items, otomoAward: otomoAward,
+                                              dungeon: settlement),
+              ProgressionRewardOutbox.enqueue(reward) else { return false }
+        refreshPendingSettlement()
+        return true
+    }
+
+    func openTreasure(_ treasureID: Int, from expectedPosition: Int) {
+        guard isPositionFetched, !isMoving, !isSettlementPending, expectedPosition == userPosition,
+              expectedPosition < Constants.finalFloor, canEnterDungeon,
+              let userID = authManager.currentUserId, progressUserID == userID,
+              let treasure = DungeonTreasureCatalog.treasure(for: treasureID) else { return }
+        let items = DungeonRewardPlanner.treasureRewards(for: treasureID)
+        let bonus = items.isEmpty ? activeBoosts.first { $0.type == .coinBonus } : nil
+        let coins = items.isEmpty ? max(treasure.reward, Int((Double(treasure.reward) * (bonus?.magnitude ?? 1)).rounded())) : 0
+        let settlement = DungeonRewardSettlement(
+            kind: .treasure, expectedPosition: expectedPosition, staminaCost: dungeonStaminaCost,
+            treasureID: treasureID, consumesCoinBonus: bonus != nil
+        )
+        guard let reward = ProgressionReward(id: "treasure-" + UUID().uuidString, userID: userID,
+                                              experience: 0, coins: coins, items: items, dungeon: settlement),
+              ProgressionRewardOutbox.enqueue(reward) else {
+            showMovementError = true
+            return
+        }
+        pendingTreasurePresentationID = reward.id
+        refreshPendingSettlement()
+        AudioManager.shared.playTittleSound()
     }
 
     func incrementPosition(from expectedPosition: Int, completion: ((Bool) -> Void)? = nil) {
-        guard isPositionFetched, !isMoving, expectedPosition == userPosition,
+        guard isPositionFetched, !isMoving, !isSettlementPending, expectedPosition == userPosition,
               expectedPosition < Constants.finalFloor,
               let userID = authManager.currentUserId, progressUserID == userID else {
             completion?(false)
@@ -550,7 +628,7 @@ class PositionViewModel: ObservableObject {
             self.activeMoveID = nil
             self.isMoving = false
             if success {
-                AuthManager.shared.recordDungeonStep(position: expectedPosition + 1)
+                AuthManager.shared.recordDungeonStep(position: expectedPosition + 1, advanced: true)
                 GuildManager.shared.recordDungeonStep()
             } else {
                 self.showMovementError = true
@@ -605,38 +683,30 @@ class PositionViewModel: ObservableObject {
     }
 
     func addDungeonBoost(type: DungeonBoostType, charges: Int = 1, magnitude: Double? = nil) {
-        guard charges > 0 else { return }
-        if let index = activeBoosts.firstIndex(where: { $0.type == type }) {
-            activeBoosts[index].charges += charges
-            activeBoosts[index].magnitude = max(activeBoosts[index].magnitude, magnitude ?? type.defaultMagnitude)
-        } else {
-            activeBoosts.append(DungeonBoost(type: type, charges: charges, magnitude: magnitude))
-        }
+        guard let uid = progressUserID, authManager.currentUserId == uid, charges > 0 else { return }
+        mergeBoost(DungeonBoost(type: type, charges: charges, magnitude: magnitude))
         persistDungeonState()
     }
 
-    func consumeAttackBoostMultiplier() -> Double {
-        guard let boost = activeBoosts.first(where: { $0.type == .attackSurge }) else {
-            return 1.0
+    private func mergeBoost(_ boost: DungeonBoost) {
+        if let index = activeBoosts.firstIndex(where: { $0.type == boost.type }) {
+            activeBoosts[index].charges += boost.charges
+            activeBoosts[index].magnitude = max(activeBoosts[index].magnitude, boost.magnitude)
+        } else {
+            activeBoosts.append(boost)
         }
-        _ = consumeBoost(.attackSurge)
+    }
+
+    func consumeAttackBoostMultiplier() -> Double {
+        guard let uid = progressUserID, authManager.currentUserId == uid,
+              let boost = activeBoosts.first(where: { $0.type == .attackSurge }) else { return 1 }
+        removeBoost(.attackSurge)
+        persistDungeonState()
         return boost.magnitude
     }
 
-    func consumeDefeatShield() -> Bool {
-        consumeBoost(.safeShield)
-    }
-
-    func applyCoinTreasureBonus(to amount: Int) -> Int {
-        guard let boost = activeBoosts.first(where: { $0.type == .coinBonus }) else {
-            return amount
-        }
-        let boosted = Int((Double(amount) * boost.magnitude).rounded())
-        _ = consumeBoost(.coinBonus)
-        return max(boosted, amount)
-    }
-
     func recordBattleSession(accuracy: Double, maxConsecutiveCorrect: Int, correctCount: Int, totalCount: Int, victory: Bool) {
+        guard let uid = progressUserID, authManager.currentUserId == uid else { return }
         let newStreak = victory ? battleWinStreak + 1 : 0
         latestBattleSnapshot = DungeonBattleSnapshot(
             accuracy: accuracy,
@@ -650,16 +720,12 @@ class PositionViewModel: ObservableObject {
         persistDungeonState()
     }
 
-    private func consumeBoost(_ type: DungeonBoostType) -> Bool {
-        guard let index = activeBoosts.firstIndex(where: { $0.type == type }) else {
-            return false
-        }
+    private func removeBoost(_ type: DungeonBoostType) {
+        guard let index = activeBoosts.firstIndex(where: { $0.type == type }) else { return }
         activeBoosts[index].charges -= 1
         if activeBoosts[index].charges <= 0 {
             activeBoosts.remove(at: index)
         }
-        persistDungeonState()
-        return true
     }
 
     private func refreshRecoveryCountdown(elapsedSinceLastActive: TimeInterval? = nil) {
@@ -700,26 +766,19 @@ class PositionViewModel: ObservableObject {
             }
     }
 
-    private func loadDungeonState() {
-        let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: dungeonBoostsKey),
-           let boosts = try? JSONDecoder().decode([DungeonBoost].self, from: data) {
-            activeBoosts = boosts
-        }
-        if let data = defaults.data(forKey: dungeonBattleSnapshotKey),
-           let snapshot = try? JSONDecoder().decode(DungeonBattleSnapshot.self, from: data) {
-            latestBattleSnapshot = snapshot
-        }
+    private func loadDungeonState(for userID: String?) {
+        let saved = userID.flatMap { UserDefaults.standard.data(forKey: "story.dungeon.v2." + $0) }
+        localState = saved.flatMap { try? JSONDecoder().decode(DungeonLocalState.self, from: $0) } ?? DungeonLocalState()
+        activeBoosts = localState.boosts
+        latestBattleSnapshot = localState.latestBattle
     }
 
     private func persistDungeonState() {
-        let defaults = UserDefaults.standard
-        if let data = try? JSONEncoder().encode(activeBoosts) {
-            defaults.set(data, forKey: dungeonBoostsKey)
-        }
-        if let latestBattleSnapshot,
-           let data = try? JSONEncoder().encode(latestBattleSnapshot) {
-            defaults.set(data, forKey: dungeonBattleSnapshotKey)
+        guard let userID = progressUserID, authManager.currentUserId == userID else { return }
+        localState.boosts = activeBoosts
+        localState.latestBattle = latestBattleSnapshot
+        if let data = try? JSONEncoder().encode(localState) {
+            UserDefaults.standard.set(data, forKey: "story.dungeon.v2." + userID)
         }
     }
 
@@ -750,8 +809,7 @@ class PositionViewModel: ObservableObject {
                    let level = data["level"] as? Int,
                    let experience = data["experience"] as? Int {
 
-                    let rankMatchPoint = data["rankMatchPoint"] as? Int ?? 100
-                    let rank = data["rank"] as? Int ?? 1
+                    let (rankMatchPoint, rank) = DungeonRivalRating.rating(in: data)
 
                     var filteredAvatars: [[String: Any]] = []
                     if let avatarsData = data["avatars"] as? [String: [String: Any]] {
@@ -901,6 +959,7 @@ struct StoryView: View {
     @Namespace private var animationNamespace
     @State private var initialScrollDone = false
     @State private var isDungeonVisible = false
+    @State private var monsterBattleOrigin: Int?
     @State private var isStorySutaminaModal = false
     @State private var isLoading = true
     @State private var position: Int = 1
@@ -947,8 +1006,8 @@ struct StoryView: View {
                         // スクロールビュー
                         ScrollView {
                             PlatformsContainer(viewModel: viewModel, namespace: animationNamespace)
-                                .disabled(!viewModel.isPositionFetched || viewModel.isMoving)
-                                .allowsHitTesting(viewModel.isPositionFetched && !viewModel.isMoving)
+                                .disabled(!viewModel.isPositionFetched || viewModel.isMoving || viewModel.isSettlementPending)
+                                .allowsHitTesting(viewModel.isPositionFetched && !viewModel.isMoving && !viewModel.isSettlementPending)
                                 // The floor 300 boss rises above its platform. Include that
                                 // overhang in the scrollable content so its head stays visible.
                                 .padding(.top, 160)
@@ -986,17 +1045,20 @@ struct StoryView: View {
                     }
                     
                     if viewModel.showCoinAlert {
-                        StoryCoinModalView(coin: viewModel.coin, isPresented: $viewModel.showCoinAlert)
+                        StoryCoinModalView(coin: viewModel.coin, rewardAmount: viewModel.treasureCoins, isPresented: $viewModel.showCoinAlert)
                     }
                     
-                    if viewModel.showMonsterAlert {
+                    if viewModel.showMonsterAlert, let expectedPosition = viewModel.monsterEncounterPosition {
                         StoryMonsterModalView(
                             monster: $viewModel.monster,
                             isPresented: $viewModel.showMonsterAlert,
                             audioManager: audioManager,
                             viewModel: viewModel,
                             onStartBattle: {
-                                guard isPresented, !viewModel.showMonsterQuizList, !viewModel.showUserStoryQuiz else { return }
+                                guard isPresented, viewModel.isPositionFetched, !viewModel.isMoving,
+                                      !viewModel.isSettlementPending, !viewModel.showMonsterQuizList,
+                                      !viewModel.showUserStoryQuiz, viewModel.userPosition == expectedPosition else { return }
+                                monsterBattleOrigin = expectedPosition
                                 viewModel.showMonsterQuizList = true
                             }
                         )
@@ -1011,14 +1073,12 @@ struct StoryView: View {
                             user: user,
                             expectedPosition: expectedPosition,
                             onStartBattle: {
-                                guard isPresented, !viewModel.showMonsterQuizList, !viewModel.showUserStoryQuiz else { return }
+                                guard isPresented, viewModel.isPositionFetched, !viewModel.isMoving,
+                                      !viewModel.isSettlementPending, viewModel.userPosition == expectedPosition,
+                                      !viewModel.showMonsterQuizList, !viewModel.showUserStoryQuiz else { return }
                                 viewModel.showUserStoryQuiz = true
                             }
                         )
-                    }
-                    
-                    if isStoryFlag {
-                        TutorialStoryModalView(isPresented: $isStoryFlag, isTutorialStart: $isTutorialStart)
                     }
                     
                     if csFlag {
@@ -1087,14 +1147,15 @@ struct StoryView: View {
                         }
                     }
                 }
-                .fullScreenCover(isPresented: $viewModel.showMonsterQuizList, onDismiss: resumeBattlePlayerPreload) {
-                    if let area = DungeonExpansion.area(at: nextFloor) {
+                .fullScreenCover(isPresented: $viewModel.showMonsterQuizList, onDismiss: finishMonsterBattlePresentation) {
+                    let origin = monsterBattleOrigin ?? viewModel.userPosition
+                    if let area = DungeonExpansion.area(at: origin + 1) {
                         DungeonExpansionQuizView(
                             isPresenting: $viewModel.showMonsterQuizList,
                             viewModel: viewModel, monsterName: viewModel.monsterName, area: area
                         )
                     } else {
-                        switch viewModel.userPosition {
+                        switch origin {
                         case 1...51:
                             StoryITListView(
                                 isPresenting: $viewModel.showMonsterQuizList,
@@ -1138,15 +1199,11 @@ struct StoryView: View {
                     guard !hasAppeared else { return }
                     hasAppeared = true
                     
-                    let userDefaults = UserDefaults.standard
-                    if !userDefaults.bool(forKey: "hasLaunchedStoryOnappear") {
+                    if DungeonIntroductionHistory.beginVisit() {
                         isStoryFlag = true
                         proxy.scrollTo(14, anchor: .top)
                         isLoading = false
                     }
-                    userDefaults.set(true, forKey: "hasLaunchedStoryOnappear")
-                    
-                    userDefaults.synchronize()
                     authManager.fetchUserStoryCsFlag()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                         if authManager.userStoryCsFlag == 0 {
@@ -1209,6 +1266,10 @@ struct StoryView: View {
             }
         }
         .interactiveSwipeBackEnabled(isReturnActive, onBack: { isPresented = false })
+        .sheet(isPresented: $isStoryFlag) {
+            TutorialStoryModalView(isPresented: $isStoryFlag, isTutorialStart: $isTutorialStart,
+                                   avatarName: viewModel.avatarName)
+        }
         .alert("ダンジョンを進めませんでした", isPresented: $viewModel.showMovementError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -1248,6 +1309,11 @@ struct StoryView: View {
                 break
             }
         }
+    }
+
+    private func finishMonsterBattlePresentation() {
+        monsterBattleOrigin = nil
+        resumeBattlePlayerPreload()
     }
 
     private func resumeBattlePlayerPreload() {
@@ -1303,8 +1369,8 @@ struct StoryView: View {
 
             Spacer(minLength: 0)
 
-            if !viewModel.isPositionFetched || viewModel.isMoving {
-                ProgressView(viewModel.isMoving ? "保存中" : "進捗を読み込み中")
+            if !viewModel.isPositionFetched || viewModel.isMoving || viewModel.isSettlementPending {
+                ProgressView(viewModel.isSettlementPending ? "報酬と進行状況を同期中" : (viewModel.isMoving ? "保存中" : "進捗を読み込み中"))
                     .font(.caption)
             }
 
@@ -3085,7 +3151,7 @@ struct PlatformsContainer: View {
     }
 }
 
-private enum DungeonCharacterFootprint {
+enum DungeonCharacterFootprint {
     private static let bottoms = NSCache<NSString, NSNumber>()
 
     static func height(of name: String, width: CGFloat) -> CGFloat {
@@ -3470,6 +3536,7 @@ struct PlatformView: View {
             if position == userPosition + 1 {
                 viewModel.monsterName = "モンスター\(monster)"
                 viewModel.monster = monster
+                viewModel.monsterEncounterPosition = position - 1
                 viewModel.showMonsterAlert = true
             }
         } else {
@@ -3483,6 +3550,7 @@ struct PlatformView: View {
             if position == userPosition + 1 {
                 viewModel.monsterName = "ボス\(boss)"
                 viewModel.monster = boss
+                viewModel.monsterEncounterPosition = position - 1
                 viewModel.showMonsterAlert = true
             }
         } else {
@@ -3501,12 +3569,14 @@ struct PlatformView: View {
                 audioManager.playSound()
                 viewModel.monsterName = "ボス\(boss)"
                 viewModel.monster = boss
+                viewModel.monsterEncounterPosition = position - 1
                 viewModel.showMonsterAlert = true
             }
             if let monster = monster, monster != 0 {
                 audioManager.playSound()
                 viewModel.monsterName = "モンスター\(monster)"
                 viewModel.monster = monster
+                viewModel.monsterEncounterPosition = position - 1
                 viewModel.showMonsterAlert = true
             }
             print("monster      :\(String(describing: monster))")
@@ -3529,12 +3599,7 @@ struct PlatformView: View {
     
     func handleTreasureTap(treasure: Int) {
         guard position == userPosition + 1 else { return }
-        viewModel.incrementPosition(from: position - 1) { success in
-            guard success else { return }
-            audioManager.playTittleSound()
-            viewModel.coin = treasure
-            viewModel.showCoinAlert = true
-        }
+        viewModel.openTreasure(treasure, from: position - 1)
     }
     
     func triggerHaptic() {

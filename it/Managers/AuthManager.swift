@@ -278,8 +278,14 @@ struct Avatar: Codable, Equatable {
     var usedFlag: Int
     var count: Int
     var otomoExperience: Int? = nil
+    var otomoExperienceVersion: Int? = nil
+    var otomoGrowthExperience: Int? = nil
 
-    var otomoProgress: OtomoProgress { OtomoProgress(experience: otomoExperience ?? 0) }
+    var normalizedOtomoExperience: Int {
+        OtomoProgress.normalizedExperience(otomoExperience ?? 0, version: otomoExperienceVersion, growthExperience: otomoGrowthExperience)
+    }
+
+    var otomoProgress: OtomoProgress { OtomoProgress(experience: normalizedOtomoExperience) }
     var effectiveAttack: Int { otomoProgress.stat(attack) }
     var effectiveHealth: Int { otomoProgress.stat(health) }
 }
@@ -342,14 +348,14 @@ private struct DungeonBattlePlayerInfo {
               let avatars = data["avatars"] as? [String: [String: Any]],
               let money = data["userMoney"] as? Int,
               let hp = data["userHp"] as? Int,
-              let attack = data["userAttack"] as? Int,
-              let tutorial = data["tutorialNum"] as? Int else { return nil }
+              let attack = data["userAttack"] as? Int else { return nil }
         self.name = name
         self.avatars = avatars.values.filter { $0["usedFlag"] as? Int == 1 }
         self.money = money
         self.hp = hp
         self.attack = attack
-        self.tutorial = tutorial
+        // Older profiles may predate tutorial state; their battle stats are still valid.
+        self.tutorial = data["tutorialNum"] as? Int ?? 0
     }
 }
 
@@ -373,12 +379,14 @@ class AuthManager: ObservableObject {
             if oldValue?.uid != user?.uid {
                 stopDungeonBattlePlayerPreload()
                 levelUpEvent = nil
+                recentQuizRewardChanges = []
                 avatarSelectionRevision += 1
                 avatars = []
             }
         }
     }
     @Published var experience: Int = 0
+    private var lastPublishedDungeonRivalResult: String?
     @Published var rankMatchPoint: Int = 0
     @Published var rank: Int = 0
     @Published var level: Int = 1
@@ -393,6 +401,7 @@ class AuthManager: ObservableObject {
     @Published var rankUp: Bool = false
     @Published var rankDown: Bool = false
     @Published var levelUpEvent: ProgressionLevelUp?
+    @Published private(set) var recentQuizRewardChanges: [QuizRewardExperienceChange] = []
     @Published var coinBalanceError: String?
     private var publishedProgressionRewards = Set<String>()
     @Published var userAvatars: [Avatar] = []
@@ -432,6 +441,9 @@ class AuthManager: ObservableObject {
         user = Auth.auth().currentUser
         authStateHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             self?.user = user
+            Task { @MainActor in
+                SubscriptionActivityTelemetry.identify(userID: user?.uid)
+            }
         }
     }
 
@@ -598,6 +610,7 @@ class AuthManager: ObservableObject {
         }, andCompletionBlock: { error, committed, snapshot in
             DispatchQueue.main.async {
                 if let error {
+                    LaunchDiagnostics.failed(.profile, error: error)
                     print("Failed to initialize user:", error.localizedDescription)
                     completion(.failed)
                 } else if committed {
@@ -606,6 +619,7 @@ class AuthManager: ObservableObject {
                 } else if snapshot?.exists() == true {
                     completion(.existing)
                 } else {
+                    LaunchDiagnostics.failed(.profile)
                     completion(.failed)
                 }
             }
@@ -643,7 +657,9 @@ class AuthManager: ObservableObject {
                        let usedFlag = avatarData["usedFlag"] as? Int,
                        let count = avatarData["count"] as? Int {
                         let avatar = Avatar(name: name, attack: attack, health: health, usedFlag: usedFlag, count: count,
-                                            otomoExperience: avatarData[OtomoProgress.experienceKey] as? Int)
+                                            otomoExperience: avatarData[OtomoProgress.experienceKey] as? Int,
+                                            otomoExperienceVersion: avatarData[OtomoProgress.versionKey] as? Int,
+                                            otomoGrowthExperience: avatarData[OtomoProgress.growthExperienceKey] as? Int)
                         usedAvatars.append(avatar)
                     }
                 }
@@ -752,8 +768,8 @@ class AuthManager: ObservableObject {
                    let avatarsData = data["avatars"] as? [String:[String: Any]],
                    let userMoney = data["userMoney"] as? Int,
                    let userHp = data["userHp"] as? Int,
-                   let userAttack = data["userAttack"] as? Int,
-                   let tutorialNum = data["tutorialNum"] as? Int {  // 追加
+                   let userAttack = data["userAttack"] as? Int {
+                    let tutorialNum = data["tutorialNum"] as? Int ?? 0
                     var filteredAvatars: [[String: Any]] = []
                     for (_, avatarData) in avatarsData {
                         if avatarData["usedFlag"] as? Int == 1 {
@@ -985,17 +1001,21 @@ class AuthManager: ObservableObject {
               let attack = data["attack"] as? Int, let health = data["health"] as? Int else { return nil }
         return Avatar(name: name, attack: attack, health: health,
                       usedFlag: data["usedFlag"] as? Int ?? 0, count: data["count"] as? Int ?? 1,
-                      otomoExperience: data[OtomoProgress.experienceKey] as? Int)
+                      otomoExperience: data[OtomoProgress.experienceKey] as? Int,
+                      otomoExperienceVersion: data[OtomoProgress.versionKey] as? Int,
+                      otomoGrowthExperience: data[OtomoProgress.growthExperienceKey] as? Int)
     }
 
     /// Growth only increases. A late profile read must not undo a confirmed award.
     private func preservingOtomoExperience(in avatars: [Avatar], from confirmed: [Avatar]) -> [Avatar] {
         let experience = Dictionary((avatars + confirmed).compactMap { avatar in
-            avatar.otomoExperience.map { (avatar.name, $0) }
+            avatar.otomoExperience.map { _ in (avatar.name, avatar.normalizedOtomoExperience) }
         }, uniquingKeysWith: max)
         return avatars.map { avatar in
             var updated = avatar
-            updated.otomoExperience = experience[avatar.name]
+            updated.otomoGrowthExperience = experience[avatar.name]
+            updated.otomoExperience = experience[avatar.name].map(OtomoProgress.legacyExperience(from:))
+            updated.otomoExperienceVersion = OtomoProgress.currentVersion
             return updated
         }
     }
@@ -1011,6 +1031,7 @@ class AuthManager: ObservableObject {
         } else if saved.count == rows.count {
             saveOfflineOwnedAvatars(saved, userId: userID)
         }
+        MissionManager.shared.refreshCompanionMissions(updated, userId: userID)
     }
 
     func fetchAvatars(completion: @escaping () -> Void) {
@@ -1044,6 +1065,7 @@ class AuthManager: ObservableObject {
                     if self.avatars != updated { self.avatars = updated }
                     if newAvatars.count == Int(snapshot.childrenCount) {
                         self.saveOfflineOwnedAvatars(updated, userId: userId)
+                        MissionManager.shared.refreshCompanionMissions(updated, userId: userId)
                     }
                 }
                 completion()
@@ -1118,76 +1140,43 @@ class AuthManager: ObservableObject {
         }, withCancel: { _ in finish(false) })
     }
     
-    func addRankMatchPoints(for userId: String, points: Int, onSuccess: @escaping () -> Void, onFailure: @escaping (Error?) -> Void) {
-        let userRef = Database.database().reference().child("users").child(userId)
-        userRef.observeSingleEvent(of: .value) { (snapshot) in
-            if let data = snapshot.value as? [String: Any] {
-                // 現在のrankMatchPointとrankを取得、またはデフォルト値として100と1を設定
-                var currentRankMatchPoints = data["rankMatchPoint"] as? Int ?? 100
-                var currentRank = data["rank"] as? Int ?? 1
-                
-                // 100の位が変わるかどうかをチェック
-                let previousHundred = currentRankMatchPoints / 100
-                currentRankMatchPoints += points
-                let newHundred = currentRankMatchPoints / 100
+    func recordDungeonRivalResult(battleID: String, userID: String, rivalID: String, victory: Bool,
+                                  completion: @escaping (Bool) -> Void) {
+        guard currentUserId == userID else { completion(false); return }
+        let updates = DungeonRivalRating.updates(battleID: battleID, userID: userID, rivalID: rivalID, victory: victory)
+        guard !updates.isEmpty else { completion(false); return }
 
-                if newHundred > previousHundred {
-                    // 100の位が増加した場合、rankをインクリメント
-                    currentRank += 1
-                    self.rankUp = true
-                }
-
-                // 更新されたデータでデータベースを更新
-                let updatedData: [String: Any] = ["rankMatchPoint": currentRankMatchPoints, "rank": currentRank]
-                userRef.updateChildValues(updatedData) { (error, ref) in
-                    if let error = error {
-                        onFailure(error)
-                    } else {
-                        onSuccess()
-                    }
-                }
-            } else {
-                onFailure(nil)
+        // Both entries commit together. Replaying the same match writes the same immutable values.
+        Database.database().reference().updateChildValues(updates) { error, _ in
+            DispatchQueue.main.async {
+                guard error == nil, self.currentUserId == userID else { completion(false); return }
+                self.refreshDungeonRating(userID: userID, battleID: battleID)
+                completion(true)
             }
         }
     }
 
-    
-    func subtractRankMatchPoints(for userId: String, points: Int, onSuccess: @escaping () -> Void, onFailure: @escaping (Error?) -> Void) {
-        let userRef = Database.database().reference().child("users").child(userId)
-        userRef.observeSingleEvent(of: .value) { (snapshot) in
-            if let data = snapshot.value as? [String: Any] {
-                // 現在のrankMatchPointとrankを取得、またはデフォルト値として100と1を設定
-                var currentRankMatchPoints = data["rankMatchPoint"] as? Int ?? 100
-                var currentRank = data["rank"] as? Int ?? 1
-
-                // 100の位が変わるかどうかをチェック
-                let previousHundred = currentRankMatchPoints / 100
-                currentRankMatchPoints -= points // ポイントを減算
-                let newHundred = currentRankMatchPoints / 100
-
-                if newHundred < previousHundred {
-                    // 100の位が減少した場合、rankをデクリメント（ただし、rankが1より小さくならないようにする）
-                    currentRank = max(currentRank - 1, 1)
-                    self.rankDown = true
-                }
-
-                // 更新されたデータでデータベースを更新
-                let updatedData: [String: Any] = ["rankMatchPoint": currentRankMatchPoints, "rank": currentRank]
-                userRef.updateChildValues(updatedData) { (error, _) in
-                    if let error = error {
-                        onFailure(error)
-                    } else {
-                        onSuccess()
-                    }
-                }
-            } else {
-                onFailure(nil)
+    private func refreshDungeonRating(userID: String, battleID: String) {
+        Database.database().reference().child("users").child(userID).observeSingleEvent(of: .value) { snapshot in
+            guard let data = snapshot.value as? [String: Any] else { return }
+            let updated = DungeonRivalRating.rating(in: data)
+            var before = data
+            var changes = before[DungeonRivalRating.resultsKey] as? [String: Any] ?? [:]
+            changes.removeValue(forKey: battleID)
+            before[DungeonRivalRating.resultsKey] = changes
+            let rankBefore = DungeonRivalRating.rating(in: before).rank
+            DispatchQueue.main.async {
+                guard self.currentUserId == userID else { return }
+                self.rankMatchPoint = updated.points
+                self.rank = updated.rank
+                guard self.lastPublishedDungeonRivalResult != battleID else { return }
+                self.lastPublishedDungeonRivalResult = battleID
+                self.rankUp = updated.rank > rankBefore
+                self.rankDown = updated.rank < rankBefore
             }
         }
     }
 
-    
     func addExperience(points: Int, onSuccess: @escaping () -> Void, onFailure: @escaping (Error?) -> Void) {
         submitProgressionReward(experience: points, coins: 0) { success in
             if success { onSuccess() }
@@ -1253,6 +1242,10 @@ class AuthManager: ObservableObject {
                         if self.publishedProgressionRewards.insert(localKey).inserted,
                            let receipts = data[ProgressionRewardMutation.receiptsKey] as? [String: Any],
                            let receipt = receipts[reward.id] as? [String: Any] {
+                            if reward.id.hasPrefix("quiz-") {
+                                self.recentQuizRewardChanges = Array(self.recentQuizRewardChanges.suffix(9))
+                                    + [QuizRewardExperienceChange(reward: reward, receipt: receipt)]
+                            }
                             let previous = self.intValue(from: receipt["previousLevel"])
                             let level = self.intValue(from: receipt["level"])
                             if level > previous {
@@ -1303,7 +1296,8 @@ class AuthManager: ObservableObject {
                 let companion = self.avatars.first { $0.usedFlag == 1 }
                 completion(AdventurePlayerStats(level: level, companionName: companion?.name,
                                                 companionHP: companion?.effectiveHealth ?? 0,
-                                                companionAttack: companion?.effectiveAttack ?? 0))
+                                                companionAttack: companion?.effectiveAttack ?? 0,
+                                                companionLevel: companion?.otomoProgress.level ?? 1))
             }
         }, withCancel: { _ in DispatchQueue.main.async { completion(nil) } })
     }
@@ -1319,36 +1313,6 @@ class AuthManager: ObservableObject {
             }
         }
     }
-    
-    func fetchUserRankMatchPoint() {
-        guard let userId = user?.uid else { return }
-        
-        let userRef = Database.database().reference().child("users").child(userId)
-        userRef.observeSingleEvent(of: .value) { (snapshot) in
-            var rankMatchPoint = 100 // デフォルト値を100に設定
-            var rank = 1
-            
-            if let data = snapshot.value as? [String: Any] {
-                // rankMatchPointが存在する場合は取得した値を使用
-                if let existingRankMatchPoint = data["rankMatchPoint"] as? Int,
-                   let existingRank = data["rank"] as? Int{
-                    rankMatchPoint = existingRankMatchPoint
-                    rank = existingRank
-                    self.rankMatchPoint = existingRankMatchPoint
-                    self.rank = existingRank
-                } else {
-                    // rankMatchPointが存在しない場合は、デフォルト値でデータベースを更新
-                    userRef.updateChildValues(["rankMatchPoint": rankMatchPoint,"rank": rank])
-                    self.rankMatchPoint = 100
-                    self.rank = 1
-                }
-            }
-            
-            // rankMatchPointを使用する処理（必要に応じて）
-            print("rankMatchPoint: \(self.rank)")
-        }
-    }
-
     
     func fetchUserRewardFlag() {
         guard let userId = user?.uid else { return }
@@ -1663,9 +1627,10 @@ class AuthManager: ObservableObject {
         idempotencyKey: String,
         coinAmount: Int,
         itemRewards: [InventoryReward],
+        experienceAmount: Int = 0,
         completion: @escaping (Bool) -> Void
     ) {
-        guard coinAmount >= 0, let userId = currentUserId else {
+        guard experienceAmount >= 0, coinAmount >= 0, let userId = currentUserId else {
             completion(false)
             return
         }
@@ -1682,7 +1647,9 @@ class AuthManager: ObservableObject {
             }
 
             var hasUsedFetchedUserData = false
+            var newlyAppliedGrowth = false
             userRef.runTransactionBlock { currentData in
+                newlyAppliedGrowth = false
                 var userData: [String: Any]
                 if let currentUserData = currentData.value as? [String: Any] {
                     userData = currentUserData
@@ -1704,6 +1671,15 @@ class AuthManager: ObservableObject {
                     return TransactionResult.success(withValue: currentData)
                 }
 
+                if experienceAmount > 0 {
+                    guard let growth = ProgressionReward(id: "story-growth-" + receiptKey, userID: userId,
+                                                         experience: experienceAmount, coins: 0),
+                          let updated = ProgressionRewardMutation.apply(growth, to: userData) else {
+                        return TransactionResult.abort()
+                    }
+                    newlyAppliedGrowth = (userData[ProgressionRewardMutation.receiptsKey] as? [String: Any])?[growth.id] == nil
+                    userData = updated
+                }
                 userData["userMoney"] = self.intValue(from: userData["userMoney"]) + coinAmount
                 for reward in rewards {
                     userData[reward.type.userFieldKey] =
@@ -1728,6 +1704,24 @@ class AuthManager: ObservableObject {
                     // player signs out while Firebase is committing its receipt.
                     if self.currentUserId == userId {
                         self.money = self.intValue(from: userData["userMoney"])
+                        if experienceAmount > 0 {
+                            self.level = self.intValue(from: userData["level"])
+                            self.experience = self.intValue(from: userData["experience"])
+                            let growthID = "story-growth-" + receiptKey
+                            if self.publishedProgressionRewards.insert(userId + ":" + growthID).inserted,
+                               let receipt = (userData[ProgressionRewardMutation.receiptsKey] as? [String: Any])?[growthID] as? [String: Any] {
+                                let previous = self.intValue(from: receipt["previousLevel"])
+                                let level = self.intValue(from: receipt["level"])
+                                if level > previous {
+                                    self.levelUpEvent = ProgressionLevelUp(id: growthID, previousLevel: previous, level: level)
+                                    for (threshold, title) in [(3, "レベル３"), (5, "レベル５"), (10, "レベル10")]
+                                        where previous < threshold && level >= threshold {
+                                        self.saveTitleForUser(userId: userId, title: title)
+                                    }
+                                }
+                            }
+                            if newlyAppliedGrowth { GuildManager.shared.recordExperience(experienceAmount) }
+                        }
                         for reward in rewards {
                             self.setInventoryCount(
                                 self.intValue(from: userData[reward.type.userFieldKey]),
@@ -2409,6 +2403,7 @@ extension AuthManager {
 
                 print("Anonymous sign-in failed (attempt \(attempt)): \(error?.localizedDescription ?? "unknown")")
                 guard attempt < Self.maxAnonymousSignInAttempts else {
+                    LaunchDiagnostics.failed(.authentication, error: error)
                     self.finishAnonymousSignIn()
                     return
                 }
@@ -2476,6 +2471,9 @@ extension AuthManager {
 
                 let count = self.intValue(from: userData["loginCount"])
                 self.loginCount = count
+                Task { @MainActor in
+                    LimeStreakService.shared.recordConfirmedLogin(userID: userId, count: count, date: now)
+                }
                 self.loginBonus = LoginBonusConfig.coinAmount(for: count)
                 self.money = self.intValue(from: userData["userMoney"])
                 for reward in LoginBonusConfig.itemRewards(for: count) {

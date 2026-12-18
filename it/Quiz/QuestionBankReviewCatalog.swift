@@ -19,6 +19,9 @@ enum QuestionBankReviewCatalog {
         add(AppliedQuestionBank.technology, "appliedTechnology")
         add(AppliedQuestionBank.strategy, "appliedStrategy")
         add(AppliedQuestionBank.management, "appliedManagement")
+        for exam in AdditionalExam.allCases {
+            for category in exam.categories { add(category.questions, category.level.description) }
+        }
         return ReviewQuestionRevisionIndex(entries: entries, aliases: QuestionBankHistoricalRevisions.aliases)
     }
 }

@@ -24,7 +24,6 @@ struct DispatchQueue {
     func asyncAfter(deadline: DispatchTime, execute: @escaping () -> Void) { Self.delayed.append(execute) }
     static func fire() { let work = delayed; delayed = []; work.forEach { $0() } }
 }
-final class Audio { var sounds = 0; func playLevelUpSound() { sounds += 1 } }
 '''
 source += declaration((ROOT/'Quiz/ProgressionReward.swift').read_text(), 'struct ProgressionLevelUp:') + '\n'
 source += 'final class AuthManager { var levelUpEvent: ProgressionLevelUp?\n'
@@ -33,7 +32,6 @@ checks = ''
 for name in ['QuizResultView', 'StoryQuizResultView']:
     source += 'struct ' + name + 'Probe {\n' + r'''
     let authManager: AuthManager
-    let audioManager = Audio()
     @Box var isPresenting = true
     @Box var isPresentingMistakeRetry = false
     @Box var showSubFlag = false
@@ -49,19 +47,21 @@ do {{
     let view = {name}Probe(authManager: a)
     a.levelUpEvent = ProgressionLevelUp(id: "first", previousLevel: 1, level: 2)
     view.presentPendingLevelUp(); DispatchQueue.fire()
-    check(view.audioManager.sounds == 1 && view.showLevelUpModal && view.levelBeforeLevelUp == 1, "pending notice on appearance: {name}")
+    check(view.showLevelUpModal && view.levelBeforeLevelUp == 1, "pending notice on appearance: {name}")
+    view.showLevelUpModal = false
     view.presentPendingLevelUp(); DispatchQueue.fire()
-    check(view.audioManager.sounds == 1, "reappearance does not repeat: {name}")
+    check(!view.showLevelUpModal, "reappearance does not repeat: {name}")
     a.levelUpEvent = ProgressionLevelUp(id: "second", previousLevel: 2, level: 3)
     view.presentPendingLevelUp(); DispatchQueue.fire()
-    check(view.audioManager.sounds == 2 && view.levelBeforeLevelUp == 2, "second level notifies: {name}")
+    check(view.showLevelUpModal && view.levelBeforeLevelUp == 2, "second level notifies: {name}")
+    view.showLevelUpModal = false
     view.isPresentingMistakeRetry = true
     a.levelUpEvent = ProgressionLevelUp(id: "child", previousLevel: 3, level: 4)
     view.presentPendingLevelUp()
     check(a.levelUpEvent != nil, "hidden parent cannot steal notice: {name}")
     view.isPresentingMistakeRetry = false
     view.presentPendingLevelUp(); view.isPresenting = false; DispatchQueue.fire()
-    check(view.audioManager.sounds == 2, "late popup cannot play after exit: {name}")
+    check(!view.showLevelUpModal, "late popup cannot appear after exit: {name}")
     _ = p
 }}
 '''

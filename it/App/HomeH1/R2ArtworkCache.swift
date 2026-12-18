@@ -95,11 +95,38 @@ actor R2ArtworkLoader {
     }()
     private var requests: [String: Task<Data?, Never>] = [:]
     private var retryAfter: [String: Date] = [:]
+    private let images = NSCache<NSString, CGImage>()
 
     init(baseURL: URL?, cache: R2ArtworkCache, session: URLSession) {
         self.baseURL = baseURL
         self.cache = cache
         self.session = session
+        images.totalCostLimit = 48 * 1024 * 1024
+    }
+
+    /// Decode on the loader actor. Returning to a screen can reuse its display-ready pixels.
+    func image(for object: R2ArtworkObject, maxPixelSize: Int?, allowsDownload: Bool) async -> CGImage? {
+        let cacheKey = "\(object.key):\(maxPixelSize ?? 0)" as NSString
+        if let image = images.object(forKey: cacheKey) { return image }
+        guard !Task.isCancelled,
+              let data = await imageData(for: object, allowsDownload: allowsDownload),
+              !Task.isCancelled else { return nil }
+        // Another view may have finished decoding the same image while awaiting the file.
+        if let image = images.object(forKey: cacheKey) { return image }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        let longestSide = max(width, height)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: min(longestSide, maxPixelSize ?? longestSide),
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        images.setObject(image, forKey: cacheKey, cost: image.bytesPerRow * image.height)
+        return image
     }
 
     func imageData(for object: R2ArtworkObject, allowsDownload: Bool) async -> Data? {

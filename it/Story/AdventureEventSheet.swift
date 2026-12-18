@@ -126,7 +126,7 @@ struct AdventureEventSheet: View {
         case .victory(let id):
             eventHero(id == 9 ? "THE DAY MOVES ON" : "VICTORY", title: id == 9 ? "森に、夕方が来た。" : "道を切りひらいた！", kind: id == 9 ? .shrine : .treasure, completed: true)
             message(id == 9 ? "繰り返していた朝が終わり、森の日が傾いた。\n港町へ続く道が、見えるようになった。" : "学んだことが、冒険の力になった。\nこの先には、何が待っているだろう。")
-            rewardBox("\(AdventureWorld.node(id)?.coins ?? 0) コイン獲得\(id == 9 ? "\n森に明日を取り戻した！" : "")")
+            rewardBox("\(store.progress.rewardCoins(for: id)) コイン · \(store.progress.rewardExperience(for: id)) EXP\(id == 9 ? "\n森に明日を取り戻した！" : "")")
             if let award = store.otomoAward { rewardBox("\(award.name)  +\(award.experience) EXP") }
             AdventurePrimaryButton(id == 9 ? "港町を目指そう" : "冒険をつづける") { close() }
         case .encounter(let id): encounterContent(AdventureWorld.node(id) ?? AdventureWorld.nodes[0])
@@ -315,7 +315,8 @@ struct AdventureEventSheet: View {
         case .monster, .boss:
             eventHero(node.kind == .boss ? "GUARDIAN OF THE FOREST" : "MONSTER ENCOUNTER", title: "\(node.name)が現れた！", kind: node.kind, nodeID: node.id)
             message(node.kind == .boss ? "森の主は、同じ朝をやり直し続けている。\n外から持ってきた言葉で、今日を届けよう。" : "正解すると攻撃、間違えると反撃。\nオトモと力を合わせて、道を切りひらこう。")
-            rewardBox("敵のHP \(node.enemyHP) · 攻撃 \(node.enemyAttack)\n勝利報酬　\(node.coins) コイン")
+            let stats = store.progress.enemyStats(for: node)
+            rewardBox("Lv.\(stats?.level ?? 1)　敵のHP \(stats?.hp ?? node.enemyHP) · 攻撃 \(stats?.attack ?? node.enemyAttack)\n勝利報酬　\(stats?.coins ?? node.coins) コイン · \(stats?.experience ?? 0) EXP")
             playerStatsSummary
             courseSummary
             AdventurePrimaryButton("クイズで戦う", symbol: "bolt.shield.fill") {
@@ -391,7 +392,7 @@ struct AdventureEventSheet: View {
 
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
-                    hpPill(node.name)
+                    hpPill("\(node.name) Lv.\(battle.levelStats?.level ?? 1)")
                     ProgressBar3(value: Double(battle.enemyHP), maxValue: Double(max(1, battle.maximumEnemyHP)),
                                  color: Color("hpMonsterColor"))
                         .frame(height: 20)
@@ -861,7 +862,7 @@ struct AdventureBattleView: View {
                 if !isCorrect { showsIncorrectTint = true }
             }
 
-            // 学習モードと同じく、敵を倒したら0.5秒後に「倒す」を出す
+            // 攻撃が当たってから撃破演出へつなぐ。
             if isCorrect, store.progress.battle?.enemyHP == 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 + feedbackDelay) {
                     AudioManager.shared.playDownSound()
@@ -869,7 +870,8 @@ struct AdventureBattleView: View {
                 }
             }
 
-            let effectDuration = isCorrect ? 1.0 + feedbackDelay : 0.5
+            let effectDuration = max(isCorrect ? 1.0 + feedbackDelay : 0.5,
+                                     otomoSkillActivation == nil ? 0 : OtomoSkillPresentation.duration + 0.1)
             DispatchQueue.main.asyncAfter(deadline: .now() + effectDuration) {
                 explanationSelection = index
                 isExplanationPresented = true
@@ -893,7 +895,7 @@ struct AdventureBattleView: View {
         // always describes the answer the player just selected.
         DispatchQueue.main.async {
             if battleEnded {
-                self.interstitial.presentAfterStoryBattle(
+                self.interstitial.presentAfterBattle(
                     isPreview: self.store.isPreview,
                     surface: "story_adventure_chapter01",
                     from: self.adPresenter.viewController
@@ -908,7 +910,7 @@ struct AdventureBattleView: View {
 
     private func preloadBattleAd() {
         guard !isFinishingBattle, store.progress.battle != nil else { return }
-        interstitial.preloadStoryBattleAd(isPreview: store.isPreview)
+        interstitial.preloadBattleAd(isPreview: store.isPreview)
     }
 
     private func battleHeader(node: AdventureNode, battle: AdventureBattle) -> some View {
@@ -962,7 +964,8 @@ struct AdventureBattleView: View {
                     lungeID: monsterLungeID,
                     isMotionEnabled: !isExplanationPresented,
                     usesPoseArtwork: true,
-                    showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0
+                    showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0,
+                    isDefeated: showsDefeatMark
                 )
                 .frame(width: isSmallDevice() ? 124 : 165, height: isSmallDevice() ? 116 : 150)
             }
@@ -981,13 +984,6 @@ struct AdventureBattleView: View {
                             startDelay: attackImpact.hitDelay,
                             isMotionEnabled: !isExplanationPresented
                         )
-                    }
-                    if showsDefeatMark {
-                        Image("倒す")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: 80)
-                            .transition(.scale.combined(with: .opacity))
                     }
                 }
                 .allowsHitTesting(false)

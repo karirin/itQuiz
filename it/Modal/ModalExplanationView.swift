@@ -33,39 +33,69 @@ struct ModalExplanationView: View {
         var bookmarkQuestion: QuizQuestion? = nil
         @ObservedObject var bookmarkStore = QuestionBookmarkStore.shared
         var isCorrect: Bool? = nil
+        var onReviewVideo: (() -> Void)? = nil
         
+        var usesPracticeStyle = false
+        var practiceCombo = 0
+
         var body: some View {
             ZStack {
+                if usesPracticeStyle, let bookmarkQuestion, let selectedAnswerIndex {
+                    PracticeExplanationCard(question: bookmarkQuestion, selectedIndex: selectedAnswerIndex,
+                                            combo: practiceCombo, onContinue: advance, onHide: hideExplanation) {
+                        bookmarkButton(for: bookmarkQuestion)
+                    }
+                } else {
+                    standardExplanation
+                }
+            }
+            .onAppear {
+                pauseTimer()
+                bookmarkStore.reloadIfUserChanged()
+            }
+        }
+
+        private func advance() {
+            generateHapticFeedback()
+            if let onContinue {
+                audioManager.playCancelSound()
+                onContinue()
+                return
+            }
+            currentQuizIndex += 1
+            isPresented = false
+            selectedAnswerIndex = nil
+            startTimer()
+            audioManager.playCancelSound()
+        }
+
+        private func hideExplanation() {
+            generateHapticFeedback()
+            userFlag = 1
+            authManager.userFlag = 1
+            if let userId = authManager.currentUserId {
+                authManager.updateUserFlag(userId: userId, userFlag: 1)
+            }
+            audioManager.playCancelSound()
+            if let onHideExplanation {
+                onHideExplanation()
+                return
+            }
+            currentQuizIndex += 1
+            selectedAnswerIndex = nil
+            startTimer()
+            showAlert = true
+            isPresented = false
+        }
+
+        private var standardExplanation: some View {
                     VStack(spacing: 15) {
                         if allowsHidingExplanation {
                             HStack{
                               Spacer()
                               VStack{
                                   
-                                  Button(action: {
-                        generateHapticFeedback()
-                                      if let onHideExplanation {
-                                          userFlag = 1
-                                          authManager.userFlag = 1
-                                          if let userId = authManager.currentUserId {
-                                              authManager.updateUserFlag(userId: userId, userFlag: 1)
-                                          }
-                                          audioManager.playCancelSound()
-                                          onHideExplanation()
-                                          return
-                                      }
-                                      currentQuizIndex += 1
-                                      selectedAnswerIndex = nil
-                                      startTimer()
-                                      audioManager.playCancelSound()
-                                      userFlag = 1
-                                      authManager.userFlag = 1
-                                      if let userId = authManager.currentUserId {
-                                          authManager.updateUserFlag(userId: userId, userFlag: 1)
-                                      }
-                                      showAlert = true
-                                      isPresented = false
-                                  }) {
+                                  Button(action: hideExplanation) {
                                       HStack{
                                           Image(systemName: "eye.slash")
                                               .foregroundColor(.black)
@@ -179,80 +209,32 @@ struct ModalExplanationView: View {
                           }
                         }
                         
-                        HStack{
-                            Spacer()
-                            Button(action: { 
-                        generateHapticFeedback()
-                                if let onContinue {
-                                    audioManager.playCancelSound()
-                                    onContinue()
-                                    return
-                                }
-                                currentQuizIndex += 1
-                                isPresented = false
-                                selectedAnswerIndex = nil
-                                startTimer()
-                                audioManager.playCancelSound()
-                            }) {
-                                HStack{
+                        if let onReviewVideo {
+                            VideoPracticeActions(continueTitle: continueTitle,
+                                                 continueIdentifier: "quiz.explanation.continue",
+                                                 onReviewVideo: onReviewVideo, onContinue: advance)
+                        } else {
+                            HStack {
+                                Spacer()
+                                Button(action: advance) {
                                     Text(continueTitle)
-                                    
+                                        .padding()
+                                        .foregroundColor(.black)
+                                        .background(Color.white)
+                                        .cornerRadius(8)
+                                        .shadow(radius: 5)
                                 }
-                                .padding()
-                                .foregroundColor(.black)
-                                .background(Color.white)
-                                .cornerRadius(8)
-                                .shadow(radius: 5)
+                                .accessibilityIdentifier("quiz.explanation.continue")
                             }
-                            .accessibilityIdentifier("quiz.explanation.continue")
                         }
-                        //                    NavigationLink("", destination: QuizManagerView(isPresenting: .constant(false)).navigationBarBackButtonHidden(true), isActive: $isContentView)
-                        
-                        //                    Button(action: { 
-//                        generateHapticFeedback()
-                        //                        authManager.updateTutorialNum(userId: authManager.currentUserId ?? "", tutorialNum: 3) { success in
-                        //                        }
-                        //                    }) {
-                        //                        HStack {
-                        //                            Image(systemName: "questionmark.circle")
-                        //                            Text("　ヘルプ　　")
-                        //                        }
-                        //                            .padding(20)
-                        //                            .foregroundColor(.black)
-                        //                            .background(Color.white)
-                        //                            .cornerRadius(8)
-                        //                            .shadow(radius: 1)
-                        //                    }
                     }
                     .padding(20)
                     .background(Color.white)
                     .cornerRadius(20)
                     .shadow(radius: 10)
                     .padding()
-                    //                .overlay(
-                    //                    // 「×」ボタンを右上に配置
-                    //                    Button(action: { 
-//                        generateHapticFeedback()
-                    //                        isPresented = false
-                    //                    }) {
-                    //                        Image(systemName: "xmark.circle.fill")
-                    //                            .resizable()
-                    //                            .frame(width: 50, height: 50)
-                    //                            .foregroundColor(.gray)
-                    //                            .background(.white)
-                    //                            .cornerRadius(30)
-                    //                            .padding()
-                    //                    }
-                    //                    .offset(x: 35, y: -35), // この値を調整してボタンを正しい位置に移動させます
-                    //                    alignment: .topTrailing // 枠の右上を基準に位置を調整します
-                    //                )
                     }
-                                    .padding()
-            }
-            .onAppear {
-                pauseTimer()  // モーダルが表示されたときにタイマーを一時停止
-                bookmarkStore.reloadIfUserChanged()
-            }
+                    .padding()
         }
 
         private func bookmarkButton(for question: QuizQuestion) -> some View {
@@ -261,11 +243,3 @@ struct ModalExplanationView: View {
             .accessibilityIdentifier("quiz.explanation.bookmark")
         }
     }
-
-//#Preview {
-////    func pauseTimer() {
-////        timer?.invalidate()
-////    }
-//
-//    ModalExplanationView(isPresented: .constant(false), selectedAnswerIndex: .constant(0), question: "ああああああああああああああああああああああああああああああああああああああああああああ", userAnswer: "ああああああああああああああああああああああああああああああああああああああああああああ", correctAnswer: "ああああああああああああああああああああああああああああああああああああああああああああ", explanation: "ああああああああああああああああああああああああああああああああああああああああああああ", currentQuizIndex: .constant(0))
-//}

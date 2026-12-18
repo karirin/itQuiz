@@ -3139,10 +3139,10 @@ choices: [
     
     private var extendedQuizList: [QuizQuestion] {
         let standardPools =
-            QuizITBasicList(isPresenting: .constant(false)).quizBeginnerList +
-            QuizITStrategyListView(isPresenting: .constant(false)).quizBeginnerList +
-            QuizITTechnologyListView(isPresenting: .constant(false)).quizBeginnerList +
-            QuizITManagementListView(isPresenting: .constant(false)).quizBeginnerList
+            ITPassportQuestionBank.basic +
+            ITPassportQuestionBank.strategy +
+            ITPassportQuestionBank.technology +
+            ITPassportQuestionBank.management
         let existingQuestions = Set(quizBeginnerList.map(\.question))
         let additionalQuestions = standardPools.filter { !existingQuestions.contains($0.question) }
         return quizBeginnerList + additionalQuestions
@@ -3174,7 +3174,7 @@ choices: [
         }
         .onAppear {
             if shuffledQuizList.isEmpty {
-                shuffledQuizList = extendedQuizList.shuffled()
+                shuffledQuizList = VideoStudyQuestions.dungeon(extendedQuizList, exam: .itPassport)
             }
         }
     }

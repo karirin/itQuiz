@@ -1,7 +1,7 @@
 """Exercise current persistence adapters with cold caches, retries and server failures.
 
 Firebase/SwiftUI are deterministic stand-ins. Real transaction bodies, queue,
-result-exit callbacks, balance callback and map appearance guard are compiled.
+dungeon reward settlement, balance callback and map appearance guard are compiled.
 """
 from pathlib import Path
 import subprocess
@@ -22,7 +22,6 @@ def declaration(source, marker):
 
 auth = (ROOT / 'Managers/AuthManager.swift').read_text()
 story = (ROOT / 'Story/StoryView.swift').read_text()
-result = (ROOT / 'Quiz/StoryQuizResultView.swift').read_text()
 swift = r'''
 import Foundation
 struct DispatchQueue {
@@ -35,9 +34,9 @@ struct DispatchQueue {
 struct Animation { static func easeInOut(duration: Double) -> Animation { Animation() } }
 func withAnimation(_ animation: Animation? = nil, _ block: () -> Void) { block() }
 enum InventoryItemType: String, Codable { case ticket; var userFieldKey: String { "ticket" } }
-struct InventoryReward: Codable, Hashable { let type: InventoryItemType; let amount: Int }
+struct InventoryReward: Codable, Hashable { let type: InventoryItemType; let amount: Int; static func merged(_ values: [Self]) -> [Self] { values } }
 enum Event { case value }
-struct Snapshot { let value: Any? }
+struct Snapshot { let value: Any?; func exists() -> Bool { value != nil } }
 final class MutableData { var value: Any?; init(_ value: Any?) { self.value = value } }
 struct TransactionResult {
     let success: Bool
@@ -82,7 +81,7 @@ final class DatabaseReference {
     }
     func runTransactionBlock(_ block: @escaping (MutableData) -> TransactionResult,
                             andCompletionBlock completion: @escaping (Error?, Bool, Snapshot?) -> Void,
-                            withLocalEvents: Bool) {
+                            withLocalEvents: Bool = false) {
         precondition(!withLocalEvents, "Speculative transaction events must stay hidden")
         let db = Database.shared; db.transactions += 1
         // Production seeding must survive a missing local cache.
@@ -112,6 +111,7 @@ final class GuildManager {
 }
 '''
 swift += (ROOT / 'Quiz/OtomoProgress.swift').read_text()
+swift += (ROOT / 'Quiz/QuizQuestion.swift').read_text()
 swift += (ROOT / 'Quiz/ProgressionReward.swift').read_text()
 swift += declaration(auth, 'struct Avatar:') + '\n'
 swift += r'''
@@ -122,6 +122,7 @@ final class AuthManager {
     var experience = 0, level = 1, money = 0
     var coinBalanceError: String?
     var levelUpEvent: ProgressionLevelUp?
+    var recentQuizRewardChanges: [QuizRewardExperienceChange] = []
     var publishedProgressionRewards = Set<String>()
     var titles: [String] = []
     var tickets = 0
@@ -132,51 +133,23 @@ final class AuthManager {
     func publishOtomoExperience(for award: OtomoExperienceAward, in data: [String: Any], userID: String) {
         publishedOtomoAwards.append(award)
     }
-    func recordDungeonStep(position: Int) {}
+    func recordDungeonStep(position: Int, advanced: Bool = false) {}
 '''
 for marker in ['func enqueueQuizReward(', 'private func submitProgressionReward(',
                'func commitProgressionReward(', 'func consumeLevelUpEvent()',
-               'func addExperience(', 'func addMoney(', 'func fetchCoinBalance(', 'func getUserMoney(']:
+               'func addExperience(', 'func addMoney(', 'func fetchCoinBalance(', 'func getUserMoney(',
+               'func grantRewardBundle(', 'private func firebaseSafeKey(']:
     swift += declaration(auth, marker).replace('private func', 'func') + '\n'
 swift += r'''
 }
 final class Progress {
     struct Constants { static let finalFloor = 300 }
-    var userPosition = 2
-    var stamina = 100
-    var shields = 0
-    var hasDefeatShield: Bool { shields > 0 }
     let authManager: AuthManager
     let dbRef = Database.shared.reference()
     init(auth: AuthManager) { authManager = auth }
-    func refreshRecoveryCountdown() {}
-    func consumeDefeatShield() -> Bool {
-        guard shields > 0 else { return false }; shields -= 1; return true
-    }
 '''
-for marker in ['var dungeonStaminaCost:', 'func settleDungeonBattle(']:
+for marker in ['var dungeonStaminaCost:', 'func commitDungeonSettlement(']:
     swift += declaration(story, marker) + '\n'
-swift += r'''
-}
-final class Connectivity { var isConnected = true }
-struct Audio { func playCancelSound() {} }
-final class ResultProbe {
-    var hasSettledBattle = false, isSettlingBattle = false, isHandlingResultExit = false
-    var isPresenting = true, victoryFlag = true, isUserStoryFlag = false
-    var shouldRequestReviewAfterCelebration = false
-    var settlementID = UUID().uuidString
-    var battleStartPosition = 2
-    var battleUserID: String?
-    var authManager: AuthManager { viewModel.authManager }
-    var settlementError: String?
-    let viewModel: Progress
-    let connectivity = Connectivity()
-    let audioManager = Audio()
-    init(_ model: Progress) { viewModel = model; battleUserID = model.authManager.currentUserId }
-'''
-for marker in ['private func settleBattleIfNeeded()', 'private func finishResultExit()',
-               'private func handleResultExit(action _: String)']:
-    swift += declaration(result, marker).replace('private func', 'func') + '\n'
 swift += r'''
 }
 final class MapAuth { func startDungeonBattlePlayerPreload() {} }
@@ -190,11 +163,18 @@ final class MapProbe {
     let authManager = MapAuth(), viewModel = MapModel()
     func appear() {
 '''
-# Both battle surfaces must pass their entry-time position through to the result.
+# Both battles persist the original encounter's position when they complete.
 for name in ["StoryQuizView", "StoryUserQuizView"]:
     battle = (ROOT / "Quiz" / (name + ".swift")).read_text()
-    assert "if battleStartPosition == nil { battleStartPosition = viewModel.userPosition }" in battle
-    assert "battleStartPosition: battleStartPosition" in battle
+    finish = declaration(battle, "private func finishBattle()")
+    assert "let position = battleStartPosition" in finish
+    assert "queueBattleResult(" in finish and "from: position" in finish
+    assert finish.index("queueBattleResult(") < finish.index("showCompletionMessage = true")
+result = (ROOT / "Quiz/StoryQuizResultView.swift").read_text()
+assert "settleDungeonBattle" not in result
+sync = (ROOT / "Quiz/LearningSyncCoordinator.swift").read_text()
+assert sync.index("commitDungeonSettlement(reward)") < sync.index("commitProgressionReward(reward)")
+assert sync.index("if dungeonReceipt == .superseded") < sync.index("commitProgressionReward(reward)")
 
 appearance = declaration(story, '.onAppear {\n                    isDungeonVisible = true')
 swift += appearance[appearance.index('{') + 1:appearance.index('let userDefaults')]
@@ -273,7 +253,7 @@ let starter = try! JSONDecoder().decode(Avatar.self, from: Data(legacyAvatar.utf
 check(starter.otomoProgress.level == 1 && starter.effectiveHealth == 20 && starter.count == 2,
       "old cached avatars start at level one with their original stats")
 let otomo = OtomoExperienceAward(name: "ネッキー", experience: 10)!
-let queued = reward("queued", xp: 20, coins: 30, otomoAward: otomo)
+let queued = reward("quiz-queued", xp: 20, coins: 30, otomoAward: otomo)
 db.values[userPath]?["avatars"] = [
     "original": ["name": "ネッキー", "usedFlag": 0, "otomoExperience": 95],
     "duplicate": ["name": "ネッキー", "usedFlag": 0, "count": 3],
@@ -281,14 +261,21 @@ db.values[userPath]?["avatars"] = [
 ]
 check(ProgressionRewardOutbox.enqueue(queued, defaults: defaults), "offline enqueue succeeds")
 check(ProgressionRewardOutbox.enqueue(queued, defaults: defaults), "duplicate enqueue succeeds")
-check(!ProgressionRewardOutbox.enqueue(reward("queued", xp: 99), defaults: defaults), "cannot alter an in-flight reward")
+check(!ProgressionRewardOutbox.enqueue(reward("quiz-queued", xp: 99), defaults: defaults), "cannot alter an in-flight reward")
 let relaunched = UserDefaults(suiteName: suite)!
 check(ProgressionRewardOutbox.pending(userID: uid, defaults: relaunched) == [queued], "restart retains exact pending reward")
 check(ProgressionRewardOutbox.pending(userID: "other", defaults: relaunched).isEmpty, "accounts never share rewards")
+let startingPlayerExperience = state(userPath, "experience")
 check(commit(queued), "reconnected upload succeeds")
 let coinsOnce = auth.money
 check(commit(queued), "lost acknowledgement retries safely")
 check(auth.money == coinsOnce, "lost acknowledgement cannot double award")
+check(auth.recentQuizRewardChanges.count == 1, "a replay cannot repeat the quiz experience change")
+let growth = auth.recentQuizRewardChanges.first
+check(growth?.id == queued.id && growth?.previousExperience == startingPlayerExperience
+    && growth?.currentExperience == auth.experience, "quiz receipt records the exact player progress")
+check(growth?.previousOtomoExperience == 95 && growth?.currentOtomoExperience == 105,
+      "quiz receipt records the participating companion's progress across the level boundary")
 let owned = db.values[userPath]?["avatars"] as! [String: [String: Any]]
 check(owned["original"]?["otomoExperience"] as? Int == 105 && owned["duplicate"]?["otomoExperience"] as? Int == 105,
       "replayed XP applies once to the participating companion, including legacy duplicate rows")
@@ -304,9 +291,13 @@ check(OtomoProgress(experience: 99).level == 1 && OtomoProgress(experience: 100)
       "first level requires 100 XP")
 let maxAward = OtomoExperienceAward(name: "ネッキー", experience: OtomoProgress.maximumExperience)!
 check(commit(reward("maximum", otomoAward: maxAward)), "maximum growth commits")
-let capped = (db.values[userPath]?["avatars"] as? [String: [String: Any]])?["original"]?["otomoExperience"] as? Int
+let capped = (db.values[userPath]?["avatars"] as? [String: [String: Any]])?["original"]?["otomoGrowthExperience"] as? Int
 check(capped == OtomoProgress.maximumExperience && OtomoProgress(experience: capped ?? 0).level == 50,
       "XP and level stop at the cap")
+let legacyQuiz = reward("quiz-legacy", xp: 20, otomoAward: otomo)
+let legacyReceipt = QuizRewardExperienceChange(reward: legacyQuiz, receipt: ["previousLevel": 1, "level": 2])
+check(legacyReceipt.currentExperience == nil && legacyReceipt.currentOtomoExperience == nil,
+      "old quiz receipts fall back to the current profile")
 ProgressionRewardOutbox.acknowledge(queued, defaults: relaunched)
 check(ProgressionRewardOutbox.pending(userID: uid, defaults: defaults).isEmpty, "only success removes pending reward")
 defaults.removePersistentDomain(forName: suite)
@@ -331,74 +322,84 @@ for failure in ["none", "missing", "denied", "timeout"] {
     check(succeeded == (failure == "none"), "balance result distinguishes failure: " + failure)
 }
 db.missingRead = false; db.cancelReads = false; db.stallReads = false
-// Failed progress keeps result open; retry uses same ID and successful double taps settle once.
-db.reset(["position": 2, "stamina": 100], path: storyPath)
-let model = Progress(auth: auth); let screen = ResultProbe(model)
-db.failWrites = true
-screen.handleResultExit(action: "back")
-check(screen.isPresenting && screen.isSettlingBattle, "result stays open while saving")
-screen.handleResultExit(action: "back")
-check(db.transactions == 1, "double tap cannot start another settlement")
-db.drain()
-check(screen.isPresenting && !screen.hasSettledBattle && !screen.isHandlingResultExit,
-      "failure preserves result and unlocks retry")
-check(screen.settlementError != nil && model.userPosition == 2 && model.stamina == 100,
-      "failure reports error without speculative progress")
-db.failWrites = false
-screen.finishResultExit(); db.drain()
-check(!screen.isPresenting && screen.hasSettledBattle && model.userPosition == 3 && model.stamina == 90,
-      "retry commits progress then closes")
-screen.finishResultExit(); db.drain()
-check(model.stamina == 90 && model.userPosition == 3, "repeated exit does not settle twice")
-// Timeout followed by a late server commit and retry cannot charge twice.
-db.reset(["position": 2, "stamina": 100], path: storyPath)
-let lost = ResultProbe(Progress(auth: auth)); lost.finishResultExit()
-DispatchQueue.fireTimeouts()
-check(lost.isPresenting && !lost.isSettlingBattle && lost.settlementError != nil, "timeout keeps result retryable")
-db.drain() // original server commit occurs after UI timed out
-lost.finishResultExit(); db.drain()
-check(!lost.isPresenting && lost.viewModel.userPosition == 3 && lost.viewModel.stamina == 90,
-      "same receipt recovers a lost acknowledgement once")
-for scenario in ["defeat", "shield", "rival", "offline", "final", "insufficient"] {
-    let position = scenario == "final" ? 300 : 2
-    let stamina = scenario == "insufficient" ? 9 : 100
-    db.reset(["position": position, "stamina": stamina], path: storyPath)
-    let m = Progress(auth: auth); m.userPosition = position; m.stamina = stamina
-    let r = ResultProbe(m); r.battleStartPosition = position
-    r.victoryFlag = scenario != "defeat" && scenario != "shield"
-    r.isUserStoryFlag = scenario == "rival"
-    if scenario == "shield" { m.shields = 2 }
-    if scenario == "offline" { r.connectivity.isConnected = false }
-    r.finishResultExit(); db.drain()
-    if scenario == "offline" || scenario == "insufficient" {
-        check(r.isPresenting && !r.hasSettledBattle && r.settlementError != nil, "blocked settlement stays retryable: " + scenario)
-    } else {
-        check(!r.isPresenting, "settlement closes on success: " + scenario)
-        check(m.stamina == (scenario == "defeat" ? 90 : 100), "correct settlement cost: " + scenario)
-        if scenario == "shield" { check(m.shields == 1, "shield consumed only on confirmed save") }
-    }
+// A durable dungeon result can retry either transaction after a restart.
+let model = Progress(auth: auth)
+func dungeonReward(_ id: String, kind: DungeonRewardSettlement.Kind, at position: Int = 2,
+                   cost: Int = 10, coins: Int = 10, supply: Bool = false) -> ProgressionReward {
+    let dungeon = DungeonRewardSettlement(kind: kind, expectedPosition: position, staminaCost: cost)
+    return ProgressionReward(id: id, userID: uid, experience: 0, coins: coins,
+                             items: supply ? [.init(type: .ticket, amount: 1)] : [], dungeon: dungeon)!
 }
-// An old battle cannot save into a newly signed-in account.
+func settle(_ reward: ProgressionReward) -> DungeonSettlementMutation.Receipt? {
+    var receipt: DungeonSettlementMutation.Receipt?
+    model.commitDungeonSettlement(reward) { receipt = $0 }; db.drain()
+    return receipt
+}
 db.reset(["position": 2, "stamina": 100], path: storyPath)
-let accountScreen = ResultProbe(Progress(auth: auth))
+let chest = dungeonReward("treasure-one", kind: .treasure, coins: 0, supply: true)
+check(ProgressionRewardOutbox.enqueue(chest), "treasure stored before moving")
+db.failWrites = true
+check(settle(chest) == nil && state(storyPath, "position") == 2, "failed move leaves chest reachable")
+db.failWrites = false
+check(settle(chest) == .applied && state(storyPath, "position") == 3 &&
+      state(storyPath, "stamina") == 90, "reconnected move commits once")
+db.failWrites = true
+let ticketsBefore = auth.tickets
+check(!commit(chest), "inventory write can fail after position is committed")
+check(ProgressionRewardOutbox.pending(userID: uid) == [chest], "pending award survives separate write failure")
+db.failWrites = false
+let restored = ProgressionRewardOutbox.pending(userID: uid)[0]
+check(settle(restored) == .applied && commit(restored), "the same receipt can resume and grant the missing item")
+check(settle(restored) == .applied && commit(restored), "repeat after a lost acknowledgement succeeds")
+check(state(storyPath, "stamina") == 90 && auth.tickets == ticketsBefore + 1, "replay cannot charge or grant twice")
+ProgressionRewardOutbox.acknowledge(restored)
+let stale = dungeonReward("quiz-stale", kind: .victory)
+check(settle(stale) == .superseded && settle(stale) == .superseded, "another device's move suppresses rewards on every retry")
+check(state(storyPath, "position") == 3 && state(storyPath, "stamina") == 90, "a stale result does not affect progress")
+
+for (name, kind, position, stamina, cost, expectedPosition, expectedStamina) in [
+    ("victory", DungeonRewardSettlement.Kind.victory, 2, 100, 10, 3, 90),
+    ("defeat", .defeat, 2, 100, 10, 2, 90),
+    ("shield", .defeat, 2, 100, 0, 2, 100),
+    ("rival", .victory, 2, 100, 0, 3, 100),
+    ("final", .victory, 300, 100, 10, 300, 100)
+] {
+    db.reset(["position": position, "stamina": stamina], path: storyPath)
+    let battle = dungeonReward("quiz-" + name, kind: kind, at: position, cost: cost)
+    check(settle(battle) == .applied && settle(battle) == .applied, name + " retries use the same receipt")
+    check(state(storyPath, "position") == expectedPosition && state(storyPath, "stamina") == expectedStamina,
+          name + " advances and charges correctly")
+}
+db.reset(["position": 2, "stamina": 9], path: storyPath)
+let insufficient = dungeonReward("insufficient", kind: .victory)
+check(settle(insufficient) == nil && state(storyPath, "position") == 2, "insufficient stamina is retryable")
+db.values[storyPath]?["stamina"] = 10
+check(settle(insufficient) == .applied && state(storyPath, "stamina") == 0, "recovered stamina releases the queued battle")
+
+db.reset(["position": 2, "stamina": 100], path: storyPath)
+let accountBattle = dungeonReward("quiz-account", kind: .victory)
+var returned: DungeonSettlementMutation.Receipt?
+model.commitDungeonSettlement(accountBattle) { returned = $0 }
 auth.currentUserId = "new-account"
-accountScreen.finishResultExit(); db.drain()
-check(accountScreen.isPresenting && accountScreen.settlementError != nil && db.transactions == 0,
-      "account switch blocks old battle settlement")
+db.drain()
+check(returned == nil && state(storyPath, "position") == 2, "account switches reject the stale transaction")
 auth.currentUserId = uid
-accountScreen.finishResultExit(); db.drain()
-check(!accountScreen.isPresenting && accountScreen.viewModel.userPosition == 3,
-      "original account can retry its result")
-// Another device advancing the battle's original tile cannot make this result skip the next tile.
-db.reset(["position": 3, "stamina": 90], path: storyPath)
-let remoteAdvanced = ResultProbe(Progress(auth: auth))
-remoteAdvanced.battleStartPosition = 2
-remoteAdvanced.viewModel.userPosition = 3
-remoteAdvanced.viewModel.stamina = 90
-remoteAdvanced.finishResultExit(); db.drain()
-check(!remoteAdvanced.isPresenting && remoteAdvanced.viewModel.userPosition == 3,
-      "another device's advance cannot cause an extra tile skip")
-check(remoteAdvanced.viewModel.stamina == 90, "already advanced tile cannot charge stamina again")
+check(settle(accountBattle) == .applied, "original account can retry its result")
+
+let win = DungeonRivalRating.updates(battleID: "one", userID: uid, rivalID: "other", victory: true)
+let loss = DungeonRivalRating.updates(battleID: "two", userID: uid, rivalID: "other", victory: false)
+check(win.count == 2 && win.values.reduce(0, +) == 0 && loss.count == 2 && loss.values.reduce(0, +) == 0,
+      "one atomic update records both sides")
+var ledger = win.merging(loss) { _, new in new }
+ledger.merge(win) { _, new in new }
+let changes = Dictionary(uniqueKeysWithValues: ledger.compactMap { key, value -> (String, Int)? in
+    guard key.hasPrefix("users/" + uid + "/"), let id = key.split(separator: "/").last else { return nil }
+    return (String(id), value)
+})
+let rating = DungeonRivalRating.rating(in: ["rankMatchPoint": 195, "rank": 2, DungeonRivalRating.resultsKey: changes])
+check(rating.points == 195 && rating.rank == 2, "replays do not duplicate points and independent matches accumulate")
+let rankUp = DungeonRivalRating.rating(in: ["rankMatchPoint": 195, "rank": 2, DungeonRivalRating.resultsKey: ["one": 10]])
+check(rankUp.points == 205 && rankUp.rank == 3, "existing rank baseline survives the point threshold")
 // Re-entering a retained map starts exactly one recovery timer.
 let map = MapProbe(); map.appear(); map.appear()
 check(map.viewModel.starts == 1 && map.viewModel.active, "reappearance does not create duplicate timer")
@@ -406,6 +407,35 @@ map.viewModel.active = false; map.appear()
 check(map.viewModel.starts == 2 && map.viewModel.active, "return after disappear resumes recovery")
 check(ProgressionReward(id: "bad/key", userID: uid, experience: 1, coins: 1) == nil, "invalid Firebase key rejected")
 check(ProgressionReward(id: "bad", userID: uid, experience: -1, coins: 1) == nil, "negative XP rejected")
+// Story coin and user EXP rewards must commit atomically and survive lost acknowledgements.
+db.reset(["level": 1, "experience": 90, "userMoney": 100], path: userPath)
+var storyPaid = false
+let storyTitleCount = auth.titles.count
+let storyGuildXP = GuildManager.shared.xp
+auth.grantRewardBundle(idempotencyKey: "story-level-reward", coinAmount: 60, itemRewards: [], experienceAmount: 220) { storyPaid = $0 }
+db.drain()
+check(storyPaid && state(userPath, "level") == 3 && state(userPath, "experience") == 10
+      && state(userPath, "userMoney") == 160, "story EXP and coins commit in one transaction")
+check(auth.levelUpEvent?.previousLevel == 1 && auth.levelUpEvent?.level == 3
+      && auth.titles.count == storyTitleCount + 1 && GuildManager.shared.xp == storyGuildXP + 220,
+      "story level-up retains the existing notice, title and guild EXP")
+auth.grantRewardBundle(idempotencyKey: "story-level-reward", coinAmount: 999, itemRewards: [], experienceAmount: 999) { storyPaid = $0 }
+db.drain()
+check(storyPaid && state(userPath, "experience") == 10 && state(userPath, "userMoney") == 160,
+      "a lost acknowledgement cannot double the story EXP or coins")
+check(auth.titles.count == storyTitleCount + 1 && GuildManager.shared.xp == storyGuildXP + 220,
+      "story receipt replay cannot repeat the title or guild EXP")
+db.failWrites = true
+var failedStory = true
+auth.grantRewardBundle(idempotencyKey: "story-level-retry", coinAmount: 40, itemRewards: [], experienceAmount: 20) { failedStory = $0 }
+db.drain()
+check(!failedStory && state(userPath, "experience") == 10 && state(userPath, "userMoney") == 160,
+      "failed story settlement must not partially award EXP")
+db.failWrites = false
+auth.grantRewardBundle(idempotencyKey: "story-level-retry", coinAmount: 40, itemRewards: [], experienceAmount: 20) { failedStory = $0 }
+db.drain()
+check(failedStory && state(userPath, "experience") == 30 && state(userPath, "userMoney") == 200,
+      "reconnection releases the same saved story reward once")
 UserDefaults.standard.removeObject(forKey: "progressionRewards.v1." + uid)
 print("Progression persistence: \(checks) checks passed (Release stamina/coin rules)")
 '''

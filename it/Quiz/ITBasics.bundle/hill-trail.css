@@ -1,0 +1,171 @@
+.homeCourse #lime-first-course .tiles{padding:7.7cqw 0 5.4cqw}
+.homeCourse #lime-first-course .pathStep{height:19.7cqw;--shift:7.7cqw}
+.homeCourse #lime-first-course .pathStep:nth-last-child(even){--shift:-7.7cqw}
+.homeCourse #lime-first-course .pathStep:before{display:none}
+.homeCourse #lime-first-course .flag{background:linear-gradient(#fffff5,#fff7dc);border:1px solid #fffdeb;border-radius:3.25cqw;box-shadow:0 .65cqw 0 #bf9858,0 1.45cqw 1.5cqw #31481150;max-width:42cqw;padding:1.45cqw 2.4cqw;right:calc(50% + 5.6cqw);font-size:3.47cqw;letter-spacing:-.025em;line-height:1.33;color:#263e34;text-align:right}
+.homeCourse #lime-first-course .pathStep:nth-last-child(even) .flag{right:auto;left:calc(50% + 5.6cqw);text-align:left}
+.homeCourse #lime-first-course .flag small{color:#317668;font-size:max(10px,2.83cqw);line-height:1.26;margin-bottom:.5cqw}
+.homeCourse #lime-first-course .tile[aria-pressed=true] .flag{background:linear-gradient(#fffcdf,#ffefaf);box-shadow:0 0 0 .55cqw #ffb520,0 1cqw 0 #bc7927,0 2cqw 1.5cqw #5c491d52;border-color:#fffed6}
+.homeCourse #lime-first-course .tile[aria-pressed=true] small{color:#9e4c11}
+.homeCourse #lime-first-course .rider{width:19cqw;height:19cqw;bottom:1.3cqw}
+.homeCourse #lime-first-course :is(.mapBoss,.mapEnemy,.bchest)~.rider{width:11cqw;height:11cqw;left:calc(50% - 5.5cqw + var(--shift)*.96)}
+.homeCourse #lime-first-course .disk,.homeCourse #lime-first-course .locked .disk{width:16.8cqw;height:6.15cqw;border:.47cqw solid #fff2bf;box-shadow:inset 0 0 0 .5cqw #a1996d,0 .66cqw 0 #a98a58,0 1.2cqw 0 #735d37,0 1.7cqw 1.5cqw .25cqw #3f4e18ae}
+.homeCourse #lime-first-course .locked .disk{background:linear-gradient(#a6b6ad,#fffce3,#c8cbb4)}
+.homeCourse #lime-first-course .tile[aria-pressed=true] .disk{width:22cqw;height:7.3cqw;border:.6cqw solid #fffec9;background:linear-gradient(#69922a,#d3e64b,#96bc2a);box-shadow:inset 0 0 0 .65cqw #ffdb40,0 0 0 .61cqw #ffca23,0 0 3cqw 1cqw #fff465,0 1.25cqw .6cqw #4e6325}
+/* The PNG includes a transparent halo. The vector version fills its viewBox. */
+.homeCourse #lime-first-course .disk img.bchest{width:22cqw;bottom:.35cqw}
+.homeCourse #lime-first-course .disk svg.bchest{width:11cqw;bottom:1.25cqw}
+.homeCourse #lime-first-course .disk>.lglyph{width:5.3cqw;height:5.3cqw;bottom:.45cqw;right:-1.4cqw;padding:1.15cqw;background:#475a50;box-shadow:0 0 0 .3cqw #fff4cf,0 .5cqw .6cqw #353e2477}
+.homeCourse #lime-first-course .tile:nth-last-child(odd) .disk>.lglyph{right:auto;left:-1.4cqw}
+.homeCourse body #lime-first-course .lview:not(:has(#dns-motion)){
+  padding-top:var(--top);padding-bottom:var(--bottom);min-height:100svh
+}
+.homeCourse.onHills body{
+  background:var(--hills) center top/var(--scenery-width,100%) var(--scenery-height,100svh) no-repeat;
+  height:100svh;overflow:hidden
+}
+/* Trim the painted borders without moving the horizon or the lesson path. */
+.homeCourse.onHills body:has(.windmillWeather:is([data-theme=newYear],[data-theme=summer])){
+  --scenery-width:106%
+}
+.homeCourse.onHills body:has(.seasonWeather[data-landscape=forest]:not([data-theme=summer])){
+  --scenery-width:110%
+}
+.homeCourse.onHills body:has(.seasonWeather[data-landscape=forest]:is([data-theme=christmas],[data-theme=halloween],[data-theme=summerFestival],[data-theme=autumn])){
+  --scenery-width:116%
+}
+.homeCourse.onHills #lime-first-course{background:transparent}
+.homeCourse #lime-first-course .homeScene{height:100svh}
+.homeCourse #lime-first-course .pathScroll{
+  top:30.7%;bottom:calc(75px + var(--bottom));overflow-x:hidden;scroll-padding:0;
+  mask-image:linear-gradient(transparent,#000 3%,#000 94%,transparent)
+}
+.homeCourse #lime-first-course .hillRoad{position:absolute;top:0;left:0;width:100%;z-index:-1;pointer-events:none}
+.homeCourse .distantBend{opacity:.26}
+.homeCourse #lime-first-course .pathHead{padding:6px 12px;gap:5px;align-items:flex-start}
+.homeCourse #lime-first-course .mapTitle .homeBack,
+.homeCourse #lime-first-course .areaPicker,
+.homeCourse #lime-first-course .launch .homeBack{
+  display:flex;align-items:center;gap:4px;background:linear-gradient(145deg,#fffffafa,#fff8e7ee);
+  border:1.5px solid #fffdf5;border-radius:20px;box-shadow:0 3px 10px #173d6240;
+  color:#173c37;backdrop-filter:blur(8px)
+}
+.homeCourse #lime-first-course .homeBack{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center}
+.homeCourse #lime-first-course .homeBack svg{width:22px;height:22px}
+.homeCourse #lime-first-course .mapNavigation{display:grid;justify-items:start;gap:12px}
+.homeCourse #lime-first-course .mapTitle{display:flex;align-items:center;gap:10px}
+.homeCourse #lime-first-course .mapTitle .homeBack{border-radius:50%;box-shadow:0 3px #af8b58}
+.homeCourse #lime-first-course .mapTitle h2{
+  font-size:clamp(16px,5.4cqw,22px);color:white;text-shadow:0 2px 4px #000c
+}
+.homeCourse #lime-first-course .areaPicker{
+  gap:10px;padding:0 12px;font-size:15px;font-weight:800;border-radius:15px;box-shadow:0 3px #be9146
+}
+.homeCourse #lime-first-course .areaPicker svg:last-child{width:16px;height:16px}
+.homeCourse #lime-first-course .directoryHead{align-items:center;padding-inline:12px}
+.homeCourse #lime-first-course .directoryHead h2{font-size:18px}
+.homeCourse #lime-first-course .pathHead .staminaBadge svg{width:18px;height:20px}
+.homeCourse #lime-first-course .lview>.launch{
+  display:grid;grid-template-columns:50px 1fr;column-gap:12px;padding:7px 12px 14px
+}
+.homeCourse #lime-first-course .launch .homeBack{width:50px;height:49px;border-radius:15px;box-shadow:0 4px #af8b58}
+.homeCourse #lime-first-course .launch .lprimary{background:linear-gradient(#488f83,#2a756b);box-shadow:0 4px #174c45;font-weight:850}
+.homeCourse #lime-first-course .launch>span{font-size:clamp(12px,3.5cqw,16px)}
+.homeCourse #lime-first-course .flag{overflow-wrap:anywhere}
+.homeCourse #lime-first-course .flag>span{font-size:clamp(3.05cqw,36.6cqw / var(--title-units,1),3.47cqw)}
+.homeCourse #lime-first-course :is(.mapBoss,.mapEnemy){width:15.4cqw;height:15.4cqw;bottom:1.5cqw}
+.homeCourse #lime-first-course .disk .bchest{height:auto;object-fit:contain}
+.homeCourse #lime-first-course .tile.locked .disk>span:first-child{font-size:0}
+.homeCourse #lime-first-course .tile.locked .disk>span:first-child svg{width:17px;height:17px}
+.homeCourse #lime-first-course .pathStep .disk:after{
+  content:"";position:absolute;inset:auto -4px -7px;height:10px;
+  background:linear-gradient(90deg,#699231,#fff693 9%,transparent 15% 83%,#92ac31 94%,#639125);
+  clip-path:polygon(0 20%,5% 60%,7% 0,9% 65%,14% 45%,20% 95%,80% 100%,88% 25%,91% 57%,97% 0,96% 57%,100% 30%,96% 100%,5% 100%)
+}
+#lime-first-course .mapFlight .departingMap{position:absolute;inset:0;background:center/cover no-repeat}
+#lime-first-course .mapFlight{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden}
+.mapFlight i,.mapFlight span{display:block;position:absolute;left:0;top:0}
+.mapFlight i{width:100px;height:100px;margin:-50px;background:var(--pet) center/contain no-repeat;filter:drop-shadow(0 3px 9px #ffdf60)}
+.mapFlight span{width:18px;height:23px;margin:-10px;background:#fffbbb;clip-path:polygon(50% 0,63% 38%,100% 50%,63% 62%,50% 100%,37% 62%,0 50%,37% 38%)}
+.mapFlight span:nth-child(odd){background:#ffca31}
+.homeCourse #lime-screen:has(.homeScene) .lessonEntrance .token{background:var(--pet) center/contain no-repeat;box-shadow:none}
+@media(max-width:360px){
+ .homeCourse #lime-first-course .pathStep{height:72px}
+ .homeCourse #lime-first-course .pathHead .staminaBadge{font-size:12px;padding-inline:6px}
+}
+
+/* Behind the trail and its controls, in both the home and course views. */
+.homeCourse #lime-first-course .homeScene{position:relative}
+:is(.windmillWeather,.seasonWeather){
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;
+  --flake:#fffbbc;
+}
+:is(.windmillWeather,.seasonWeather) .hillMotion{position:absolute;inset:0;width:100%;height:100%}
+html:not(.homeCourse) .land .hillMotion{object-fit:cover}
+:is(.windmillWeather,.seasonWeather)[data-theme=spring]{--flake:#ffb5ce}
+:is(.windmillWeather,.seasonWeather)[data-theme=autumn]{--flake:#c74a12}
+:is(.windmillWeather,.seasonWeather):is([data-theme=winter],[data-theme=newYear],[data-theme=christmas]){--flake:white}
+:is(.windmillWeather,.seasonWeather)[data-theme=halloween]{--flake:#ff931e}
+:is(.windmillWeather,.seasonWeather)[data-theme=summerFestival]{--flake:#ffd765}
+:is(.windmillWeather,.seasonWeather):is([data-landscape=library],[data-landscape=workshop],[data-landscape=kingdom],[data-landscape=mine]):is([data-theme=newYear],[data-theme=halloween]) i{display:none}
+:is(.windmillWeather,.seasonWeather) i{
+  position:absolute;top:-3%;width:var(--size);height:var(--size);border-radius:50%;
+  background:var(--flake);box-shadow:0 0 4px #fff9;
+  animation:hillDrift linear infinite
+}
+:is(.windmillWeather,.seasonWeather):is([data-theme=spring],[data-theme=autumn],[data-theme=halloween]) i{
+  height:calc(var(--size)*1.6);border-radius:90% 12% 80% 15%;box-shadow:inset 1px 1px 2px #fff9
+}
+:is(.windmillWeather,.seasonWeather):is([data-theme=summer],[data-theme=summerFestival]) i{
+  animation-direction:reverse;box-shadow:0 0 6px 2px var(--flake)
+}
+@media(prefers-reduced-motion:reduce){
+  .seasonWeather i{animation-play-state:paused}
+}
+@keyframes hillDrift{
+  0%{transform:translateY(0);opacity:0}
+  20%{transform:translate(4vw,21svh) rotate(80deg);opacity:.82}
+  50%{transform:translate(-2vw,53svh) rotate(190deg);opacity:.55}
+  80%{transform:translate(3vw,85svh) rotate(280deg);opacity:.8}
+  100%{transform:translateY(106svh) rotate(360deg);opacity:0}
+}
+
+/* Leave room above the trail for the full party, including at scrollTop 0. */
+.homeCourse #lime-first-course .pathScroll:has(.bossParty){
+  top:0;--trail-start:calc(30.7svh + 32cqw);
+  mask-image:linear-gradient(#000 96%,transparent)
+}
+/* The two spacer rows above a final boss already provide room for its artwork. */
+.homeCourse #lime-first-course .pathScroll:has(.tiles > .bossSpace:first-child){
+  --trail-start:calc(30.7svh - 6.6cqw)
+}
+.homeCourse #lime-first-course .pathScroll:has(.bossParty) .tiles{margin-top:var(--trail-start)}
+.homeCourse #lime-first-course .pathScroll:has(.bossParty) .hillRoad{top:var(--trail-start)}
+#lime-first-course .bossSpace{pointer-events:none;visibility:hidden}
+#lime-first-course .bossParty{z-index:2;--u:min(1cqw,4.4px)}
+#lime-first-course .bossParty:before{display:none}
+#lime-first-course .pathStep.tile.bossParty .disk{
+  left:0;top:calc(-6 * var(--u));width:calc(50 * var(--u));height:calc(8.5 * var(--u));
+  background:radial-gradient(#fffba1,#ffc32a 45%,#ea7925);border:3px solid #fff4a2;
+  box-shadow:0 4px #dd8831,0 8px #995020,0 11px 6px #34261677,0 0 21px #fffca9
+}
+#lime-first-course .bossParty .disk:before{
+  content:"✦";position:absolute;bottom:0;width:100%;height:calc(46 * var(--u));text-align:left;
+  background:radial-gradient(ellipse at 50% 73%,#fffce9 6%,#ffef7199 34%,transparent 67%);
+  color:#fffbe0;font-size:calc(6 * var(--u));line-height:1;
+  text-shadow:5cqw 14cqw #ffea62,38cqw 6cqw white,44cqw 21cqw #ffee7e,12cqw 3cqw white
+}
+#lime-first-course .bossParty .mapBoss{width:calc(44 * var(--u));height:calc(44 * var(--u));bottom:4px}
+#lime-first-course .tile.bossParty .disk>.lglyph{left:50%;transform:translateX(-50%);bottom:4px;z-index:2}
+#lime-first-course .bossParty .mapBoss~.rider{left:-40%;bottom:-6px;width:calc(12 * var(--u));height:calc(12 * var(--u))}
+#lime-first-course .pathStep.tile.bossParty .flag{
+  top:calc(50% - 3 * var(--u));left:50%;right:auto;transform:translateX(-50%);max-width:none;
+  display:flex;align-items:center;gap:8px;white-space:nowrap;padding:5px 12px 5px 5px;z-index:3;
+  background:#452841;color:white;border:2px solid #ffe18f;box-shadow:0 3px #78462a;font-size:clamp(14px,4.3cqw,17px)
+}
+#lime-first-course .tile.bossParty .flag small{
+  background:linear-gradient(#ef6141,#bd2322);border:1.5px solid #ffdd85;border-radius:15px;
+  color:white;padding:3px 12px;font-size:clamp(11px,3.3cqw,13px);font-weight:900;margin:0
+}
+#lime-first-course .bossParty em{font:inherit;font-size:11px;color:#ffdf97}
+#lime-first-course .pathStep.tile.bossParty[aria-pressed=true] .flag{box-shadow:0 3px #78462a,0 0 0 3px #ffbd27,0 0 12px #fff398}

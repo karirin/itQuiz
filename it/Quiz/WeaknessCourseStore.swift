@@ -158,8 +158,15 @@ final class WeaknessCourseStore: ObservableObject {
     }
 
     func answer(_ index: Int, sessionID: String) {
-        guard state.activeSession?.id == sessionID else { return }
+        guard let session = state.activeSession, session.id == sessionID, let question = session.currentQuestion,
+              session.answers[question.id] == nil else { return }
         state.activeSession?.answer(index)
+        guard state.activeSession?.answers[question.id] != nil else { return }
+        if let userID, index >= 0 {
+            let item = QuizQuestion(id: question.id, question: question.prompt, choices: question.choices,
+                correctAnswerIndex: question.correctIndex, explanation: question.explanation)
+            OtomoWeekExperiment.shared.recordAnswer(userID: userID, question: item, correct: index == question.correctIndex)
+        }
         persist()
     }
 

@@ -1,6 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /supportInboxes/{uid}/replies/{replyId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     // League answers, LP, and history are available only through Cloud Functions.
     match /rankedLeagueQuizPlayers/{uid}/{document=**} {
       allow read, write: if false;

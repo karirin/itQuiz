@@ -17,6 +17,7 @@ struct GlossaryHomeView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(RecoveryStyle.background)
+        .questScreen(.glossary)
         .navigationTitle("用語集")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveSwipeBackEnabled()
@@ -109,6 +110,7 @@ struct GlossaryTermListView: View {
             }
         }
         .listStyle(.plain)
+        .questScreen(.glossary)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveSwipeBackEnabled()
@@ -149,6 +151,7 @@ struct GlossaryBookmarkListView: View {
                 .listStyle(.plain)
             }
         }
+        .questScreen(.glossary)
         .navigationTitle("ブックマークした用語")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveSwipeBackEnabled()
@@ -271,6 +274,7 @@ struct GlossaryTermDetailView: View {
         .safeAreaInset(edge: .bottom) {
             if terms.count > 1 { pager }
         }
+        .questScreen(.term)
         .navigationTitle(term.term)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveSwipeBackEnabled()

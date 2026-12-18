@@ -38,6 +38,7 @@ struct BookmarkedQuestionsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(RecoveryStyle.background)
+        .questScreen(.bookmarks)
         .navigationTitle("ブックマークした問題")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveSwipeBackEnabled()
@@ -151,6 +152,7 @@ struct BookmarkPracticeView: View {
                     exercise(questions[index])
                 }
             }
+            .questScreen(isFinished ? .results : .practice)
             .navigationTitle(isFinished ? "結果" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(isFinished ? .visible : .hidden, for: .navigationBar)
@@ -204,6 +206,8 @@ struct BookmarkPracticeView: View {
               choice == -1 || question.choices.indices.contains(choice) else { return }
         generateHapticFeedback()
         selectedIndex = choice
+        OtomoWeekExperiment.shared.recordAnswer(userID: AuthManager.shared.currentUserId ?? InitialLearningPlanStore.localGuestID,
+                                                question: question, correct: choice == question.correctAnswerIndex)
         if choice == question.correctAnswerIndex {
             correctCount += 1
             audioManager.playCorrectSound()

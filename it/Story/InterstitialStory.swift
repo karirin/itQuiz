@@ -46,6 +46,7 @@ class InterstitialStory: NSObject, FullScreenContentDelegate, ObservableObject {
       }
 
         guard let presenter = AdPresenterResolver.resolve(preferred: viewController) else { return }
+        QuestReplay.advertising(self, visible: true)
         fullScreenAd.present(from: presenter)
     }
     
@@ -59,6 +60,7 @@ class InterstitialStory: NSObject, FullScreenContentDelegate, ObservableObject {
     
     // 失敗通知
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        QuestReplay.advertising(self, visible: false)
         print("インタースティシャル広告の表示に失敗しました　ストーリー")
         self.interstitialAdLoaded = false
         self.loadInterstitial()
@@ -71,6 +73,7 @@ class InterstitialStory: NSObject, FullScreenContentDelegate, ObservableObject {
     }
 
     func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        QuestReplay.advertising(self, visible: false)
         print("インタースティシャル広告を閉じました")
         self.interstitialAdLoaded = false
         self.wasAdDismissed = true

@@ -10,20 +10,22 @@ import Foundation
 import StoreKit
 
 enum CoinPurchaseCatalog {
-    static let productIDs = ["it.coin1000", "it.coin4000", "it.coin15000"]
+    // 商品名の表記や言語に依存せず、ショップの表示と購入後の付与に同じ枚数を使う。
+    private static let amounts = [
+        "it.coin1000": 1_000,
+        "it.coin4000": 4_000,
+        "it.coin15000": 15_000
+    ]
+    static let productIDs = amounts.sorted { $0.value > $1.value }.map(\.key)
 
     static func coinAmount(for productId: String) -> Int? {
-        switch productId {
-        case "it.coin1000": return 500
-        case "it.coin4000": return 2_000
-        case "it.coin15000": return 7_500
-        default: return nil
-        }
+        amounts[productId]
     }
 }
 
 func fulfillCoinPurchase(_ transaction: StoreKit.Transaction) async -> Bool {
     guard transaction.productType == .consumable,
+          transaction.revocationDate == nil,
           let amount = CoinPurchaseCatalog.coinAmount(for: transaction.productID) else {
         return false
     }
@@ -61,14 +63,8 @@ class Store: ObservableObject {
     func fetchProducts() async {
         do {
             let fetchedProducts = try await Product.products(for: CoinPurchaseCatalog.productIDs)
-//            let fetchedProducts = try await Product.products(for: ["consumable.it1", "consumable.it2", "consumable.it3"])
-            
-            // コインの量に基づいてソート
-            productList = fetchedProducts.sorted { product1, product2 in
-                // name属性からコインの量を表す数値を抽出
-                let value1 = Int(product1.displayName.filter("0123456789".contains)) ?? 0
-                let value2 = Int(product2.displayName.filter("0123456789".contains)) ?? 0
-                return value1 > value2
+            productList = CoinPurchaseCatalog.productIDs.compactMap { productID in
+                fetchedProducts.first { $0.id == productID }
             }
         } catch {
             print("製品の取得に失敗しました: \(error)")
@@ -146,14 +142,15 @@ func purchase(_ product: Product) async throws {
 struct StoreKitView: View {
 
     @StateObject var store: Store = Store()
-    @ObservedObject var authManager = AuthManager.shared
 
     var body: some View {
         List {
             Section("") {
                 ForEach(store.productList, id: \.self) { product in
                     HStack {
-                        Text("\(product.displayName)")
+                        if let amount = CoinPurchaseCatalog.coinAmount(for: product.id) {
+                            Text("\(amount.formatted())コイン")
+                        }
 
                         Spacer()
 
@@ -166,16 +163,8 @@ struct StoreKitView: View {
                                        print("Purchase failed: \(error)")
                                    }
                                }
-//                            print("**************:\(product.displayName)")
-                            if product.id == "it.coin15000" {
-                                self.authManager.addMoney(amount: 7500)
-                            }else if product.id == "it.coin4000"{
-                                self.authManager.addMoney(amount: 2000)
-                            }else{
-                                self.authManager.addMoney(amount: 500)
-                            }
                         } label: {
-                            Text("購入")
+                            Text("\(product.displayPrice)で購入")
                         }.buttonStyle(BorderlessButtonStyle())
                     }
                 }

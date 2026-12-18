@@ -1,0 +1,75 @@
+{
+  "rules": {
+    ".read": true,
+    "$legacy": {
+      ".write": "$legacy !== 'friendCodes' && $legacy !== 'friendRequests' && $legacy !== 'sentFriendRequests' && $legacy !== 'friends' && $legacy !== 'referralInvites' && $legacy !== 'referralPolicyV1' && $legacy !== 'users' && $legacy !== 'weeklyLeagueW46NoticePresentations'"
+    },
+    "friendCodes": {
+      "$code": {
+        ".write": "auth != null && (!data.exists() || data.val() === auth.uid) && ((!newData.exists() && data.val() === auth.uid) || ($code.matches(/^[0-9]{6}$/) && newData.val() === auth.uid))"
+      }
+    },
+    "friendRequests": {
+      "$to": {
+        "$from": {
+          ".write": "auth != null && $to !== $from && ((!newData.exists() && (auth.uid === $to || auth.uid === $from)) || (auth.uid === $from && !data.exists() && newData.child('sentAt').val() === now))"
+        }
+      }
+    },
+    "sentFriendRequests": {
+      "$from": {
+        "$to": {
+          ".write": "auth != null && $to !== $from && ((!newData.exists() && (auth.uid === $to || auth.uid === $from)) || (auth.uid === $from && newData.child('sentAt').val() === now))"
+        }
+      }
+    },
+    "friends": {
+      "$uid": {
+        "$friend": {
+          ".write": "auth != null && $uid !== $friend && (auth.uid === $uid || auth.uid === $friend) && (!newData.exists() || (root.child('friendRequests').child(auth.uid).child((auth.uid === $uid ? $friend : $uid)).exists() && !newData.parent().parent().parent().child('friendRequests').child(auth.uid).child((auth.uid === $uid ? $friend : $uid)).exists() && (root.child('referralPolicyV1/cutoverAt').val() == null || (!(root.child('referralInvites').child($uid).child('status').val() === 'pending' && root.child('referralInvites').child($uid).child('inviterUid').val() === $friend && root.child('referralInvites').child($uid).child('createdAt').isNumber() && root.child('referralInvites').child($uid).child('createdAt').val() >= root.child('referralPolicyV1/cutoverAt').val()) && !(root.child('referralInvites').child($friend).child('status').val() === 'pending' && root.child('referralInvites').child($friend).child('inviterUid').val() === $uid && root.child('referralInvites').child($friend).child('createdAt').isNumber() && root.child('referralInvites').child($friend).child('createdAt').val() >= root.child('referralPolicyV1/cutoverAt').val())) || root.child('friendRequests').child(auth.uid).child((auth.uid === $uid ? $friend : $uid)).child('sentAt').val() >= root.child('referralPolicyV1/cutoverAt').val()) && newData.child('since').val() === now && newData.parent().parent().child($friend).child($uid).child('since').val() === now))",
+          ".validate": "newData.hasChildren(['since'])",
+          "since": {
+            ".validate": "newData.isNumber() && newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "referralInvites": {
+      "$uid": {
+        ".write": "auth != null && (auth.uid === $uid || auth.uid === data.child('inviterUid').val()) && !root.child('friends').child($uid).exists() && ((!newData.exists() && data.child('status').val() === 'pending') || (auth.uid === $uid && newData.child('status').val() === 'pending' && ((!data.exists() && newData.child('createdAt').val() >= now - 300000 && newData.child('createdAt').val() <= now + 300000) || (data.child('status').val() === 'pending' && newData.child('inviterUid').val() === data.child('inviterUid').val() && newData.child('rewardCoins').val() === data.child('rewardCoins').val() && newData.child('createdAt').val() === data.child('createdAt').val()))))",
+        ".validate": "newData.hasChildren(['inviterUid', 'status', 'rewardCoins', 'createdAt'])",
+        "inviterUid": {
+          ".validate": "newData.isString() && newData.val() !== $uid"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "rewardCoins": {
+          ".validate": "newData.val() === 5000"
+        },
+        "status": {
+          ".validate": "newData.val() === 'pending'"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "referralPolicyV1": {
+      ".write": false
+    },
+    "weeklyLeagueW46NoticePresentations": {
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && newData.isString() && newData.val().matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/) && (!data.exists() || data.val() === newData.val()) && (root.child('users').child($uid).child('weeklyLeagueW46RecoveryCoins').val() === 50 || root.child('users').child($uid).child('weeklyLeagueW46RecoveryCoins').val() === 100 || root.child('users').child($uid).child('weeklyLeagueW46RecoveryCoins').val() === 300 || root.child('users').child($uid).child('weeklyLeagueW46RecoveryCoins').val() === 500)"
+      }
+    },
+    "users": {
+      "$uid": {
+        ".write": "(newData.exists() && newData.child('weeklyLeagueW46RecoveryCoins').val() === data.child('weeklyLeagueW46RecoveryCoins').val() && newData.child('referralReceiptKeysV1').val() === data.child('referralReceiptKeysV1').val() && (!data.child('referralReceiptKeysV1').exists() || data.child('referralReceiptKeysV1').isString())) || (!newData.exists() && (auth != null && auth.uid === $uid || (!data.child('referralReceiptKeysV1').exists() && !data.child('weeklyLeagueW46RecoveryCoins').exists())))"
+      }
+    }
+  }
+}

@@ -110,6 +110,9 @@ struct WeaknessCourseFlow: View {
                         onContinue: {
                             completion = store.advance(sessionID: session.id)
                             if let completion, let userID = store.userID {
+                                if completion.kind == .practice {
+                                    MissionManager.shared.recordEvent("themePractice-\(session.id)", types: [.themePractice], userId: userID)
+                                }
                                 ReviewDailyActivityLog.record(ReviewDailyActivity(
                                     kind: completion.kind == .practice ? .themePractice : .themeCheckup,
                                     topicID: completion.topicID, answeredCount: completion.questionCount,
@@ -144,6 +147,7 @@ struct WeaknessCourseFlow: View {
                         onClose: { dismiss() })
                 }
             }
+            .questScreen(isExercising ? .topicPractice : (completion == nil ? .topics : .results))
             .navigationTitle(topic.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(isExercising ? .hidden : .visible, for: .navigationBar)
@@ -237,11 +241,15 @@ private struct CourseQuestionContent: View {
         _remainingSeconds = State(initialValue: quiz.recommendedTimeLimit)
     }
 
-    private var selected: Int? { session.answers[question.id] }
-    private var timerRunning: Bool { selected == nil && !showingSettings && !showingHelp && scenePhase == .active }
+    private var selected: Int? {
+        session.answers[question.id].map { question.choices.indices.contains($0) ? $0 : -1 }
+    }
+    private var canAnswer: Bool {
+        selected == nil && !showingSettings && !showingHelp && scenePhase == .active
+    }
     private var shouldAdvanceWithoutExplanation: Bool {
         selected.map { $0 >= 0 } == true && authManager.userFlag == 1
-            && !showingExplanationAlert && scenePhase == .active
+            && !showingSettings && !showingHelp && !showingExplanationAlert && scenePhase == .active
     }
     private var quizQuestion: QuizQuestion {
         QuizQuestion(id: question.id, question: question.prompt, choices: question.choices,
@@ -255,15 +263,17 @@ private struct CourseQuestionContent: View {
             ReviewExerciseContent(
                 question: quizQuestion, questionIndex: session.questionIndex,
                 questionCount: session.questions.count, selectedAnswerIndex: selected,
-                hasAnswered: selected != nil, answersDisabled: selected != nil || showingSettings || showingHelp,
+                hasAnswered: selected != nil, answersDisabled: !canAnswer,
                 remainingSeconds: $remainingSeconds,
                 onSettings: {
                     generateHapticFeedback()
                     showingSettings = true
                     audioManager.playSound()
                 },
+                canSelectAnswer: { canAnswer && question.choices.indices.contains($0) },
                 onAnswer: answer,
                 onUnknown: {
+                    guard canAnswer else { return }
                     unansweredReason = .unknown
                     onAnswer(-1)
                 }
@@ -328,13 +338,13 @@ private struct CourseQuestionContent: View {
             guard !Task.isCancelled, shouldAdvanceWithoutExplanation else { return }
             onContinue()
         }
-        .task(id: timerRunning) {
-            guard timerRunning else { return }
+        .task(id: canAnswer) {
+            guard canAnswer else { return }
             // 解説、設定、バックグラウンド表示中はカウントを止める。退出時は自動キャンセル。
-            while selected == nil {
+            while canAnswer {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) }
                 catch { return }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, canAnswer else { return }
                 remainingSeconds = max(0, remainingSeconds - 1)
                 if remainingSeconds == 0 {
                     unansweredReason = .timedOut
@@ -346,7 +356,7 @@ private struct CourseQuestionContent: View {
     }
 
     private func answer(_ index: Int) {
-        guard selected == nil else { return }
+        guard canAnswer, question.choices.indices.contains(index) else { return }
         if index == question.correctIndex { audioManager.playCorrectSound() }
         else { audioManager.playUnCorrectSound() }
         onAnswer(index)

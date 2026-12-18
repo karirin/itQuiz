@@ -21,22 +21,22 @@ enum BattleCategory: String, CaseIterable, Identifiable {
         let pools: [QuizQuestion]
         switch self {
         case .itPassport:
-            pools = QuizITBasicList(isPresenting: .constant(false)).quizBeginnerList +
-                QuizITStrategyListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizITTechnologyListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizITManagementListView(isPresenting: .constant(false)).quizBeginnerList
+            pools = ITPassportQuestionBank.basic +
+                ITPassportQuestionBank.strategy +
+                ITPassportQuestionBank.technology +
+                ITPassportQuestionBank.management
         case .security:
             pools = QuizESsecurityListView(isPresenting: .constant(false)).quizBeginnerList
         case .fundamentalInfo:
-            pools = QuizInfoBasicListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizInfoStrategyListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizInfoTechnologyListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizInfoManagementListView(isPresenting: .constant(false)).quizBeginnerList
+            pools = FundamentalQuestionBank.basic +
+                FundamentalQuestionBank.strategy +
+                FundamentalQuestionBank.technology +
+                FundamentalQuestionBank.management
         case .appliedInfo:
-            pools = QuizAppliedBasicListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizAppliedStrategyListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizAppliedTechnologyListView(isPresenting: .constant(false)).quizBeginnerList +
-                QuizAppliedManagementListView(isPresenting: .constant(false)).quizBeginnerList
+            pools = AppliedQuestionBank.basic +
+                AppliedQuestionBank.strategy +
+                AppliedQuestionBank.technology +
+                AppliedQuestionBank.management
         }
         var seen = Set<String>()
         return pools.filter { seen.insert($0.question).inserted }

@@ -69,6 +69,10 @@ struct ReviewQuestionRevisionTests {
         check(ReviewQuestionContent.updated(unsupported) == unsupported, "Other qualifications are left intact")
         var custom = old; custom.choices = ["custom A", "custom B", "custom C", "custom D"]
         check(ReviewQuestionContent.updated(custom) == custom, "Same prompt with unrecognized options is not matched")
+        var remoteCopy = current
+        remoteCopy.id = "another-remote-record"
+        let merged = LocalIncorrectAnswerStore.merged(local: [old, custom, custom], remote: [current, remoteCopy])
+        check(merged == [current, remoteCopy, custom], "Merge preserves remote records, compares revised content and appends each new local question once")
         var withBankID = old; withBankID.id = item.targetID; withBankID.explanation = "Untracked older explanation"
         check(sameContent(ReviewQuestionContent.updated(withBankID), current), "Durable bank ID also resolves later edits")
 

@@ -13,7 +13,7 @@ struct QuizITBasicList: View {
     let isInitialDiagnostic: Bool
     let isLearningTour: Bool
     let learningContext: LearningEntryContext?
-    let quizBeginnerList: [QuizQuestion] = ITPassportQuestionBank.basic
+    var quizBeginnerList: [QuizQuestion] { ITPassportQuestionBank.basic }
         
     @State private var shuffledQuizList: [QuizQuestion]
     @State private var dailyQuizLoaded = false
@@ -36,16 +36,18 @@ struct QuizITBasicList: View {
         self.isInitialDiagnostic = isInitialDiagnostic
         self.isLearningTour = isLearningTour
         self.learningContext = learningContext
-        let shuffledQuestions = quizBeginnerList.shuffled()
         if isInitialDiagnostic {
             _shuffledQuizList = State(initialValue: InitialPracticeContent.questions)
         } else if isLearningTour {
-            let memoryQuestion = quizBeginnerList.first { $0.id == "it.05bd0bea3b194c62a0efef28" }
-            _shuffledQuizList = State(initialValue: memoryQuestion.map { [$0] } ?? Array(quizBeginnerList.prefix(1)))
+            let bank = ITPassportQuestionBank.basic
+            let memoryQuestion = bank.first { $0.id == "it.05bd0bea3b194c62a0efef28" }
+            _shuffledQuizList = State(initialValue: memoryQuestion.map { [$0] } ?? Array(bank.prefix(1)))
+        } else if learningContext?.activity == .quickQuiz {
+            _shuffledQuizList = State(initialValue: [])
         } else if let questionLimit {
-            _shuffledQuizList = State(initialValue: Array(shuffledQuestions.prefix(questionLimit)))
+            _shuffledQuizList = State(initialValue: Array(ITPassportQuestionBank.basic.shuffled().prefix(questionLimit)))
         } else {
-            _shuffledQuizList = State(initialValue: shuffledQuestions)
+            _shuffledQuizList = State(initialValue: VideoStudyQuestions.study(ITPassportQuestionBank.basic, level: .itBasic))
         }
     }
     @StateObject var sharedInterstitial = Interstitial()
@@ -99,6 +101,7 @@ struct QuizITBasicList: View {
             guard authManager.currentUserId == userId else { return }
             if DailyQuickQuizStore.recordAnswer(key: question.dailyReviewKey, userId: userId, expectedDayKey: dayKey) {
                 GrowthAnalytics.logDailyLearningComplete(context: context, questionCount: dailyQuizQuestionCount)
+                MissionManager.shared.recordEvent("quickQuiz-\(dayKey)", types: [.quickQuiz], userId: userId)
             }
         }
     }

@@ -19,6 +19,8 @@ struct QuizITIncorrectAnswerListView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var connectivity: ConnectivityMonitor
     @State private var showingPremium = false
+    @State private var paywallContinuation: ReviewContinuationPlan?
+    private let continuation: ReviewContinuationPlan?
     /// ホームからは今日の進捗を記録。無料は全入口共通で5問、加入者は全問。
     private let isDailyReview: Bool
     private let onDailyReviewCompleted: () -> Void
@@ -27,11 +29,12 @@ struct QuizITIncorrectAnswerListView: View {
     @State private var dailyReviewUserId: String?
     @State private var dailyReviewQuestionCount = 0
     
-    init(isPresenting: Binding<Bool>, isDailyReview: Bool = false, learningContext: LearningEntryContext? = nil, onDailyReviewCompleted: @escaping () -> Void = {}) {
+    init(isPresenting: Binding<Bool>, isDailyReview: Bool = false, learningContext: LearningEntryContext? = nil, continuation: ReviewContinuationPlan? = nil, onDailyReviewCompleted: @escaping () -> Void = {}) {
             self._isPresenting = isPresenting
             self.isDailyReview = isDailyReview
             self.onDailyReviewCompleted = onDailyReviewCompleted
             self.learningContext = learningContext
+            self.continuation = continuation
         }
 
     var body: some View {
@@ -44,7 +47,12 @@ struct QuizITIncorrectAnswerListView: View {
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     if !appState.isSubscribed, let userID = authManager.currentUserId,
                        LocalIncorrectAnswerStore.count(userId: userID, category: .itPassport) > 0 {
-                        Button("プレミアムで全問題を復習する") { showingPremium = true }
+                        Button("プレミアムで全問題を復習する") {
+                            paywallContinuation = ReviewContinuationPlan(
+                                questions: LocalIncorrectAnswerStore.questions(userId: userID, category: .itPassport), userID: userID
+                            )
+                            showingPremium = true
+                        }
                             .buttonStyle(.borderedProminent)
                     }
                     Button("戻る") { isPresenting = false }
@@ -78,7 +86,7 @@ struct QuizITIncorrectAnswerListView: View {
         }) {
             PreView(audioManager: audioManager, source: .review(incorrectCount: authManager.currentUserId.map {
                 LocalIncorrectAnswerStore.count(userId: $0, category: .itPassport)
-            } ?? 0))
+            } ?? 0), reviewContinuation: paywallContinuation)
         }
     }
 
@@ -144,6 +152,9 @@ struct QuizITIncorrectAnswerListView: View {
             shuffledQuizList = questions.shuffled()
         }
         shuffledQuizList = ReviewAccessPolicy.available(shuffledQuizList, userID: userId, subscribed: appState.isSubscribed)
+        if appState.isSubscribed, let plan = paywallContinuation ?? continuation, plan.userID == userId {
+            shuffledQuizList = plan.prioritizingNextQuestion(in: shuffledQuizList)
+        }
         dailyReviewQuestionCount = shuffledQuizList.count
         isDataLoaded = true
     }

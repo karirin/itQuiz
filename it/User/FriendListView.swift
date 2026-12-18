@@ -558,7 +558,7 @@ struct FriendListView: View {
                 }
             }
 
-            Text("友達がアプリをダウンロードし、あなたのコードで最初のフレンドになると、2人にそれぞれ5,000コインをプレゼントします。")
+            Text("招待された友達が設定でApple IDを連携し、あなたのコードで最初のフレンドになると、2人にそれぞれ5,000コインが贈られます。")
                 .font(.system(size: 12.5))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -585,10 +585,10 @@ struct FriendListView: View {
                     .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.md, style: .continuous))
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel("LINEなどで友達を招待する。双方が5,000コインを獲得できます")
+                .accessibilityLabel("LINEなどで友達を招待する")
             }
 
-            Label("紹介特典は、招待されたユーザー1人につき1回だけ受け取れます。", systemImage: "checkmark.shield.fill")
+            Label("紹介特典は、招待された方のApple IDにつき1回です。", systemImage: "checkmark.shield.fill")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(theme.textAccent)
         }
@@ -648,7 +648,7 @@ struct FriendListView: View {
                 }
             }
 
-            Text("コードを渡すと相手から申請が届きます。相手の最初のフレンドとして成立すると、双方に5,000コインが贈られます。")
+            Text("コードを渡すと相手から申請が届きます。Apple IDを連携した相手の最初のフレンドになると、双方に5,000コインが贈られます。")
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -662,7 +662,7 @@ struct FriendListView: View {
         問題を解いておともを育てたり、ダンジョンやギルドボスに挑戦できるよ！
 
         招待コード：\(friendManager.friendCode)
-        このコードで最初のフレンドになると、2人とも5,000コイン獲得！
+        設定でApple IDを連携して、このコードで最初のフレンドになると、2人とも5,000コイン獲得！
 
         アプリをダウンロード👇
         \(FriendReferralPolicy.appStoreURL)
@@ -708,6 +708,7 @@ struct FriendListView: View {
                 }
 
                 TextField("123456", text: $codeInput)
+                    .privateReplayInput()
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
                     .focused($isCodeInputFocused)

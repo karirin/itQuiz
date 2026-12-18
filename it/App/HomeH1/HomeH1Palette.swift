@@ -17,6 +17,12 @@ enum HomeH1Palette {
     static let attack = Color(hex: "E8890C")
     static let shadow = Color.black.opacity(0.22)
 
+    static let videoNoticeAccent = Color(hex: "087C69")
+    static let videoNoticeHighlight = Color(hex: "A1F4D8")
+    static let videoNoticeInk = Color(hex: "233E37")
+    static let videoNoticeSecondary = Color(hex: "597067")
+    static let videoNoticeDarkSurface = Color(hex: "1E2927")
+
     static let borderWidth: CGFloat = 3
     /// ボタン下の立体的な影の高さ
     static let buttonDepth: CGFloat = 4

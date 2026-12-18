@@ -106,6 +106,53 @@ struct ReviewQuestionProgressView: View {
     }
 }
 
+/// 解説を読む領域を確保し、文字が大きく横に収まらないときだけ縦に並べる。
+struct VideoPracticeActions: View {
+    let continueTitle: String
+    let continueIdentifier: String
+    let onReviewVideo: () -> Void
+    let onContinue: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                reviewButton.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                continueButton.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(spacing: 4) {
+                reviewButton
+                continueButton
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var reviewButton: some View {
+        Button(action: onReviewVideo) {
+            Label("動画で見直す", systemImage: "play.circle")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("videoPractice.reviewVideo")
+    }
+
+    private var continueButton: some View {
+        Button(action: onContinue) {
+            Text(continueTitle)
+                .font(.subheadline.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color(hex: "106C5D"), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .accessibilityIdentifier(continueIdentifier)
+    }
+}
+
 /// 未回答でも正解と解説を表示し、明示的に進むまで同じ問題を保持する。
 struct ReviewUnansweredExplanationView: View {
     let reason: ReviewUnansweredReason
@@ -114,6 +161,8 @@ struct ReviewUnansweredExplanationView: View {
     let questionCount: Int
     let isLastQuestion: Bool
     let onContinue: () -> Void
+
+    var onReviewVideo: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 16) {
@@ -140,16 +189,22 @@ struct ReviewUnansweredExplanationView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Button(action: onContinue) {
-                Text(isLastQuestion ? "結果を見る" : "次の問題へ")
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(Color("loading"), in: RoundedRectangle(cornerRadius: 14))
+            if let onReviewVideo {
+                VideoPracticeActions(continueTitle: isLastQuestion ? "結果を見る" : "次の問題へ",
+                                     continueIdentifier: "review.explanation.continue",
+                                     onReviewVideo: onReviewVideo, onContinue: onContinue)
+            } else {
+                Button(action: onContinue) {
+                    Text(isLastQuestion ? "結果を見る" : "次の問題へ")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(Color("loading"), in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("review.explanation.continue")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("review.explanation.continue")
         }
         .padding(20)
         .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 24))
@@ -190,7 +245,10 @@ struct ReviewExerciseContent: View {
     var leadingButtonSymbol = "gearshape.fill"
     var leadingButtonLabel = "設定"
     var leadingButtonIdentifier = "review.settings"
+    var monsterName: String? = nil
+    var onBookmarkPremiumRequested: (() -> Void)? = nil
     let onSettings: () -> Void
+    var canSelectAnswer: (Int) -> Bool = { _ in true }
     let onAnswer: (Int) -> Void
     let onUnknown: () -> Void
 
@@ -212,6 +270,24 @@ struct ReviewExerciseContent: View {
                     .accessibilityLabel(leadingButtonLabel)
                     .accessibilityIdentifier(leadingButtonIdentifier)
                     Spacer()
+                    if let monsterName {
+                        Text(monsterName)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.black.opacity(0.55), in: Capsule())
+                        Spacer(minLength: 4)
+                    }
+                    if let onBookmarkPremiumRequested {
+                        QuestionBookmarkButton(
+                            question: question, appearance: .circle,
+                            onPremiumRequested: onBookmarkPremiumRequested
+                        )
+                        .accessibilityIdentifier("quiz.question.bookmark")
+                    }
                     if showsTimer {
                         TimerView(remainingSeconds: $remainingSeconds, totalSeconds: question.recommendedTimeLimit)
                     }
@@ -233,11 +309,9 @@ struct ReviewExerciseContent: View {
                             QuizMonsterImpactView(
                                 imageName: "ReviewWhiteBeardMonster", width: monsterSize,
                                 impact: attackImpact,
-                                isIdleEnabled: !showsMonsterDown && !answersDisabled
+                                isIdleEnabled: !showsMonsterDown && !answersDisabled,
+                                isDefeated: showsMonsterDown
                             )
-                            if showsMonsterDown {
-                                Image("倒す").resizable().scaledToFit().frame(height: 80)
-                            }
                             if comboCount >= 2 {
                                 MonsterComboBadgeView(
                                     comboCount: comboCount,
@@ -259,7 +333,9 @@ struct ReviewExerciseContent: View {
                     AnswerSelectionView(
                         choices: question.choices,
                         correctAnswerIndex: hasAnswered ? question.correctAnswerIndex : nil,
+                        visibleIndices: question.practiceChoiceIndices,
                         preservesDisabledAppearance: preservesDisabledAnswerAppearance,
+                        canSelect: canSelectAnswer,
                         action: onAnswer
                     )
                     .id(questionIndex)

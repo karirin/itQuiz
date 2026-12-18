@@ -8,9 +8,10 @@ struct ProgressionReward: Codable, Equatable, Identifiable {
     let coins: Int
     let items: [InventoryReward]
     let otomoAward: OtomoExperienceAward?
+    let dungeon: DungeonRewardSettlement?
 
     init?(id: String, userID: String, experience: Int, coins: Int, items: [InventoryReward] = [],
-          otomoAward: OtomoExperienceAward? = nil) {
+          otomoAward: OtomoExperienceAward? = nil, dungeon: DungeonRewardSettlement? = nil) {
         guard !id.isEmpty, id.utf8.count < 760,
               id.rangeOfCharacter(from: CharacterSet(charactersIn: ".#$[]/")) == nil,
               !userID.isEmpty, experience >= 0, coins >= 0,
@@ -18,6 +19,50 @@ struct ProgressionReward: Codable, Equatable, Identifiable {
         self.id = id; self.userID = userID; self.experience = experience
         self.coins = coins; self.items = items
         self.otomoAward = otomoAward
+        self.dungeon = dungeon
+    }
+}
+
+struct DungeonRewardSettlement: Codable, Equatable {
+    enum Kind: String, Codable {
+        case victory, defeat, treasure
+    }
+
+    let kind: Kind
+    let expectedPosition: Int
+    let staminaCost: Int
+    var rivalID: String? = nil
+    var treasureID: Int? = nil
+    var consumesCoinBonus = false
+    var usesDefeatShield = false
+    var isBoss = false
+}
+
+enum DungeonRivalRating {
+    static let resultsKey = "dungeonRivalPointChanges"
+
+    static func rating(in data: [String: Any]) -> (points: Int, rank: Int) {
+        let base = ProgressionRewardMutation.integer(data["rankMatchPoint"], fallback: 100)
+        let baseRank = ProgressionRewardMutation.integer(data["rank"], fallback: 1)
+        let changes = data[resultsKey] as? [String: Any] ?? [:]
+        let points = changes.values.reduce(base) { points, value in
+            guard let change = value as? Int, change == 10 || change == -10 else { return points }
+            let (total, overflow) = points.addingReportingOverflow(change)
+            return overflow ? points : total
+        }
+        let rankChange = points / 100 - base / 100
+        let (rank, overflow) = baseRank.addingReportingOverflow(rankChange)
+        return (points, overflow ? max(1, baseRank) : max(1, rank))
+    }
+
+    static func updates(battleID: String, userID: String, rivalID: String, victory: Bool) -> [String: Int] {
+        guard userID != rivalID, ReviewStorageKey.isValid(userID), ReviewStorageKey.isValid(rivalID),
+              ReviewStorageKey.isValid(battleID) else { return [:] }
+        let points = victory ? 10 : -10
+        return [
+            "users/\(userID)/\(resultsKey)/\(battleID)": points,
+            "users/\(rivalID)/\(resultsKey)/\(battleID)": -points
+        ]
     }
 }
 
@@ -25,6 +70,36 @@ struct ProgressionLevelUp: Equatable {
     let id: String
     let previousLevel: Int
     let level: Int
+}
+
+struct QuizRewardExperienceChange: Equatable {
+    let id: String
+    let experience: Int
+    let coins: Int
+    let previousLevel: Int
+    let previousExperience: Int?
+    let level: Int
+    let currentExperience: Int?
+    let previousOtomoExperience: Int?
+    let currentOtomoExperience: Int?
+
+    init(reward: ProgressionReward, receipt: [String: Any]) {
+        id = reward.id
+        experience = reward.experience
+        coins = reward.coins
+        previousLevel = ProgressionRewardMutation.integer(receipt["previousLevel"], fallback: 1)
+        previousExperience = receipt["previousExperience"] as? Int
+        level = ProgressionRewardMutation.integer(receipt["level"], fallback: 1)
+        currentExperience = receipt["experience"] as? Int
+        previousOtomoExperience = (receipt["previousOtomoExperience"] as? Int).map {
+            receipt[OtomoProgress.versionKey] as? Int == OtomoProgress.currentVersion
+                ? $0 : OtomoProgress.normalizedExperience($0, version: nil)
+        }
+        currentOtomoExperience = (receipt["otomoExperience"] as? Int).map {
+            receipt[OtomoProgress.versionKey] as? Int == OtomoProgress.currentVersion
+                ? $0 : OtomoProgress.normalizedExperience($0, version: nil)
+        }
+    }
 }
 
 enum ProgressionRewardOutbox {
@@ -41,6 +116,9 @@ enum ProgressionRewardOutbox {
         defer {
             lock.unlock()
             NotificationCenter.default.post(name: Notification.Name("itquiz.learningSyncPending"), object: nil)
+            if reward.dungeon != nil {
+                NotificationCenter.default.post(name: Notification.Name("itquiz.dungeonSettlementChanged"), object: nil)
+            }
         }
         var pending = load(reward.userID, defaults: defaults)
         if let existing = pending.first(where: { $0.id == reward.id }) { return existing == reward }
@@ -56,7 +134,13 @@ enum ProgressionRewardOutbox {
     }
 
     static func acknowledge(_ reward: ProgressionReward, defaults: UserDefaults = .standard) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer {
+            lock.unlock()
+            if reward.dungeon != nil {
+                NotificationCenter.default.post(name: Notification.Name("itquiz.dungeonSettlementChanged"), object: nil)
+            }
+        }
         let pending = load(reward.userID, defaults: defaults).filter { $0 != reward }
         guard let data = try? JSONEncoder().encode(pending) else { return }
         defaults.set(data, forKey: key(reward.userID))
@@ -73,7 +157,8 @@ enum ProgressionRewardMutation {
         if receipts[reward.id] != nil { return data }
         var level = max(1, integer(data["level"], fallback: 1))
         let previousLevel = level
-        let (total, xpOverflow) = max(0, integer(data["experience"])).addingReportingOverflow(reward.experience)
+        let previousExperience = max(0, integer(data["experience"]))
+        let (total, xpOverflow) = previousExperience.addingReportingOverflow(reward.experience)
         let (coins, coinOverflow) = max(0, integer(data["userMoney"])).addingReportingOverflow(reward.coins)
         guard !xpOverflow, !coinOverflow else { return nil }
         var experience = total
@@ -96,20 +181,38 @@ enum ProgressionRewardMutation {
             guard !overflow else { return nil }
             data[item.type.userFieldKey] = count
         }
+        var receipt = ["previousLevel": previousLevel, "level": level]
+        let isQuizReward = reward.id.hasPrefix("quiz-")
+        if isQuizReward {
+            receipt["previousExperience"] = previousExperience
+            receipt["experience"] = experience
+        }
         if let award = reward.otomoAward, award.isValid, var avatars = data["avatars"] as? [String: Any] {
             // Legacy accounts can have multiple rows for one name. All copies share that growth.
             let keys = avatars.keys.filter { (avatars[$0] as? [String: Any])?["name"] as? String == award.name }
-            let previous = keys.compactMap { (avatars[$0] as? [String: Any])?[OtomoProgress.experienceKey] as? Int }.max() ?? 0
-            let total = min(OtomoProgress.maximumExperience,
-                            min(max(0, previous), OtomoProgress.maximumExperience) + award.experience)
+            let previous = keys.compactMap { key -> Int? in
+                guard let avatar = avatars[key] as? [String: Any] else { return nil }
+                return OtomoProgress.normalizedExperience(avatar[OtomoProgress.experienceKey] as? Int ?? 0,
+                                                          version: avatar[OtomoProgress.versionKey] as? Int,
+                                                          growthExperience: avatar[OtomoProgress.growthExperienceKey] as? Int)
+            }.max() ?? 0
+            let startingExperience = min(max(0, previous), OtomoProgress.maximumExperience)
+            let total = min(OtomoProgress.maximumExperience, startingExperience + award.experience)
+            if isQuizReward && !keys.isEmpty {
+                receipt["previousOtomoExperience"] = startingExperience
+                receipt["otomoExperience"] = total
+                receipt[OtomoProgress.versionKey] = OtomoProgress.currentVersion
+            }
             for key in keys {
                 guard var avatar = avatars[key] as? [String: Any] else { continue }
-                avatar[OtomoProgress.experienceKey] = total
+                avatar[OtomoProgress.experienceKey] = OtomoProgress.legacyExperience(from: total)
+                avatar[OtomoProgress.growthExperienceKey] = total
+                avatar[OtomoProgress.versionKey] = OtomoProgress.currentVersion
                 avatars[key] = avatar
             }
             data["avatars"] = avatars
         }
-        receipts[reward.id] = ["previousLevel": previousLevel, "level": level]
+        receipts[reward.id] = receipt
         data[receiptsKey] = receipts
         return data
     }
@@ -123,6 +226,13 @@ enum ProgressionRewardMutation {
 
 /// A retry after a lost acknowledgement must never move or charge twice.
 enum DungeonSettlementMutation {
+    static let receiptsKey = "battleSettlementReceipts"
+
+    enum Receipt: Int {
+        case applied = 1
+        case superseded = 2
+    }
+
     static func initialize(_ value: Any?, maxStamina: Int) -> [String: Any]? {
         var data: [String: Any]
         if value == nil || value is NSNull { data = [:] }
@@ -168,21 +278,21 @@ enum DungeonSettlementMutation {
                       finalFloor: Int, to value: Any?) -> [String: Any]? {
         guard var data = value as? [String: Any], staminaCost >= 0,
               (1...finalFloor).contains(expectedPosition) else { return nil }
-        var receipts = data["battleSettlementReceipts"] as? [String: Any] ?? [:]
+        var receipts = data[receiptsKey] as? [String: Any] ?? [:]
         if receipts[id] != nil { return data }
         let position = ProgressionRewardMutation.integer(data["position"], fallback: 1)
         let stamina = ProgressionRewardMutation.integer(data["stamina"], fallback: 100)
-        // A different battle has already advanced this tile. Preserve its progress.
-        if position > expectedPosition {
-            receipts[id] = 1
-            data["battleSettlementReceipts"] = receipts
+        // A stale result has no claim on the current tile or its rewards.
+        if position != expectedPosition {
+            receipts[id] = Receipt.superseded.rawValue
+            data[receiptsKey] = receipts
             return data
         }
-        guard position == expectedPosition, stamina >= staminaCost else { return nil }
+        guard stamina >= staminaCost else { return nil }
         data["position"] = victory ? min(position + 1, finalFloor) : position
         data["stamina"] = position == finalFloor && victory ? stamina : stamina - staminaCost
-        receipts[id] = 1
-        data["battleSettlementReceipts"] = receipts
+        receipts[id] = Receipt.applied.rawValue
+        data[receiptsKey] = receipts
         return data
     }
 }

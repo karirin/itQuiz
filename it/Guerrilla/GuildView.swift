@@ -253,6 +253,7 @@ struct GuildSearchView: View {
             SocialSectionTitle(theme: theme, icon: "ticket.fill", title: "招待コードで参加")
             HStack(spacing: 8) {
                 TextField("6桁のコード", text: $inviteCode)
+                    .privateReplayInput()
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced).weight(.bold))
@@ -523,6 +524,7 @@ struct GuildCreateView: View {
                             isRequired: true
                         ) {
                             TextField("例: 毎日コツコツ勉強部屋", text: $name)
+                                .privateReplayInput()
                                 .font(.subheadline)
                                 .padding(12)
                                 .frame(minHeight: SocialMetrics.tapTarget)
@@ -545,6 +547,7 @@ struct GuildCreateView: View {
                             isRequired: false
                         ) {
                             TextField("メンバーへの一言(任意)", text: $descriptionText)
+                                .privateReplayInput()
                                 .font(.subheadline)
                                 .padding(12)
                                 .frame(minHeight: SocialMetrics.tapTarget)
@@ -1892,6 +1895,7 @@ private struct GuildManagementView: View {
                     Text("\(name.count)/\(nameLimit)").font(.caption2).foregroundColor(.secondary)
                 }
                 TextField("ギルド名", text: $name)
+                    .privateReplayInput()
                     .padding(.horizontal, 12)
                     .frame(minHeight: SocialMetrics.tapTarget)
                     .background(SocialPalette.insetSurface)
@@ -1906,6 +1910,7 @@ private struct GuildManagementView: View {
                     Text("\(descriptionText.count)/\(descriptionLimit)").font(.caption2).foregroundColor(.secondary)
                 }
                 TextEditor(text: $descriptionText)
+                    .privateReplayInput()
                     .frame(minHeight: 78)
                     .padding(8)
                     .scrollContentBackground(.hidden)

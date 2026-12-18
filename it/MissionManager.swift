@@ -8,6 +8,12 @@
 import Foundation
 import Firebase
 
+private var missionResetCalendar: Calendar {
+    var calendar = Calendar.current
+    calendar.firstWeekday = 2 // Monday
+    return calendar
+}
+
 class MissionManager: ObservableObject {
     @Published var missions: [Mission] = []
     @Published var isLoading = false
@@ -16,15 +22,17 @@ class MissionManager: ObservableObject {
     static let shared = MissionManager()
     private let authManager = AuthManager.shared
     private var loadedUserId: String?
-    private var isLoadingInitialState = false
-    private var pendingInitialLoadCompletions: [(Bool) -> Void] = []
+    private var fetchingUserId: String?
+    private var pendingFetchCompletions: [(Bool) -> Void] = []
+    private var missionSaveRevision = 0
+    private var countedEvents: [MissionCategory: Set<String>] = [:]
 
     // リセット日時の管理
     @Published var lastDailyReset: Date?
     @Published var lastWeeklyReset: Date?
 
     private init() {
-        setupDefaultMissions()
+        missions = MissionCatalog.definitions
     }
 
     // MARK: - Filtered Missions
@@ -51,14 +59,8 @@ class MissionManager: ObservableObject {
 
     // MARK: - Completion Bonus
 
-    var isDailyAllCompleted: Bool {
-        let daily = dailyMissions
-        return !daily.isEmpty && daily.allSatisfy { $0.isCompleted }
-    }
-
-    var isWeeklyAllCompleted: Bool {
-        let weekly = weeklyMissions
-        return !weekly.isEmpty && weekly.allSatisfy { $0.isCompleted }
+    func bonusProgress(for category: MissionCategory) -> (cleared: Int, total: Int) {
+        MissionCatalog.bonusProgress(in: missions, for: category)
     }
 
     func completedCount(for category: MissionCategory) -> Int {
@@ -72,32 +74,13 @@ class MissionManager: ObservableObject {
     // MARK: - Reset Timer
 
     var nextDailyReset: Date {
-        let calendar = Calendar.current
         let now = Date()
-        var components = calendar.dateComponents([.year, .month, .day], from: now)
-        components.hour = 0
-        components.minute = 0
-        components.second = 0
-        guard let todayMidnight = calendar.date(from: components) else { return now }
-        if now >= todayMidnight {
-            return calendar.date(byAdding: .day, value: 1, to: todayMidnight) ?? now
-        }
-        return todayMidnight
+        return missionResetCalendar.dateInterval(of: .day, for: now)?.end ?? now
     }
 
     var nextWeeklyReset: Date {
-        let calendar = Calendar.current
         let now = Date()
-        var components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
-        components.weekday = 2 // Monday
-        components.hour = 0
-        components.minute = 0
-        components.second = 0
-        guard let thisMonday = calendar.date(from: components) else { return now }
-        if now >= thisMonday {
-            return calendar.date(byAdding: .weekOfYear, value: 1, to: thisMonday) ?? now
-        }
-        return thisMonday
+        return missionResetCalendar.dateInterval(of: .weekOfYear, for: now)?.end ?? now
     }
 
     func timeUntilReset(for category: MissionCategory) -> TimeInterval {
@@ -111,253 +94,11 @@ class MissionManager: ObservableObject {
         }
     }
 
-    // MARK: - Default Missions
-
-    private func setupDefaultMissions() {
-        missions = defaultDailyMissions() + defaultWeeklyMissions() + defaultNormalMissions()
-    }
-
-    private func defaultDailyMissions() -> [Mission] {
-        [
-            Mission(type: .answer,
-                    category: .daily,
-                    title: "問題を5回解こう",
-                    description: "今日中に問題を5回解答しましょう",
-                    targetCount: 5,
-                    rewardCoin: 50,
-                    rewardIcon: "ミッション問題"),
-
-            Mission(type: .correctAnswer,
-                    category: .daily,
-                    title: "正解を3回しよう",
-                    description: "今日中に問題に3回正解しましょう",
-                    targetCount: 3,
-                    rewardCoin: 30,
-                    rewardIcon: "ミッション正解"),
-
-            Mission(type: .gacha,
-                    category: .daily,
-                    title: "ガチャを1回引こう",
-                    description: "今日中にガチャを1回引きましょう",
-                    targetCount: 1,
-                    rewardCoin: 20,
-                    rewardIcon: "ミッションガチャ"),
-
-        ]
-    }
-
-    private func defaultWeeklyMissions() -> [Mission] {
-        [
-            Mission(type: .answer,
-                    category: .weekly,
-                    title: "問題を30回解こう",
-                    description: "今週中に問題を30回解答しましょう",
-                    targetCount: 30,
-                    rewardCoin: 200,
-                    rewardIcon: "ミッション問題",
-                    rewardItemType: .staminaPotion,
-                    rewardItemAmount: 2),
-
-            Mission(type: .correctAnswer,
-                    category: .weekly,
-                    title: "正解を15回しよう",
-                    description: "今週中に問題に15回正解しましょう",
-                    targetCount: 15,
-                    rewardCoin: 150,
-                    rewardIcon: "ミッション正解",
-                    rewardItemType: .normalGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .guerrilla,
-                    category: .weekly,
-                    title: "ゲリラに3回参加しよう",
-                    description: "今週中にゲリラバトルに3回参加しましょう",
-                    targetCount: 3,
-                    rewardCoin: 200,
-                    rewardIcon: "ミッションゲリラ",
-                    rewardItemType: .rareGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .dailyComplete,
-                    category: .weekly,
-                    title: "デイリーミッションを3日全クリアしよう",
-                    description: "デイリーミッションを3日間すべてクリアしましょう",
-                    targetCount: 3,
-                    rewardCoin: 300,
-                    rewardIcon: "デイリー全クリア",
-                    rewardItemType: .mekaGachaTicket,
-                    rewardItemAmount: 1),
-        ]
-    }
-
-    private func defaultNormalMissions() -> [Mission] {
-        [
-            Mission(type: .answer,
-                    category: .normal,
-                    title: "問題を14回解こう",
-                    description: "ダンジョンで問題を14回解答しましょう",
-                    targetCount: 14,
-                    rewardCoin: 100,
-                    rewardIcon: "ミッション問題",
-                    rewardItemType: .staminaPotion,
-                    rewardItemAmount: 1),
-
-            Mission(type: .correctAnswer,
-                    category: .normal,
-                    title: "正解を4回しよう",
-                    description: "問題に4回正解しましょう",
-                    targetCount: 4,
-                    rewardCoin: 50,
-                    rewardIcon: "ミッション正解",
-                    rewardItemType: .normalGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .avatar,
-                    category: .normal,
-                    title: "おともを9体仲間にしよう",
-                    description: "ガチャでおともを9体獲得しましょう",
-                    targetCount: 9,
-                    rewardCoin: 200,
-                    rewardIcon: "ライム",
-                    rewardItemType: .rareGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .gacha,
-                    category: .normal,
-                    title: "ガチャを10回引こう",
-                    description: "ガチャを10回引いてみましょう",
-                    targetCount: 10,
-                    rewardCoin: 150,
-                    rewardIcon: "ミッションガチャ",
-                    rewardItemType: .rareGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .level,
-                    category: .normal,
-                    title: "レベル4に到達しよう",
-                    description: "経験値を貯めてレベル4に到達しましょう",
-                    targetCount: 4,
-                    rewardCoin: 300,
-                    rewardIcon: "ミッションレベル",
-                    rewardItemType: .boostTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .experience,
-                    category: .normal,
-                    title: "経験値を500獲得しよう",
-                    description: "問題に答えて経験値を500獲得しましょう",
-                    targetCount: 500,
-                    rewardCoin: 250,
-                    rewardIcon: "ミッション経験値",
-                    rewardItemType: .staminaPotion,
-                    rewardItemAmount: 2),
-
-            Mission(type: .money,
-                    category: .normal,
-                    title: "コインを1000枚集めよう",
-                    description: "様々な方法でコインを1000枚集めましょう",
-                    targetCount: 1000,
-                    rewardCoin: 500,
-                    rewardIcon: "ミッションコイン",
-                    rewardItemType: .mekaGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .guerrilla,
-                    category: .normal,
-                    title: "ゲリラに5回参加しよう",
-                    description: "ゲリラバトルに5回参加しましょう",
-                    targetCount: 5,
-                    rewardCoin: 300,
-                    rewardIcon: "ミッションゲリラ",
-                    rewardItemType: .rareGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .guerrillaWin,
-                    category: .normal,
-                    title: "ゲリラボス1位勝利を3回しよう",
-                    description: "ゲリラバトルで1位で勝利を3回達成しましょう",
-                    targetCount: 3,
-                    rewardCoin: 500,
-                    rewardIcon: "ミッションゲリラ勝利",
-                    rewardItemType: .godGachaTicket,
-                    rewardItemAmount: 1),
-
-            Mission(type: .login,
-                    category: .normal,
-                    title: "7日連続ログインしよう",
-                    description: "7日連続でログインしましょう",
-                    targetCount: 7,
-                    rewardCoin: 200,
-                    rewardIcon: "ミッションログイン",
-                    rewardItemType: .normalGachaTicket,
-                    rewardItemAmount: 2),
-
-            Mission(type: .dungeonStep,
-                    category: .normal,
-                    title: "ダンジョンを30コマ進もう",
-                    description: "ダンジョンで30コマ以上進みましょう",
-                    targetCount: 30,
-                    rewardCoin: 200,
-                    rewardIcon: "足場1",
-                    rewardItemType: .staminaPotion,
-                    rewardItemAmount: 2),
-
-            Mission(type: .review,
-                    category: .normal,
-                    title: "苦手問題を1問克服しよう",
-                    description: "1日後・3日後・7日後の復習に正解して、苦手問題を克服しましょう",
-                    targetCount: 1,
-                    rewardCoin: 300,
-                    rewardIcon: "ミッション正解",
-                    rewardItemType: .rareGachaTicket,
-                    rewardItemAmount: 1),
-        ]
-    }
-
-    private func allDefaultMissions() -> [Mission] {
-        defaultDailyMissions() + defaultWeeklyMissions() + defaultNormalMissions()
-    }
-
-    private func configuredMission(for type: MissionType, category: MissionCategory) -> Mission? {
-        allDefaultMissions().first(where: { $0.type == type && $0.category == category })
-    }
-
-    private func applyRewardConfig(to mission: Mission) -> Mission {
-        guard let configured = configuredMission(for: mission.type, category: mission.category) else {
-            return mission
-        }
-        return Mission(
-            id: mission.id,
-            type: mission.type,
-            category: mission.category,
-            title: mission.title,
-            description: mission.description,
-            targetCount: mission.targetCount,
-            currentCount: mission.currentCount,
-            rewardCoin: configured.rewardCoin,
-            rewardIcon: configured.rewardIcon,
-            rewardItemType: configured.rewardItemType,
-            rewardItemAmount: configured.rewardItemAmount,
-            isCompleted: mission.isCompleted,
-            isClaimed: mission.isClaimed
-        )
-    }
-
     func itemRewards(for mission: Mission) -> [InventoryReward] {
         guard let rewardItemType = mission.rewardItemType, mission.rewardItemAmount > 0 else {
             return []
         }
         return [InventoryReward(type: rewardItemType, amount: mission.rewardItemAmount)]
-    }
-
-    private func mergedRewards(_ rewards: [InventoryReward]) -> [InventoryReward] {
-        let totals = rewards.reduce(into: [InventoryItemType: Int]()) { partialResult, reward in
-            partialResult[reward.type, default: 0] += reward.amount
-        }
-        return InventoryItemType.allCases.compactMap { type in
-            guard let amount = totals[type], amount > 0 else { return nil }
-            return InventoryReward(type: type, amount: amount)
-        }
     }
 
     func rewardSummary(coinAmount: Int, itemRewards: [InventoryReward]) -> String {
@@ -377,188 +118,137 @@ class MissionManager: ObservableObject {
             return
         }
 
-        isLoading = true
-        let ref = Database.database().reference().child("missions").child(userId)
-
-        ref.observeSingleEvent(of: .value) { [weak self] snapshot in
-            guard let self = self else { return }
-
-            // リセット日時の取得
-            if let resetData = (snapshot.value as? [String: Any])?["resetDates"] as? [String: Any] {
-                if let dailyStr = resetData["lastDailyReset"] as? String {
-                    self.lastDailyReset = ISO8601DateFormatter().date(from: dailyStr)
-                }
-                if let weeklyStr = resetData["lastWeeklyReset"] as? String {
-                    self.lastWeeklyReset = ISO8601DateFormatter().date(from: weeklyStr)
-                }
-            }
-
-            if let missionsData = (snapshot.value as? [String: Any])?["list"] as? [[String: Any]] {
-                self.loadedUserId = userId
-                self.missions = missionsData.compactMap { dict in
-                    guard let id = dict["id"] as? String,
-                          let typeString = dict["type"] as? String,
-                          let type = MissionType(rawValue: typeString),
-                          let title = dict["title"] as? String,
-                          let description = dict["description"] as? String,
-                          let targetCount = dict["targetCount"] as? Int,
-                          let currentCount = dict["currentCount"] as? Int,
-                          let rewardCoin = dict["rewardCoin"] as? Int,
-                          let rewardIcon = dict["rewardIcon"] as? String,
-                          let isCompleted = dict["isCompleted"] as? Bool,
-                          let isClaimed = dict["isClaimed"] as? Bool else {
-                        return nil
-                    }
-
-                    let categoryStr = dict["category"] as? String ?? "normal"
-                    let category = MissionCategory(rawValue: categoryStr) ?? .normal
-                    let rewardItemType = (dict["rewardItemType"] as? String).flatMap(InventoryItemType.init(rawValue:))
-                    let rewardItemAmount = dict["rewardItemAmount"] as? Int ?? 0
-
-                    return Mission(id: id, type: type, category: category,
-                                   title: title, description: description,
-                                   targetCount: targetCount, currentCount: currentCount,
-                                   rewardCoin: rewardCoin, rewardIcon: rewardIcon,
-                                   rewardItemType: rewardItemType,
-                                   rewardItemAmount: rewardItemAmount,
-                                   isCompleted: isCompleted, isClaimed: isClaimed)
-                }.map { self.applyRewardConfig(to: $0) }
-
-                let addedMissingMissions = self.addMissingCategoryMissions()
-
-                // リセットチェック
-                self.checkAndResetMissions()
-                if addedMissingMissions {
-                    self.saveMissions { _ in }
-                }
-            } else {
-                // 旧形式チェック: 配列形式
-                if snapshot.exists(), let missionsData = snapshot.value as? [[String: Any]] {
-                    self.loadedUserId = userId
-                    self.missions = missionsData.compactMap { dict in
-                        guard let id = dict["id"] as? String,
-                              let typeString = dict["type"] as? String,
-                              let type = MissionType(rawValue: typeString),
-                              let title = dict["title"] as? String,
-                              let description = dict["description"] as? String,
-                              let targetCount = dict["targetCount"] as? Int,
-                              let currentCount = dict["currentCount"] as? Int,
-                              let rewardCoin = dict["rewardCoin"] as? Int,
-                              let rewardIcon = dict["rewardIcon"] as? String,
-                              let isCompleted = dict["isCompleted"] as? Bool,
-                              let isClaimed = dict["isClaimed"] as? Bool else {
-                            return nil
-                        }
-
-                        let rewardItemType = (dict["rewardItemType"] as? String).flatMap(InventoryItemType.init(rawValue:))
-                        let rewardItemAmount = dict["rewardItemAmount"] as? Int ?? 0
-
-                        return Mission(id: id, type: type, category: .normal,
-                                       title: title, description: description,
-                                       targetCount: targetCount, currentCount: currentCount,
-                                       rewardCoin: rewardCoin, rewardIcon: rewardIcon,
-                                       rewardItemType: rewardItemType,
-                                       rewardItemAmount: rewardItemAmount,
-                                       isCompleted: isCompleted, isClaimed: isClaimed)
-                    }.map { self.applyRewardConfig(to: $0) }
-
-                    // 旧形式 → 新形式: デイリー/ウィークリーを追加
-                    _ = self.addMissingCategoryMissions()
-                    self.saveMissions { _ in }
-                } else {
-                    self.loadedUserId = userId
-                    self.syncMissionsWithCurrentProgress { success in
-                        if !success {
-                            self.loadedUserId = nil
-                        }
-                        completion(success)
-                    }
-                    return
-                }
-            }
-
-            self.isLoading = false
-            completion(true)
+        if fetchingUserId == userId {
+            pendingFetchCompletions.append(completion)
+            return
         }
+
+        let previousCompletions = pendingFetchCompletions
+        pendingFetchCompletions = [completion]
+        fetchingUserId = userId
+        isLoading = true
+        previousCompletions.forEach { $0(false) }
+
+        let revision = missionSaveRevision
+        let ref = Database.database().reference().child("missions").child(userId)
+        ref.observeSingleEvent(of: .value, with: { [weak self] snapshot in
+            guard let self, self.fetchingUserId == userId else { return }
+            guard self.authManager.currentUserId == userId else {
+                self.finishFetch(for: userId, success: false)
+                return
+            }
+
+            if self.loadedUserId == userId, self.missionSaveRevision != revision {
+                self.finishFetch(for: userId, success: true)
+                return
+            }
+
+            let data = snapshot.value as? [String: Any]
+            let legacyList = snapshot.value as? [[String: Any]]
+            guard !snapshot.exists() || legacyList != nil || data?["list"] is [[String: Any]] else {
+                self.finishFetch(for: userId, success: false)
+                return
+            }
+
+            let formatter = ISO8601DateFormatter()
+            let resetDates = data?["resetDates"] as? [String: String]
+            self.lastDailyReset = resetDates?["lastDailyReset"].flatMap(formatter.date(from:))
+            self.lastWeeklyReset = resetDates?["lastWeeklyReset"].flatMap(formatter.date(from:))
+            let savedEvents = data?["countedEvents"] as? [String: [String]] ?? [:]
+            self.countedEvents = Dictionary(uniqueKeysWithValues: MissionCategory.allCases.map {
+                ($0, Set(savedEvents[$0.rawValue] ?? []))
+            })
+
+            let rows = data?["list"] as? [[String: Any]] ?? legacyList ?? []
+            let savedMissions = rows.compactMap { Self.decodeMission($0, legacy: legacyList != nil) }
+            self.missions = savedMissions
+            self.loadedUserId = userId
+            let reset = self.checkAndResetMissions(at: Date(), mergingCatalog: true)
+            if legacyList != nil || reset || self.missions.count != savedMissions.count {
+                self.saveMissions { _ in }
+            }
+            self.finishFetch(for: userId, success: true)
+            if !snapshot.exists(), self.authManager.currentUserId == userId {
+                self.authManager.fetchUserExperienceAndLevel()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    guard self?.authManager.currentUserId == userId else { return }
+                    self?.refreshAllMissions()
+                }
+            }
+        }, withCancel: { [weak self] _ in
+            self?.finishFetch(for: userId, success: false)
+        })
     }
 
-    // 不足しているカテゴリのミッションを補完
-    private func addMissingCategoryMissions() -> Bool {
-        var added = false
-        let defaultsByCategory: [(MissionCategory, [Mission])] = [
-            (.daily, defaultDailyMissions()),
-            (.weekly, defaultWeeklyMissions()),
-            (.normal, defaultNormalMissions())
-        ]
+    private func finishFetch(for userId: String, success: Bool) {
+        guard fetchingUserId == userId else { return }
+        fetchingUserId = nil
+        isLoading = false
+        let completions = pendingFetchCompletions
+        pendingFetchCompletions.removeAll()
+        completions.forEach { $0(success) }
+    }
 
-        for (category, defaultMissions) in defaultsByCategory {
-            let existingTypes = Set(missions.filter { $0.category == category }.map { $0.type })
-            for mission in defaultMissions where !existingTypes.contains(mission.type) {
-                missions.append(mission)
-                added = true
-            }
-        }
-        return added
+    private static func decodeMission(_ data: [String: Any], legacy: Bool) -> Mission? {
+        guard let id = data["id"] as? String,
+              let typeString = data["type"] as? String,
+              let type = MissionType(rawValue: typeString),
+              let title = data["title"] as? String,
+              let description = data["description"] as? String,
+              let targetCount = data["targetCount"] as? Int, targetCount > 0,
+              let currentCount = data["currentCount"] as? Int,
+              let rewardCoin = data["rewardCoin"] as? Int,
+              let rewardIcon = data["rewardIcon"] as? String,
+              let isCompleted = data["isCompleted"] as? Bool,
+              let isClaimed = data["isClaimed"] as? Bool else { return nil }
+
+        let category = legacy ? .normal : MissionCategory(rawValue: data["category"] as? String ?? "") ?? .normal
+        let rewardItemType = (data["rewardItemType"] as? String).flatMap(InventoryItemType.init(rawValue:))
+        return Mission(id: id, type: type, category: category,
+                       title: title, description: description,
+                       targetCount: targetCount, currentCount: currentCount,
+                       rewardCoin: rewardCoin, rewardIcon: rewardIcon,
+                       rewardItemType: rewardItemType, rewardItemAmount: data["rewardItemAmount"] as? Int ?? 0,
+                       isCompleted: isCompleted, isClaimed: isClaimed)
     }
 
     // MARK: - Reset Logic
 
-    func checkAndResetMissions() {
-        let calendar = Calendar.current
-        let now = Date()
+    private func checkAndResetMissions(at now: Date, mergingCatalog: Bool = false) -> Bool {
+        let calendar = missionResetCalendar
+        let weekStart = MissionCatalog.periodStart(for: .weekly, containing: now, calendar: calendar)
+        let changedWeek = lastWeeklyReset.map { $0 < weekStart } ?? false
+        let changedDay = lastDailyReset.map { !calendar.isDate($0, inSameDayAs: now) } ?? false
 
-        // デイリーリセット
-        if let lastReset = lastDailyReset {
-            if !calendar.isDate(lastReset, inSameDayAs: now) {
-                resetDailyMissions()
+        if changedDay {
+            let dailyBonus = bonusProgress(for: .daily)
+            if dailyBonus.total > 0 && dailyBonus.cleared == dailyBonus.total {
+                if let lastDailyReset, lastDailyReset >= weekStart, !changedWeek {
+                    _ = incrementLoadedMissions(type: .dailyComplete, category: .weekly, increment: 1)
+                }
+                GuildManager.shared.recordDailyMissionCompleted()
             }
-        } else {
-            lastDailyReset = now
+            missions.removeAll { $0.category == .daily }
+            countedEvents.removeValue(forKey: .daily)
+        }
+        if changedWeek {
+            missions.removeAll { $0.category == .weekly }
+            countedEvents.removeValue(forKey: .weekly)
         }
 
-        // ウィークリーリセット
-        if let lastReset = lastWeeklyReset {
-            let lastWeek = calendar.component(.weekOfYear, from: lastReset)
-            let currentWeek = calendar.component(.weekOfYear, from: now)
-            let lastYear = calendar.component(.year, from: lastReset)
-            let currentYear = calendar.component(.year, from: now)
-            if lastWeek != currentWeek || lastYear != currentYear {
-                resetWeeklyMissions()
-            }
-        } else {
-            lastWeeklyReset = now
+        let datesChanged = changedDay || changedWeek || lastDailyReset == nil || lastWeeklyReset == nil
+        if datesChanged || mergingCatalog {
+            missions = MissionCatalog.missions(for: now, calendar: calendar, merging: missions)
         }
-    }
-
-    private func resetDailyMissions() {
-        // デイリー全クリアだった場合、ウィークリーの dailyComplete を進捗
-        if isDailyAllCompleted {
-            updateMissionProgress(type: .dailyComplete, category: .weekly, increment: 1) { _ in }
-            GuildManager.shared.recordDailyMissionCompleted()
-        }
-
-        // デイリーミッションをリセット
-        let newDailies = defaultDailyMissions()
-        missions.removeAll { $0.category == .daily }
-        missions.append(contentsOf: newDailies)
-        lastDailyReset = Date()
-
-        saveMissions { _ in }
-    }
-
-    private func resetWeeklyMissions() {
-        let newWeeklies = defaultWeeklyMissions()
-        missions.removeAll { $0.category == .weekly }
-        missions.append(contentsOf: newWeeklies)
-        lastWeeklyReset = Date()
-
-        saveMissions { _ in }
+        if changedDay || lastDailyReset == nil { lastDailyReset = now }
+        if changedWeek || lastWeeklyReset == nil { lastWeeklyReset = now }
+        return datesChanged
     }
 
     // MARK: - Save
 
-    func saveMissions(completion: @escaping (Bool) -> Void) {
-        guard let userId = authManager.currentUserId else {
+    private func saveMissions(completion: @escaping (Bool) -> Void) {
+        guard let userId = authManager.currentUserId, loadedUserId == userId else {
             completion(false)
             return
         }
@@ -586,76 +276,33 @@ class MissionManager: ObservableObject {
 
         let saveData: [String: Any] = [
             "list": missionsData,
+            "countedEvents": Dictionary(uniqueKeysWithValues: countedEvents.map { ($0.key.rawValue, $0.value.sorted()) }),
             "resetDates": [
                 "lastDailyReset": formatter.string(from: lastDailyReset ?? Date()),
                 "lastWeeklyReset": formatter.string(from: lastWeeklyReset ?? Date())
             ]
         ]
 
+        missionSaveRevision += 1
         missionsRef.setValue(saveData) { error, _ in
             completion(error == nil)
         }
     }
 
-    // MARK: - Sync with Current Progress
-
-    func syncMissionsWithCurrentProgress(completion: ((Bool) -> Void)? = nil) {
-        guard authManager.currentUserId != nil else {
-            completion?(false)
-            return
-        }
-
-        let group = DispatchGroup()
-
-        group.enter()
-        authManager.fetchUserExperienceAndLevel()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            if let level = self?.authManager.level {
-                self?.updateAllMatchingMissions(type: .level, value: level, useAbsolute: true)
-            }
-            if let exp = self?.authManager.experience {
-                self?.updateAllMatchingMissions(type: .experience, value: exp, useAbsolute: true)
-            }
-            group.leave()
-        }
-
-        group.enter()
-        authManager.getUserMoney { [weak self] money in
-            self?.updateAllMatchingMissions(type: .money, value: money, useAbsolute: true)
-            group.leave()
-        }
-
-        group.enter()
-        authManager.fetchAvatars { [weak self] in
-            let avatarCount = self?.authManager.avatars.reduce(0) { $0 + $1.count } ?? 0
-            self?.updateAllMatchingMissions(type: .avatar, value: avatarCount, useAbsolute: true)
-            group.leave()
-        }
-
-        group.notify(queue: .main) { [weak self] in
-            self?.lastDailyReset = Date()
-            self?.lastWeeklyReset = Date()
-            self?.saveMissions { success in
-                self?.isLoading = false
-                completion?(success)
-            }
-        }
-    }
-
-    private func updateAllMatchingMissions(type: MissionType, value: Int, useAbsolute: Bool) {
-        for index in missions.indices where missions[index].type == type && !missions[index].isCompleted {
-            if useAbsolute {
-                missions[index].currentCount = value
-            } else {
-                missions[index].currentCount = value
-            }
-            if missions[index].currentCount >= missions[index].targetCount {
-                missions[index].isCompleted = true
-            }
-        }
-    }
-
     // MARK: - Progress Updates
+
+    func recordEvent(_ id: String, types: [MissionType], userId: String, occurredAt: Date = Date()) {
+        guard authManager.currentUserId == userId else { return }
+        ensureMissionsLoaded { [weak self] success in
+            guard let self, success, self.authManager.currentUserId == userId else { return }
+            var updated = self.missions
+            guard MissionCatalog.recordEvent(id, types: types, occurredAt: occurredAt, now: Date(),
+                                             calendar: missionResetCalendar, missions: &updated,
+                                             countedEvents: &self.countedEvents) else { return }
+            self.missions = updated
+            self.saveMissions { _ in }
+        }
+    }
 
     func updateMissionProgress(type: MissionType, increment: Int = 1, completion: @escaping (Bool) -> Void) {
         ensureMissionsLoaded { [weak self] success in
@@ -664,16 +311,6 @@ class MissionManager: ObservableObject {
                 return
             }
             self.updateLoadedMissionProgress(type: type, increment: increment, completion: completion)
-        }
-    }
-
-    func updateMissionProgress(type: MissionType, category: MissionCategory, increment: Int = 1, completion: @escaping (Bool) -> Void) {
-        ensureMissionsLoaded { [weak self] success in
-            guard let self = self, success else {
-                completion(false)
-                return
-            }
-            self.updateLoadedMissionProgress(type: type, category: category, increment: increment, completion: completion)
         }
     }
 
@@ -687,13 +324,24 @@ class MissionManager: ObservableObject {
         }
     }
 
-    func recordAnswerProgress(isCorrect: Bool, completion: @escaping (Bool) -> Void = { _ in }) {
+    func recordAnswerProgress(isCorrect: Bool, additionalCorrectType: MissionType? = nil,
+                              completion: @escaping (Bool) -> Void = { _ in }) {
         ensureMissionsLoaded { [weak self] success in
             guard let self = self, success else {
                 completion(false)
                 return
             }
-            self.updateLoadedAnswerProgress(isCorrect: isCorrect, completion: completion)
+            let updatedAnswer = self.incrementLoadedMissions(type: .answer, increment: 1)
+            var updatedCorrectAnswer = false
+            if isCorrect {
+                updatedCorrectAnswer = self.incrementLoadedMissions(type: .correctAnswer, increment: 1)
+                if let additionalCorrectType,
+                   self.incrementLoadedMissions(type: additionalCorrectType, increment: 1) {
+                    updatedCorrectAnswer = true
+                }
+            }
+            guard updatedAnswer || updatedCorrectAnswer else { completion(false); return }
+            self.saveMissions(completion: completion)
         }
     }
 
@@ -703,82 +351,32 @@ class MissionManager: ObservableObject {
             return
         }
 
-        if loadedUserId == userId {
-            completion(true)
+        guard loadedUserId == userId else {
+            fetchMissions(completion: completion)
             return
         }
 
-        pendingInitialLoadCompletions.append(completion)
-        guard !isLoadingInitialState else { return }
-
-        isLoadingInitialState = true
-        fetchMissions { [weak self] success in
-            guard let self = self else { return }
-            self.isLoadingInitialState = false
-            if success {
-                self.loadedUserId = userId
-            }
-
-            let completions = self.pendingInitialLoadCompletions
-            self.pendingInitialLoadCompletions.removeAll()
-            completions.forEach { $0(success) }
+        if checkAndResetMissions(at: Date()) {
+            saveMissions { _ in }
         }
+        completion(true)
     }
 
-    private func updateLoadedMissionProgress(type: MissionType, increment: Int = 1, completion: @escaping (Bool) -> Void) {
-        let updated = incrementLoadedMissions(type: type, increment: increment)
-        guard updated else {
+    private func updateLoadedMissionProgress(type: MissionType, increment: Int, completion: @escaping (Bool) -> Void) {
+        guard incrementLoadedMissions(type: type, increment: increment) else {
             completion(false)
             return
         }
         saveMissions(completion: completion)
     }
 
-    private func updateLoadedMissionProgress(type: MissionType, category: MissionCategory, increment: Int = 1, completion: @escaping (Bool) -> Void) {
-        guard let index = missions.firstIndex(where: { $0.type == type && $0.category == category && !$0.isCompleted }) else {
-            completion(false)
-            return
-        }
-        missions[index].currentCount += increment
-        if missions[index].currentCount >= missions[index].targetCount {
-            missions[index].isCompleted = true
-        }
-        saveMissions(completion: completion)
-    }
-
-    private func updateLoadedAnswerProgress(isCorrect: Bool, completion: @escaping (Bool) -> Void) {
-        let updatedAnswer = incrementLoadedMissions(type: .answer, increment: 1)
-        let updatedCorrectAnswer = isCorrect ? incrementLoadedMissions(type: .correctAnswer, increment: 1) : false
-
-        guard updatedAnswer || updatedCorrectAnswer else {
-            completion(false)
-            return
-        }
-        saveMissions(completion: completion)
-    }
-
-    private func incrementLoadedMissions(type: MissionType, increment: Int) -> Bool {
-        var updated = false
-        for index in missions.indices where missions[index].type == type && !missions[index].isCompleted {
-            missions[index].currentCount += increment
-            if missions[index].currentCount >= missions[index].targetCount {
-                missions[index].isCompleted = true
-            }
-            updated = true
-        }
-        return updated
+    private func incrementLoadedMissions(type: MissionType, category: MissionCategory? = nil, increment: Int) -> Bool {
+        MissionCatalog.updateProgress(in: &missions, type: type, category: category) { $0 + increment }
     }
 
     private func updateLoadedMissionProgressWithValue(type: MissionType, currentValue: Int, completion: @escaping (Bool) -> Void) {
-        var updated = false
-        for index in missions.indices where missions[index].type == type && !missions[index].isCompleted {
-            missions[index].currentCount = currentValue
-            if missions[index].currentCount >= missions[index].targetCount {
-                missions[index].isCompleted = true
-            }
-            updated = true
-        }
-        guard updated else {
+        let changed = MissionCatalog.updateProgress(in: &missions, type: type) { _ in currentValue }
+        guard changed else {
             completion(false)
             return
         }
@@ -788,7 +386,8 @@ class MissionManager: ObservableObject {
     // MARK: - Claim Rewards
 
     func claimReward(missionId: String, completion: @escaping (Bool, Int, [InventoryReward]) -> Void) {
-        guard let index = missions.firstIndex(where: { $0.id == missionId }),
+        guard let userId = authManager.currentUserId, loadedUserId == userId,
+              let index = missions.firstIndex(where: { $0.id == missionId }),
               missions[index].isCompleted && !missions[index].isClaimed else {
             completion(false, 0, [])
             return
@@ -802,7 +401,7 @@ class MissionManager: ObservableObject {
             coinAmount: reward,
             itemRewards: items
         ) { rewardSuccess in
-            guard rewardSuccess,
+            guard rewardSuccess, self.authManager.currentUserId == userId, self.loadedUserId == userId,
                   let currentIndex = self.missions.firstIndex(where: { $0.id == missionId }) else {
                 completion(false, 0, [])
                 return
@@ -813,7 +412,10 @@ class MissionManager: ObservableObject {
                 if saveSuccess {
                     completion(true, reward, items)
                 } else {
-                    self.missions[currentIndex].isClaimed = false
+                    if self.loadedUserId == userId,
+                       let index = self.missions.firstIndex(where: { $0.id == missionId }) {
+                        self.missions[index].isClaimed = false
+                    }
                     completion(false, 0, [])
                 }
             }
@@ -821,6 +423,11 @@ class MissionManager: ObservableObject {
     }
 
     func claimAllRewards(for category: MissionCategory? = nil, completion: @escaping (Bool, Int, [InventoryReward]) -> Void) {
+        guard let userId = authManager.currentUserId, loadedUserId == userId else {
+            completion(false, 0, [])
+            return
+        }
+
         let targets: [Mission]
         if let category {
             targets = missions.filter { $0.category == category && $0.isCompleted && !$0.isClaimed }
@@ -836,8 +443,8 @@ class MissionManager: ObservableObject {
         let totalReward = targets.reduce(0) { $0 + $1.rewardCoin }
         let totalItems = InventoryReward.merged(targets.flatMap { itemRewards(for: $0) })
 
-        grantRewardsSequentially(for: targets) { rewardSuccess in
-            guard rewardSuccess else {
+        grantRewardsSequentially(for: targets, userId: userId) { rewardSuccess in
+            guard rewardSuccess, self.authManager.currentUserId == userId, self.loadedUserId == userId else {
                 completion(false, 0, [])
                 return
             }
@@ -851,8 +458,10 @@ class MissionManager: ObservableObject {
                 if saveSuccess {
                     completion(true, totalReward, totalItems)
                 } else {
-                    for index in self.missions.indices where claimedIDs.contains(self.missions[index].id) {
-                        self.missions[index].isClaimed = false
+                    if self.loadedUserId == userId {
+                        for index in self.missions.indices where claimedIDs.contains(self.missions[index].id) {
+                            self.missions[index].isClaimed = false
+                        }
                     }
                     completion(false, 0, [])
                 }
@@ -862,9 +471,14 @@ class MissionManager: ObservableObject {
 
     private func grantRewardsSequentially(
         for targets: [Mission],
+        userId: String,
         at index: Int = 0,
         completion: @escaping (Bool) -> Void
     ) {
+        guard authManager.currentUserId == userId else {
+            completion(false)
+            return
+        }
         guard index < targets.count else {
             completion(true)
             return
@@ -882,6 +496,7 @@ class MissionManager: ObservableObject {
             }
             self.grantRewardsSequentially(
                 for: targets,
+                userId: userId,
                 at: index + 1,
                 completion: completion
             )
@@ -890,20 +505,70 @@ class MissionManager: ObservableObject {
 
     // MARK: - Refresh
 
+    func refreshAdventureMissions(userId: String) {
+        guard authManager.currentUserId == userId else { return }
+        var treasureCount = 0
+        var chapterCount = 0
+        if let forest = try? AdventureSaveRepository(defaults: .standard, accountID: userId).load() {
+            treasureCount = AdventureWorld.nodes.filter { $0.kind == .treasure && forest.clearedNodeIDs.contains($0.id) }.count
+            if forest.isChapterComplete { chapterCount += 1 }
+        }
+        for world in ChapterMapWorld.all {
+            let repository = ChapterMapSaveRepository(defaults: .standard, accountID: userId, chapterID: world.id)
+            guard let chapter = try? repository.load() else { continue }
+            treasureCount += world.nodes.filter { $0.kind == .treasure && chapter.clearedNodeIDs.contains($0.id) }.count
+            if chapter.isChapterComplete { chapterCount += 1 }
+        }
+        updateMilestones([.adventureTreasure: treasureCount, .adventureChapter: chapterCount], userId: userId)
+    }
+
+    func refreshCompanionMissions(_ companions: [Avatar], userId: String) {
+        updateMilestones([
+            .distinctCompanions: Set(companions.map(\.name)).count,
+            .companionLevel: companions.map { $0.otomoProgress.level }.max() ?? 0,
+        ], userId: userId)
+    }
+
+    private func updateMilestones(_ milestones: [MissionType: Int], userId: String) {
+        guard authManager.currentUserId == userId else { return }
+        ensureMissionsLoaded { [weak self] success in
+            guard let self, success, self.authManager.currentUserId == userId else { return }
+            var updated = self.missions
+            var changed = false
+            for (type, value) in milestones {
+                if MissionCatalog.updateProgress(in: &updated, type: type, category: .normal,
+                                                 value: { max($0, value) }) {
+                    changed = true
+                }
+            }
+            guard changed else { return }
+            self.missions = updated
+            self.saveMissions { _ in }
+        }
+    }
+
     func refreshAllMissions() {
-        guard authManager.currentUserId != nil else { return }
+        guard let userId = authManager.currentUserId, loadedUserId == userId else { return }
 
-        checkAndResetMissions()
-
+        refreshAdventureMissions(userId: userId)
+        let now = Date()
+        if let state = DailyQuickQuizStore.load(userId: userId),
+           DailyQuickQuizStore.progress(state: state, now: now)?.isCompleted == true {
+            recordEvent("quickQuiz-\(state.dayKey)", types: [.quickQuiz], userId: userId, occurredAt: now)
+        }
         updateMissionProgressWithValue(type: .level, currentValue: authManager.level) { _ in }
         updateMissionProgressWithValue(type: .experience, currentValue: authManager.experience) { _ in }
 
         authManager.getUserMoney { [weak self] money in
+            guard self?.authManager.currentUserId == userId else { return }
             self?.updateMissionProgressWithValue(type: .money, currentValue: money) { _ in }
         }
 
-        let avatarCount = authManager.avatars.reduce(0) { $0 + $1.count }
-        updateMissionProgressWithValue(type: .avatar, currentValue: avatarCount) { _ in }
+        authManager.fetchAvatars { [weak self] in
+            guard let self, self.authManager.currentUserId == userId else { return }
+            let avatarCount = self.authManager.avatars.reduce(0) { $0 + $1.count }
+            self.updateMissionProgressWithValue(type: .avatar, currentValue: avatarCount) { _ in }
+        }
     }
 }
 
@@ -912,6 +577,25 @@ class MissionManager: ObservableObject {
 extension AuthManager {
     func recordAnswer(isCorrect: Bool) {
         MissionManager.shared.recordAnswerProgress(isCorrect: isCorrect)
+        GuildManager.shared.recordAnswer(isCorrect: isCorrect)
+    }
+
+    func recordLearningAnswer(isCorrect: Bool, quizLevel: QuizLevel, isReview: Bool) {
+        let correctType: MissionType?
+        if isReview {
+            correctType = .reviewCorrect
+        } else {
+            switch quizLevel.localReviewCategory {
+            case .itPassport: correctType = .itPassportCorrect
+            case .fundamentalInformation: correctType = .fundamentalCorrect
+            case .appliedInformation: correctType = .appliedCorrect
+            case .embeddedSystems: correctType = .embeddedCorrect
+            case .itStrategist: correctType = .itStrategistCorrect
+            case .general, .securityManagement, .securitySpecialist, .networkSpecialist, .databaseSpecialist:
+                correctType = nil
+            }
+        }
+        MissionManager.shared.recordAnswerProgress(isCorrect: isCorrect, additionalCorrectType: correctType)
         GuildManager.shared.recordAnswer(isCorrect: isCorrect)
     }
 
@@ -929,7 +613,10 @@ extension AuthManager {
         GuildManager.shared.recordStoryCompleted(isBoss: isBoss)
     }
 
-    func recordDungeonStep(position: Int) {
+    func recordDungeonStep(position: Int, advanced: Bool = false) {
+        if advanced, let userId = currentUserId {
+            MissionManager.shared.recordEvent("dungeonTravel-\(position)", types: [.dungeonTravel], userId: userId)
+        }
         MissionManager.shared.updateMissionProgressWithValue(type: .dungeonStep, currentValue: position) { _ in }
     }
 

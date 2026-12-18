@@ -25,6 +25,14 @@ struct LearningLibraryAccessTests {
         }
         assert(!Policy.canReadTerm("future.term", subscribed: false))
 
+        // 未解放の用語は直接プレミアムへ。購入状況が不明なら確認を待つ。
+        assert(Policy.termLookupDestination("t.dns", subscribed: false, subscriptionResolved: true) == .premium)
+        assert(Policy.termLookupDestination("t.dns", subscribed: false, subscriptionResolved: false) == .checkingSubscription)
+        assert(Policy.termLookupDestination("t.dns", subscribed: true, subscriptionResolved: true) == .meaning)
+        assert(Policy.termLookupDestination("t.malware", subscribed: false, subscriptionResolved: true) == .meaning)
+        assert(Policy.termLookupDestination("t.malware", subscribed: false, subscriptionResolved: false) == .meaning)
+        assert(Policy.termLookupDestination("future.term", subscribed: false, subscriptionResolved: true) == .premium)
+
         let locked = Glossary.term("t.decimal")!
         assert(!Glossary.search(locked.summary, subscribed: false).contains(locked))
         assert(Glossary.search(locked.summary, subscribed: true).contains(locked))

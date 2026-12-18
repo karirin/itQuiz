@@ -27,11 +27,7 @@ struct AvatarListView: View {
     @State private var sortOrder: SortOrder = .rarity
     @State private var isSwitching = false
     @State private var isPresentingCatalog = false
-    /// ステージ上のおともの足元のy座標（グローバル座標）。背景の広場をここに合わせる。
-    @State private var stageFeetY: CGFloat?
-
-    private static let stageHeight: CGFloat = 250
-    private static let otomoSize: CGFloat = 170
+    @State private var showsMonthlyBenefits = false
 
     private let columns = [GridItem(.adaptive(minimum: 76), spacing: 10)]
 
@@ -41,25 +37,16 @@ struct AvatarListView: View {
 
     @EnvironmentObject private var connectivity: ConnectivityMonitor
 
-    private var displayedAvatars: [Avatar] {
-        connectivity.isConnected ? authManager.avatars : (authManager.offlineOwnedAvatars ?? [])
-    }
-
-    private var usedAvatar: Avatar? {
-        displayedAvatars.first { $0.usedFlag == 1 }
-    }
-
-    /// ステージに出すおとも。プレビュー中の名前が一覧から消えたら使用中に戻す。
-    private var stageAvatar: Avatar? {
-        if let previewName, let avatar = displayedAvatars.first(where: { $0.name == previewName }) {
+    private func stageAvatar(in avatars: [Avatar]) -> Avatar? {
+        if let previewName, let avatar = avatars.first(where: { $0.name == previewName }) {
             return avatar
         }
-        return usedAvatar ?? displayedAvatars.first
+        return avatars.first { $0.usedFlag == 1 } ?? avatars.first
     }
 
-    private var sortedAvatars: [Avatar] {
+    private func sortedAvatars(_ avatars: [Avatar]) -> [Avatar] {
         // 使用中は常に先頭。残りは選んだ順で並べ、同じなら名前順。
-        displayedAvatars.sorted { lhs, rhs in
+        avatars.sorted { lhs, rhs in
             if (lhs.usedFlag == 1) != (rhs.usedFlag == 1) { return lhs.usedFlag == 1 }
             let (l, r): (Int, Int)
             switch sortOrder {
@@ -72,13 +59,14 @@ struct AvatarListView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        let avatars = connectivity.isConnected ? authManager.avatars : authManager.offlineOwnedAvatars
+        return VStack(spacing: 12) {
             header
 
-            if !connectivity.isConnected && authManager.offlineOwnedAvatars == nil {
+            if !connectivity.isConnected && avatars == nil {
                 OfflineUnavailableView(featureName: "おとも一覧")
             } else if selectedTab == 0 || !connectivity.isConnected {
-                otomoTab
+                otomoTab(avatars ?? [])
                     .transition(.opacity)
             } else {
                 InventoryView(showsNavigationTitle: false, showsOwnBackground: false)
@@ -104,15 +92,47 @@ struct AvatarListView: View {
             }
             .navigationViewStyle(.stack)
         }
+        .sheet(isPresented: $showsMonthlyBenefits) {
+            let accountID = authManager.currentUserId ?? ""
+            MonthlyCompanionBenefitsView(
+                accountID: accountID,
+                avatarName: avatars?.first(where: { $0.usedFlag == 1 })?.name ?? "ライム"
+            )
+            .id(accountID)
+        }
     }
 
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             Text(selectedTab == 0 || !connectivity.isConnected ? "おとも一覧" : "持ち物")
                 .font(.system(size: 24, weight: .heavy, design: .rounded))
                 .foregroundStyle(HomeH1Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+
+            if selectedTab == 0 || !connectivity.isConnected {
+                Button {
+                    generateHapticFeedback()
+                    showsMonthlyBenefits = true
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("会員特典", systemImage: "gift.fill").fixedSize()
+                        Image(systemName: "gift.fill").font(.body)
+                    }
+                    .font(.caption.bold())
+                    .foregroundStyle(HomeH1Palette.ink)
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: 40, minHeight: 32)
+                    .background(HomeH1Palette.primaryButton, in: Capsule())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("今月の会員特典")
+                .accessibilityIdentifier("companions.monthlyBenefits")
+            }
 
             Spacer(minLength: 0)
 
@@ -154,19 +174,26 @@ struct AvatarListView: View {
 
     // MARK: - Otomo Tab
 
-    private var otomoTab: some View {
-        VStack(spacing: 12) {
-            if let avatar = stageAvatar {
-                stage(for: avatar)
+    private func otomoTab(_ avatars: [Avatar]) -> some View {
+        let onStage = stageAvatar(in: avatars)
+        return VStack(spacing: 12) {
+            if let avatar = onStage {
+                let rarity = Self.rarity(for: avatar.name)
+                OtomoStatusStage(
+                    avatar: avatar,
+                    rarityTitle: rarity.map(Self.shortLabel(for:)),
+                    rarityDescription: rarity?.displayString,
+                    rarityColor: rarity.map(Self.frameColor(for:)) ?? HomeH1Palette.ink
+                )
                 switchButton(for: avatar)
             }
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
-                    gridHeader
+                    gridHeader(count: avatars.count)
                     LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(sortedAvatars, id: \.name) { avatar in
-                            gridItem(avatar)
+                        ForEach(sortedAvatars(avatars), id: \.name) { avatar in
+                            gridItem(avatar, isOnStage: onStage?.name == avatar.name)
                         }
                         catalogItem
                     }
@@ -180,69 +207,7 @@ struct AvatarListView: View {
         }
     }
 
-    // MARK: - Stage
-
-    private func stage(for avatar: Avatar) -> some View {
-        ZStack {
-            HomeH1Background(anchorY: stageFeetY)
-                .allowsHitTesting(false)
-
-            GeometryReader { proxy in
-                HomeStageView(avatarName: avatar.name, size: Self.otomoSize)
-                    .id(avatar.name)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, 14)
-                    .preference(
-                        key: HomeStageFeetKey.self,
-                        value: proxy.frame(in: .global).maxY - 14 - Self.otomoSize * 0.025
-                    )
-            }
-
-            VStack {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(avatar.name)
-                            .font(.system(size: 15, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 30)
-                            .background(HomeH1Palette.ink, in: Capsule())
-
-                        if let rarity = Self.rarity(for: avatar.name) {
-                            rarityChip(rarity)
-                        }
-                        growthChip(avatar.otomoProgress)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    VStack(alignment: .trailing, spacing: 6) {
-                        statChip(symbol: "heart.fill", value: avatar.effectiveHealth, color: HomeH1Palette.hp)
-                        statChip(symbol: "bolt.fill", value: avatar.effectiveAttack, color: HomeH1Palette.attack)
-                        if avatar.count > 1 {
-                            statChip(symbol: "square.stack.fill", value: avatar.count, color: HomeH1Palette.ink, prefix: "×")
-                        }
-                    }
-                }
-                Spacer()
-            }
-            .padding(12)
-        }
-        .frame(height: Self.stageHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(HomeH1Palette.ink, lineWidth: HomeH1Palette.borderWidth)
-        }
-        .onPreferenceChange(HomeStageFeetKey.self) { stageFeetY = $0 }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(stageAccessibilityLabel(avatar))
-    }
-
-    private func stageAccessibilityLabel(_ avatar: Avatar) -> String {
+    private func avatarAccessibilityLabel(_ avatar: Avatar) -> String {
         var parts = [avatar.name]
         if let rarity = Self.rarity(for: avatar.name) { parts.append(rarity.displayString) }
         let growth = avatar.otomoProgress
@@ -252,49 +217,6 @@ struct AvatarListView: View {
         parts.append("攻撃\(avatar.effectiveAttack)")
         if avatar.count > 1 { parts.append("\(avatar.count)体") }
         return parts.joined(separator: "、")
-    }
-
-    private func growthChip(_ growth: OtomoProgress) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Lv.\(growth.level)")
-                .font(.system(size: 14, weight: .heavy, design: .rounded))
-            ProgressView(value: growth.fraction)
-                .tint(HomeH1Palette.experienceFill)
-                .frame(width: 78)
-            Text(growth.remaining == 0 ? "レベルMAX" : "次まで \(growth.remaining) EXP")
-                .font(.system(size: 10, weight: .bold))
-        }
-        .foregroundStyle(HomeH1Palette.ink)
-        .monospacedDigit()
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(HomeH1Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func statChip(symbol: String, value: Int, color: Color, prefix: String = "") -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(color)
-            Text("\(prefix)\(value)")
-                .font(.system(size: 13, weight: .heavy, design: .rounded))
-                .foregroundStyle(HomeH1Palette.ink)
-                .monospacedDigit()
-        }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 28)
-        .background(HomeH1Palette.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(HomeH1Palette.ink.opacity(0.25), lineWidth: 1))
-    }
-
-    private func rarityChip(_ rarity: Rarity) -> some View {
-        Text(rarity.displayString)
-            .font(.system(size: 11, weight: .heavy))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 22)
-            .background(Self.frameColor(for: rarity), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white, lineWidth: 1.5))
     }
 
     // MARK: - Switch Button
@@ -347,9 +269,9 @@ struct AvatarListView: View {
 
     // MARK: - Grid
 
-    private var gridHeader: some View {
+    private func gridHeader(count: Int) -> some View {
         HStack {
-            Text("もっているおとも \(displayedAvatars.count)体")
+            Text("もっているおとも \(count)体")
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(HomeH1Palette.ink.opacity(0.75))
 
@@ -378,8 +300,7 @@ struct AvatarListView: View {
         .padding(.top, 2)
     }
 
-    private func gridItem(_ avatar: Avatar) -> some View {
-        let isOnStage = stageAvatar?.name == avatar.name
+    private func gridItem(_ avatar: Avatar, isOnStage: Bool) -> some View {
         let rarity = Self.rarity(for: avatar.name)
         let frameColor = rarity.map(Self.frameColor(for:)) ?? Self.frameColor(for: .normal)
 
@@ -448,7 +369,7 @@ struct AvatarListView: View {
             .scaleEffect(isOnStage ? 1.04 : 1)
         }
         .buttonStyle(ScaleButtonStyle())
-        .accessibilityLabel(stageAccessibilityLabel(avatar) + (avatar.usedFlag == 1 ? "、使用中" : ""))
+        .accessibilityLabel(avatarAccessibilityLabel(avatar) + (avatar.usedFlag == 1 ? "、使用中" : ""))
         .accessibilityAddTraits(isOnStage ? .isSelected : [])
     }
 
@@ -521,6 +442,289 @@ struct AvatarListView: View {
         case .legendRare: return "LR"
         case .mythic: return "GR"
         case .ultimateRare: return "ULT"
+        }
+    }
+}
+
+private struct OtomoStatusStage: View {
+    let avatar: Avatar
+    let rarityTitle: String?
+    let rarityDescription: String?
+    let rarityColor: Color
+
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var stageFeetY: CGFloat?
+    @State private var showsDetails = false
+
+    private let panelColor = Color(hex: "FFFCF5")
+    private let inset: CGFloat = 8
+    private let portraitBottomInset: CGFloat = 28
+    private let ringSize: CGFloat = 48
+
+    private var growth: OtomoProgress { avatar.otomoProgress }
+    private var skill: OtomoSkill.Details? { OtomoSkill(companionName: avatar.name)?.details }
+    private var stageHeight: CGFloat { verticalSizeClass == .compact ? 154 : 248 }
+    private var portraitMaxSize: CGFloat { verticalSizeClass == .compact ? 112 : 196 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let contentWidth = min(proxy.size.width, 460)
+            let statsWidth = min(68, max(56, contentWidth * 0.18))
+            let portraitSize = min(portraitMaxSize, max(1, contentWidth - 2 * inset))
+
+            ZStack(alignment: .bottom) {
+                portrait(size: portraitSize)
+                    .padding(.bottom, portraitBottomInset)
+
+                skillRibbon
+                    .padding(inset)
+                    .padding(.leading, verticalSizeClass == .compact ? statsWidth + inset : 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .overlay(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
+                    levelBadge
+                        .padding(.leading, (statsWidth - ringSize) / 2)
+                    statsPanel
+                        .frame(width: statsWidth)
+                }
+                .padding(.top, 4)
+                .padding(.horizontal, inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(width: contentWidth)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: stageHeight)
+        .background {
+            HomeH1Background(anchorY: stageFeetY)
+                .allowsHitTesting(false)
+        }
+        .foregroundStyle(HomeH1Palette.ink)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(HomeH1Palette.ink, lineWidth: HomeH1Palette.borderWidth)
+                .allowsHitTesting(false)
+        }
+        .onPreferenceChange(HomeStageFeetKey.self) { stageFeetY = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("otomo.status.stage")
+        .sheet(isPresented: $showsDetails) {
+            OtomoStatusDetailSheet(name: avatar.name, growth: growth, skill: skill)
+        }
+    }
+
+    private func portrait(size: CGFloat) -> some View {
+        HomeStageView(avatarName: avatar.name, size: size)
+            .id(avatar.name)
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: HomeStageFeetKey.self,
+                        value: proxy.frame(in: .global).maxY - size * 0.025
+                    )
+                }
+            }
+    }
+
+    private var levelBadge: some View {
+        Button {
+            showsDetails = true
+        } label: {
+            HStack(alignment: .top, spacing: 2) {
+                ZStack {
+                    Circle().fill(panelColor.opacity(0.88))
+                    Circle().stroke(HomeH1Palette.experienceTrack, lineWidth: 5)
+                    Circle().trim(from: 0, to: growth.fraction)
+                        .stroke(HomeH1Palette.experienceFill, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("Lv.\(growth.level)")
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(HomeH1Palette.experienceFill)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(5)
+                }
+                .padding(3)
+                .frame(width: ringSize, height: ringSize)
+
+                HStack(spacing: 5) {
+                    Text(avatar.name)
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if let rarityTitle {
+                        Text(rarityTitle)
+                            .foregroundStyle(rarityColor)
+                            .fixedSize()
+                    }
+                    if avatar.count > 1 {
+                        Text("×\(avatar.count)")
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                }
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .padding(.trailing, 7)
+                .frame(height: 18)
+                .padding(.top, 2)
+            }
+            .background(alignment: .topLeading) {
+                Capsule()
+                    .fill(panelColor.opacity(0.88))
+                    .frame(height: 18)
+                    .padding(.leading, ringSize / 2)
+                    .padding(.top, 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("otomo.status.progress")
+        .accessibilityLabel([
+            avatar.name, rarityDescription, "所持\(avatar.count)体", "レベル\(growth.level)"
+        ].compactMap { $0 }.joined(separator: "、"))
+        .accessibilityValue(growth.remaining == 0 ? "レベルMAX" : "次のレベルまで\(growth.remaining)EXP")
+        .accessibilityHint("レベルと固有スキルの詳細を開きます")
+    }
+
+    private var statsPanel: some View {
+        VStack(spacing: 5) {
+            stat(title: "HP", symbol: "heart.fill", value: avatar.effectiveHealth, color: HomeH1Palette.hp)
+            Divider().padding(.horizontal, 8)
+            stat(title: "攻撃", symbol: "bolt.fill", value: avatar.effectiveAttack, color: HomeH1Palette.attack)
+        }
+        .padding(.vertical, 4)
+        .background(panelColor.opacity(0.88), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func stat(title: String, symbol: String, value: Int, color: Color) -> some View {
+        VStack(spacing: 1) {
+            HStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(color)
+                Text(title)
+                    .font(.system(size: 9, weight: .bold))
+            }
+            Text(value.formatted())
+                .font(.system(size: value >= 1_000 ? 14 : 17, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .padding(.horizontal, 3)
+        .frame(maxWidth: .infinity, minHeight: 34)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title)\(value)")
+    }
+
+    private var skillRibbon: some View {
+        Button {
+            showsDetails = true
+        } label: {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label {
+                        Text(skill?.title ?? "固有スキルなし")
+                    } icon: {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(HomeH1Palette.experienceFill)
+                    }
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .lineLimit(1)
+                    if let skill {
+                        Text(skill.description)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(HomeH1Palette.ink.opacity(0.8))
+                            .lineLimit(verticalSizeClass == .compact ? 1 : 2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 44)
+            .background(panelColor.opacity(0.8), in: RoundedRectangle(cornerRadius: 13))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("otomo.skill.details")
+        .accessibilityLabel(skill.map { "\($0.title)、\($0.description)" } ?? "固有スキルなし")
+        .accessibilityHint("レベルと固有スキルの詳細を開きます")
+    }
+}
+
+#Preview("オトモのステータス") {
+    OtomoStatusStage(
+        avatar: Avatar(name: "ネッキー", attack: 90, health: 130, usedFlag: 1, count: 2, otomoExperience: 70),
+        rarityTitle: "N",
+        rarityDescription: "ノーマル",
+        rarityColor: .gray
+    )
+    .padding()
+}
+
+private struct OtomoStatusDetailSheet: View {
+    let name: String
+    let growth: OtomoProgress
+    let skill: OtomoSkill.Details?
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Image(otomo: name)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 160)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Lv.\(growth.level)")
+                            .font(.headline)
+                        ProgressView(value: growth.fraction)
+                            .tint(HomeH1Palette.experienceFill)
+                            .accessibilityLabel("経験値")
+                        Text(growth.remaining == 0
+                             ? "レベルMAX"
+                             : "\(growth.current) / \(growth.required) EXP・次のLvまで \(growth.remaining) EXP")
+                            .font(.subheadline.monospacedDigit())
+                    }
+
+                    if let skill {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("固有スキル")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Label(skill.title, systemImage: "sparkles")
+                                .font(.headline)
+                            Text(skill.description)
+                        }
+                    } else {
+                        Text("固有スキルなし")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
         }
     }
 }

@@ -37,13 +37,30 @@ struct OtomoBattleOutcome {
     var shieldGained = 0
     var survived = false
     var prepared = false
+    var storesSkillCharge = false
+    var chargedAttack: OtomoChargedAttack?
 
     mutating func strike(_ damage: Int, hits: Int = 1) {
+        guard damage > 0 else { return }
+        if storesSkillCharge {
+            if chargedAttack == nil { chargedAttack = OtomoChargedAttack() }
+            chargedAttack?.damage += damage
+            chargedAttack?.hitCount += hits
+            return
+        }
         let applied = min(enemyHP, damage)
         guard applied > 0 else { return }
         followup += applied
         hitCount += hits
         enemyHP -= applied
+    }
+
+    mutating func healOnSkillDefeat(_ amount: Int, maxHP: Int) {
+        if storesSkillCharge {
+            chargedAttack?.healingOnDefeat = amount
+        } else if enemyHP == 0 {
+            heal(amount, maxHP: maxHP)
+        }
     }
 
     mutating func heal(_ amount: Int, maxHP: Int) {
@@ -59,6 +76,13 @@ struct OtomoBattleOutcome {
                                     recovered: recovered, prevented: prevented, shieldGained: shieldGained,
                                     survived: survived, prepared: prepared, preparedOnEnemy: prepared && skill.preparesOnEnemy)
     }
+}
+
+struct OtomoChargedAttack: Codable, Equatable {
+    var damage = 0
+    var hitCount = 0
+    var healingOnDefeat = 0
+    var phase = 0
 }
 
 /// A snapshot of the selected companion and its counters for one battle.
@@ -96,6 +120,23 @@ struct OtomoBattle: Codable, Equatable {
     private var immediateQuestion: Int?
     private var storedHP = 0
     private var accumulatedDamage = 0
+    // Optional so battle snapshots saved before manual attacks still decode.
+    private var chargedAttack: OtomoChargedAttack?
+
+    var canUseChargedAttack: Bool { chargedAttack != nil }
+
+    var attackGaugeProgress: Double? {
+        if canUseChargedAttack { return 1 }
+        switch skill {
+        case .pyonkichi, .heroDel, .raijin, .seiryu, .gateSeiryu, .nightmareDel, .lumina, .auroria, .ether,
+             .ghostPyonkichi, .mechaMouse, .rainbowDragon, .mamemaru, .moonRainbow, .fukuten,
+             .shinryushi, .holyShinryushi, .astra, .festivalRaijin, .ashura, .levias, .tenka:
+            guard let interval = periodicTrigger else { return nil }
+            let count = interval.consecutive ? streak : correctCount
+            return Double(count % interval.count) / Double(interval.count)
+        default: return nil
+        }
+    }
 
     init(skill: OtomoSkill, maxHP: Int, singleEnemy: Bool = true) {
         self.skill = skill
@@ -132,7 +173,7 @@ struct OtomoBattle: Codable, Equatable {
         }
     }
 
-    mutating func correct(_ turn: OtomoBattleTurn, damage: Int) -> OtomoBattleOutcome {
+    mutating func correct(_ turn: OtomoBattleTurn, damage: Int, storesSkillCharge: Bool = false) -> OtomoBattleOutcome {
         selectEnemy(turn.enemyID)
         questionCount += 1
         answerCount += 1
@@ -143,14 +184,36 @@ struct OtomoBattle: Codable, Equatable {
         if questionCount == 1 { firstQuestionCorrect = true }
         let afterWrong = wrongStreak > 0
         wrongStreak = 0
-        var result = OtomoBattleOutcome(hp: turn.hp, enemyHP: max(0, turn.enemyHP - damage))
+        var result = OtomoBattleOutcome(hp: turn.hp, enemyHP: max(0, turn.enemyHP - damage),
+                                        storesSkillCharge: storesSkillCharge)
         applyQueuedAttack(turn, result: &result)
         applyCorrectSkill(turn, afterWrong: afterWrong, result: &result)
         applyMilestones(turn, result: &result)
+        if chargedAttack == nil, var newCharge = result.chargedAttack {
+            newCharge.phase = visualPhase
+            chargedAttack = newCharge
+        }
         if immediateQuestion == questionCount { immediateQuestion = nil }
         previousDamage = 0
         lastIncoming = nil
         activation = result.activation(for: skill, step: questionCount, phase: visualPhase)
+        return result
+    }
+
+    // Lessons spend the same charge on a weaker counter without skipping questions.
+    mutating func takeChargedAttack() -> OtomoChargedAttack? {
+        defer { chargedAttack = nil }
+        return chargedAttack
+    }
+
+    mutating func useChargedAttack(_ turn: OtomoBattleTurn) -> OtomoBattleOutcome? {
+        guard turn.hp > 0, turn.enemyHP > 0, let chargedAttack = takeChargedAttack() else { return nil }
+        selectEnemy(turn.enemyID)
+        var result = OtomoBattleOutcome(hp: turn.hp, enemyHP: turn.enemyHP)
+        result.strike(chargedAttack.damage, hits: chargedAttack.hitCount)
+        result.healOnSkillDefeat(chargedAttack.healingOnDefeat, maxHP: turn.maxHP)
+        applyMilestones(turn, result: &result, fromAnswer: false)
+        activation = result.activation(for: skill, step: questionCount, phase: chargedAttack.phase)
         return result
     }
 
@@ -442,7 +505,11 @@ struct OtomoBattle: Codable, Equatable {
         case .festivalRaijin where periodic(5): outcome.strike(percent(turn.attack, 25) * 3, hits: 3)
         case .orihime where correctCount == 4: grantShield(percent(turn.maxHP, 6), result: &outcome)
         case .hoshigaruma where low && enemyLow && use(2): outcome.strike(percent(turn.attack, 60))
-        case .tenka where periodic(6): outcome.strike(percent(turn.attack, 100))
+        case .tenka where periodic(6):
+            outcome.strike(percent(turn.attack, 100))
+            if outcome.followup > 0 || outcome.storesSkillCharge {
+                outcome.healOnSkillDefeat(percent(turn.maxHP, 5), maxHP: turn.maxHP)
+            }
         case .pumpkinLime where afterWrong && previousDamage > 0 && use(2):
             outcome.strike(min(percent(previousDamage, 50), percent(turn.attack, 50)))
         case .ghostPyonkichi where chained(3):
@@ -504,7 +571,7 @@ struct OtomoBattle: Codable, Equatable {
         case .orfe where atMost(turn.enemyHP, turn.enemyMaxHP, 25) && !usedOnEnemy:
             usedOnEnemy = true
             outcome.strike(percent(turn.attack, 55))
-            if outcome.enemyHP == 0 { outcome.heal(percent(turn.maxHP, 4), maxHP: turn.maxHP) }
+            outcome.healOnSkillDefeat(percent(turn.maxHP, 4), maxHP: turn.maxHP)
         case .astra where periodic(4):
             if Double(turn.hp) * Double(turn.enemyMaxHP) < Double(turn.enemyHP) * Double(turn.maxHP) {
                 outcome.heal(percent(turn.maxHP, 8), maxHP: turn.maxHP)
@@ -530,7 +597,8 @@ struct OtomoBattle: Codable, Equatable {
         }
     }
 
-    private mutating func applyMilestones(_ turn: OtomoBattleTurn, result outcome: inout OtomoBattleOutcome) {
+    private mutating func applyMilestones(_ turn: OtomoBattleTurn, result outcome: inout OtomoBattleOutcome,
+                                          fromAnswer: Bool = true) {
         let defeated = turn.enemyHP > 0 && outcome.enemyHP == 0
         let crossedHalf = outcome.enemyHP > 0 && !atMost(turn.enemyHP, turn.enemyMaxHP, 50)
             && atMost(outcome.enemyHP, turn.enemyMaxHP, 50)
@@ -562,7 +630,7 @@ struct OtomoBattle: Codable, Equatable {
             default: break
             }
         }
-        if skill == .stallPanda && lastMilestone == questionCount - 1 {
+        if fromAnswer && skill == .stallPanda && lastMilestone == questionCount - 1 {
             outcome.heal(percent(turn.maxHP, 5), maxHP: turn.maxHP)
         }
 
@@ -583,7 +651,6 @@ struct OtomoBattle: Codable, Equatable {
             outcome.prepared = false
             outcome.heal(percent(turn.maxHP, 9), maxHP: turn.maxHP)
         case .orihime where shield > 0 && use(1): outcome.heal(percent(turn.maxHP, 6), maxHP: turn.maxHP)
-        case .tenka where outcome.followup > 0: outcome.heal(percent(turn.maxHP, 5), maxHP: turn.maxHP)
         case .vampireRaon where atMost(turn.enemyHP, turn.enemyMaxHP, 30) && use(3): outcome.heal(percent(turn.maxHP, 7), maxHP: turn.maxHP)
         case .snowPanda where atMost(turn.hp, turn.maxHP, 50) && use(2): outcome.heal(percent(turn.maxHP, 9), maxHP: turn.maxHP)
         case .nagi where streak >= 3 && use(2): outcome.heal(percent(turn.maxHP, 7), maxHP: turn.maxHP)

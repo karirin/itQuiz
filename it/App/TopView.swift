@@ -5,6 +5,7 @@
 //
 
 import SwiftUI
+import UIKit
 import AppVersionMonitorSwiftUI
 
 struct ViewPositionKey5: PreferenceKey {
@@ -14,8 +15,20 @@ struct ViewPositionKey5: PreferenceKey {
     }
 }
 
+private struct BasicsBattlePresentedKey: EnvironmentKey {
+    static let defaultValue: Binding<Bool> = .constant(false)
+}
+
+extension EnvironmentValues {
+    var basicsBattlePresented: Binding<Bool> {
+        get { self[BasicsBattlePresentedKey.self] }
+        set { self[BasicsBattlePresentedKey.self] = newValue }
+    }
+}
+
 struct TopView: View {
     static let samplePaymentDates: [Date] = [Date()]
+    var isReturningLaunch = false
     @State private var isPresentingAvatarList: Bool = false
     @State private var isPresentingQuizList: Bool = false
     @State private var flag: Bool = false
@@ -33,7 +46,20 @@ struct TopView: View {
         return .home
     }()
     @State private var isRankedLeaguePresented = false
+    @State private var homeBasicsBattle = false
+    @State private var settingsBasicsBattle = false
     @ObservedObject private var learningTour = InitialLearningTour.shared
+
+    private var hidesMainTabs: Bool {
+        learningTour.isActive ||
+        (selectedTab == .home && (isRankedLeaguePresented || homeBasicsBattle)) ||
+        (selectedTab == .settings && settingsBasicsBattle)
+    }
+
+    private func recordWeekActive() {
+        let owner = AuthManager.shared.currentUserId ?? InitialLearningPlanStore.localGuestID
+        OtomoWeekExperiment.shared.recordActive(userID: owner)
+    }
 
     var body: some View {
         ZStack{
@@ -44,7 +70,8 @@ struct TopView: View {
                     HStack{
                             ContentView(
                                 openAnalysis: { selectedTab = .analysis },
-                                onRankedLeaguePresentationChanged: { isRankedLeaguePresented = $0 }
+                                onRankedLeaguePresentationChanged: { isRankedLeaguePresented = $0 },
+                                allowsReturningLaunchUpdate: isReturningLaunch && selectedTab == .home
                             )
                             .environment(\.isOtomoTabActive, selectedTab == .home)
                             .background(Color("sky"))
@@ -57,6 +84,8 @@ struct TopView: View {
                                 .padding()
                         }
                         .tag(MainTab.home)
+                        .environment(\.basicsBattlePresented, $homeBasicsBattle)
+                        .environment(\.questTabSelected, selectedTab == .home)
 
                         // 学習モードはオフラインでも問題演習ができる（画面内にオフライン表示あり）。
                         // ホームの「学習モード」ボタンと挙動をそろえ、タブからも開けるようにする。
@@ -73,6 +102,7 @@ struct TopView: View {
                                 Text("学習モード")
                             }
                             .tag(MainTab.learning)
+                            .environment(\.questTabSelected, selectedTab == .learning)
 
                         QuizIncorrectAnswerListView(
                             isPresenting: Binding(
@@ -86,6 +116,7 @@ struct TopView: View {
                             Label("苦手克服", systemImage: "checkmark.seal.fill")
                         }
                         .tag(MainTab.weakness)
+                        .environment(\.questTabSelected, selectedTab == .weakness)
 
                         Group {
                             if connectivity.isConnected || R2ArtworkCatalog.isPrototype {
@@ -101,38 +132,51 @@ struct TopView: View {
                                 Text("おとも一覧")
                             }
                             .tag(MainTab.companions)
-                    Group {
-                        if connectivity.isConnected {
-                            GraphManagerView()
-                        } else {
-                            OfflineUnavailableView(featureName: "分析")
+                            .environment(\.questTabSelected, selectedTab == .companions)
+                    NavigationStack {
+                        Group {
+                            if connectivity.isConnected {
+                                GraphManagerView()
+                            } else {
+                                OfflineUnavailableView(featureName: "分析")
+                            }
                         }
+                        .toolbar(.hidden, for: .navigationBar)
                     }
+                            .navigationBarBackButtonHidden(true)
                             .toolbar(.hidden, for: .tabBar)
                             .tabItem {
                                 Image(systemName: "chart.pie")
                                 Text("分析")
                             }
-                            .tag(MainTab.analysis)
+                            .background(QuestTabOverflowNavigationGuard().allowsHitTesting(false))
+                        .tag(MainTab.analysis)
+                        .environment(\.questTabSelected, selectedTab == .analysis)
                     ZStack {
                         SettingView()
                     }
+                    .navigationBarBackButtonHidden(true)
                     .toolbar(.hidden, for: .tabBar)
                     .tabItem {
                         Image(systemName: "gearshape.fill")
                         Text("設定")
                     }
-                    .tag(MainTab.settings)
+                    .background(QuestTabOverflowNavigationGuard().allowsHitTesting(false))
+                        .tag(MainTab.settings)
+                        .environment(\.basicsBattlePresented, $settingsBasicsBattle)
+                        .environment(\.questTabSelected, selectedTab == .settings)
                 }
                 // 各タブで標準バーを隠し、6項目を常に表示する共通バーを使う。
                 // タブを画面本体と分け、遷移先がセーフエリアを無視しても
                 // 復習の「わからない・解説を見る」ボタンに重ならないようにする。
-                if !learningTour.isActive && !(selectedTab == .home && isRankedLeaguePresented) {
+                if !hidesMainTabs {
                     MainTabBar(selection: $selectedTab)
                 }
             }
         }
+        .questScreen(selectedTab.screen)
         .onAppear {
+            if scenePhase == .active { recordWeekActive() }
             GuildManager.shared.fetchMyGuild()
         }
         .onChange(of: scenePhase) { newPhase in
@@ -140,6 +184,7 @@ struct TopView: View {
              case .background:
                  storyViewModel.handleAppWentToBackground()
              case .active:
+                 recordWeekActive()
                  storyViewModel.handleAppBecameActive()
              default:
                  break
@@ -151,6 +196,9 @@ struct TopView: View {
                 selectedTab = .home
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .openLimeStreak)) { _ in
+            selectedTab = .home
+        }
     }
 }
 
@@ -158,6 +206,17 @@ private enum MainTab: String, CaseIterable, Identifiable {
     case home, learning, weakness, companions, analysis, settings
 
     var id: Self { self }
+
+    var screen: QuestScreen {
+        switch self {
+        case .home: return .home
+        case .learning: return .learning
+        case .weakness: return .weakness
+        case .companions: return .companions
+        case .analysis: return .analysis
+        case .settings: return .settings
+        }
+    }
 
     var title: String {
         switch self {
@@ -185,6 +244,10 @@ private enum MainTab: String, CaseIterable, Identifiable {
 private struct MainTabBar: View {
     @Binding var selection: MainTab
 
+    private func tint(for tab: MainTab) -> Color {
+        return selection == tab ? .accentColor : .secondary
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(MainTab.allCases) { tab in
@@ -200,25 +263,89 @@ private struct MainTabBar: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(selection == tab ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(tint(for: tab))
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab == .weakness ? "苦手分野克服" : tab.title)
                 .accessibilityAddTraits(selection == tab ? [.isSelected] : [])
+                    .accessibilityRemoveTraits(selection == tab ? [] : [.isSelected])
                 .accessibilityIdentifier("mainTab.\(tab.rawValue)")
             }
         }
         .padding(.horizontal, 6)
         .padding(.top, 6)
         .padding(.bottom, 2)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) {
-            Divider()
+        .background {
+            Rectangle().fill(.regularMaterial).ignoresSafeArea(edges: .bottom)
         }
+        .overlay(alignment: .top) { Divider() }
     }
 }
+
+#if DEBUG
+/// 実際のホーム・NavigationView・共通タブバーで座標を確認する隔離画面。
+/// 案内の表示記録や学習記録を変更せず、UIテストから繰り返し開ける。
+struct HomeVideoNoticeQAView: View {
+    @State private var noticeIsPresented = true
+    @State private var menuIsPresented = false
+    @State private var videosArePresented = false
+    @State private var selectedTab = MainTab.home
+
+    private func openVideos() {
+        noticeIsPresented = false
+        videosArePresented = true
+    }
+
+    var body: some View {
+        ZStack {
+            Image("背景").resizable()
+            VStack(spacing: 0) {
+                TabView(selection: $selectedTab) {
+                    HStack {
+                        NavigationView {
+                            HomeH1View(
+                                status: HomeH1Status(userName: "アイティ", level: 10, coins: 300,
+                                                     otomoName: "ライム", hp: 100, attack: 20),
+                                avatarName: "", suggestion: .studyTip(.theme), canShowNextSuggestion: true,
+                                isSubscribed: true,
+                                otomoLineContext: HomeOtomoLineContext(date: Date(timeIntervalSince1970: 1_700_000_000),
+                                                                     otomoName: "ライム", loginStreak: 5),
+                                menuState: HomeMenuState(missionClaimableCount: 23),
+                                isPresentingMenu: $menuIsPresented,
+                                registerName: {}, showUpdates: {}, startSuggestion: {}, showNextSuggestion: {},
+                                openDungeon: {}, openLearningMode: {}, openLearningVideos: openVideos,
+                                openMenuDestination: { _ in }, isBackgroundMotionEnabled: false
+                            )
+                        }
+                        .navigationBarBackButtonHidden(true)
+                        .navigationViewStyle(StackNavigationViewStyle())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .fontWeight(.bold)
+                        .edgesIgnoringSafeArea(.all)
+                        .videoFeatureNotice(isPresented: noticeIsPresented, onShown: {},
+                                            onOpen: openVideos, onLater: { noticeIsPresented = false })
+                        .fullScreenCover(isPresented: $videosArePresented) {
+                            LearningVideoLibraryView(accountID: "video-notice-preview", entrySource: "home")
+                        }
+                    }
+                    .toolbar(.hidden, for: .tabBar)
+                    .tabItem { Label("ホーム", systemImage: "house") }
+                    .tag(MainTab.home)
+                    ForEach(MainTab.allCases.filter { $0 != .home }) { tab in
+                        Color.clear.toolbar(.hidden, for: .tabBar)
+                            .tabItem { Label(tab.title, systemImage: tab.symbol) }.tag(tab)
+                    }
+                }
+                MainTabBar(selection: $selectedTab)
+            }
+        }
+        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-VideoNoticeQADark") ? .dark : .light)
+        .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-VideoNoticeQALargeText") ? .accessibility5 : .large)
+    }
+}
+#endif
 
 func generateHapticFeedback() {
     let generator = UIImpactFeedbackGenerator(style: .medium)
@@ -230,5 +357,48 @@ struct TopView_Previews: PreviewProvider {
         TopView()
             .environmentObject(AppState())
             .environmentObject(ConnectivityMonitor.shared)
+    }
+}
+
+/// 独自の6タブを表示するため、UIKitが追加する「More」の戻るバーだけを隠す。
+/// 各タブ自身のナビゲーションと選択状態は保持する。
+private struct QuestTabOverflowNavigationGuard: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.hideOverflowNavigationBar()
+        DispatchQueue.main.async { [weak controller] in controller?.hideOverflowNavigationBar() }
+    }
+
+    final class Controller: UIViewController {
+        override func loadView() {
+            let background = UIView()
+            background.backgroundColor = .clear
+            background.isUserInteractionEnabled = false
+            view = background
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            hideOverflowNavigationBar()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            hideOverflowNavigationBar()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            hideOverflowNavigationBar()
+        }
+
+        func hideOverflowNavigationBar() {
+            guard let tabs = tabBarController else { return }
+            let overflow = tabs.moreNavigationController
+            if !overflow.isNavigationBarHidden {
+                overflow.setNavigationBarHidden(true, animated: false)
+            }
+        }
     }
 }

@@ -29,7 +29,8 @@ enum GrowthAnalytics {
         log("onboarding_action", parameters: ["action": action])
     }
 
-    static func logInitialDiagnosticStart() {
+    @MainActor static func logInitialDiagnosticStart() {
+        InitialResultExperiment().prepare(hasCompletedDiagnostic: hasCompletedInitialDiagnostic)
         log("diagnostic_start", parameters: [
             "qualification": "it_passport",
             "question_count": 3,
@@ -37,7 +38,11 @@ enum GrowthAnalytics {
         ])
     }
 
-    static func logLearningSetComplete(
+    @MainActor static func logInitialResultExposure() {
+        if let event = InitialResultExperiment().recordExposure() { log(event) }
+    }
+
+    @MainActor static func logLearningSetComplete(
         quizLevel: QuizLevel,
         answeredCount: Int,
         correctCount: Int,
@@ -59,6 +64,16 @@ enum GrowthAnalytics {
         if isInitialDiagnostic { parameters["practice_version"] = InitialPracticeContent.practiceVersion }
         parameters.merge(learningContext?.parameters ?? [:]) { _, new in new }
         log("learning_set_complete", parameters: parameters)
+        if answeredCount > 0 {
+            SubscriptionActivityTelemetry.record("learning_complete", parameters: [
+                "answeredCount": answeredCount,
+                "activity": learningContext?.activity.rawValue ?? "practice"
+            ])
+        }
+        if !isInitialDiagnostic, answeredCount > 0,
+           let event = InitialResultExperiment().recordLearningCompletion() {
+            log(event)
+        }
 
         if isInitialDiagnostic {
             log("activation_complete", parameters: [

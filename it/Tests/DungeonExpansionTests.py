@@ -82,8 +82,14 @@ final class TileModel {
     var showStaminaAlert = false
     var selectedUser: String?
     var rivalEncounterPosition: Int?
+    var monsterEncounterPosition: Int?
     var moves = 0
     var moveSucceeds = true
+    func openTreasure(_ id: Int, from position: Int) {
+        incrementPosition(from: position) { success in
+            if success { self.coin = id; self.showCoinAlert = true }
+        }
+    }
     func incrementPosition(from position: Int, completion: ((Bool) -> Void)? = nil) {
         moves += 1
         completion?(moveSucceeds)

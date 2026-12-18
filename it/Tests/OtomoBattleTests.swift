@@ -6,6 +6,7 @@ enum OtomoBattleTests {
         try restoresTheExactBattle()
         checkIncomingAndRecovery()
         checkChainedAndTargetedAttacks()
+        try checkManualSkillCharges()
         checkSingleEnemyAndMultipleEnemies()
         try checkStoryBattleEntryPoints()
         checkEverySkillCanAffectASingleEnemyBattle()
@@ -109,6 +110,39 @@ enum OtomoBattleTests {
         _ = interrupted.correct(turn(150, enemy: 160), damage: 40)
         _ = interrupted.miss(turn(150, enemy: 120), damage: 20, timedOut: true)
         precondition(interrupted.correct(turn(130, enemy: 35), damage: 40).recovered == 0)
+    }
+
+    static func checkManualSkillCharges() throws {
+        var pyon = OtomoBattle(skill: .pyonkichi, maxHP: 200, singleEnemy: false)
+        precondition(pyon.useChargedAttack(turn()) == nil)
+        _ = pyon.correct(turn(), damage: 40, storesSkillCharge: true)
+        precondition(pyon.attackGaugeProgress == 1.0 / 3)
+        _ = pyon.miss(turn(), damage: 20, timedOut: true)
+        precondition(pyon.attackGaugeProgress == 0)
+        for _ in 0..<2 { _ = pyon.correct(turn(), damage: 40, storesSkillCharge: true) }
+        // Even a normal killing blow can fill the gauge for the next wave.
+        let killingAnswer = pyon.correct(turn(enemy: 35), damage: 40, storesSkillCharge: true)
+        precondition(killingAnswer.followup == 0 && killingAnswer.enemyHP == 0)
+        precondition(pyon.canUseChargedAttack && pyon.attackGaugeProgress == 1)
+        for _ in 0..<3 { _ = pyon.correct(turn(id: 2), damage: 40, storesSkillCharge: true) }
+        let data = try JSONEncoder().encode(pyon)
+        var restored = try JSONDecoder().decode(OtomoBattle.self, from: data)
+        precondition(restored.useChargedAttack(turn(0, id: 2)) == nil && restored.canUseChargedAttack)
+        let attack = restored.useChargedAttack(turn(enemy: 100, id: 2))
+        precondition(attack?.enemyHP == 82 && attack?.followup == 18 && attack?.hitCount == 1)
+        precondition(!restored.canUseChargedAttack && restored.useChargedAttack(turn(id: 2)) == nil)
+        // Using a skill doesn't count as a correct answer or extend the streak.
+        _ = restored.correct(turn(id: 2), damage: 40, storesSkillCharge: true)
+        precondition(restored.attackGaugeProgress == 1.0 / 3)
+
+        var del = OtomoBattle(skill: .heroDel, maxHP: 200)
+        for _ in 0..<4 { _ = del.correct(turn(), damage: 40, storesSkillCharge: true) }
+        precondition(del.canUseChargedAttack && del.shield == 12 && del.activation?.shieldGained == 12)
+
+        var tenka = OtomoBattle(skill: .tenka, maxHP: 200)
+        for _ in 0..<6 { _ = tenka.correct(turn(150), damage: 40, storesSkillCharge: true) }
+        let finish = tenka.useChargedAttack(turn(150, enemy: 25))
+        precondition(finish?.enemyHP == 0 && finish?.hp == 160 && finish?.followup == 25)
     }
 
     static func checkStoryBattleEntryPoints() throws {

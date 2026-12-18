@@ -2,7 +2,23 @@ import Foundation
 
 @main
 struct InitialLearningFlowTests {
-    static func main() {
+    @MainActor static func main() {
+        var lesson = InitialLearningFlow(hasSeenWelcome: false)
+        lesson.startGuidedLesson()
+        assert(lesson.phase == .guidedLesson && !lesson.allowsHomePrompts)
+        var skippedLesson = lesson
+        skippedLesson.endGuidedLesson(completed: false)
+        assert(skippedLesson.allowsHomePrompts)
+        lesson.endGuidedLesson(completed: true)
+        assert(lesson.phase == .reminder)
+        var knownUser = lesson
+        knownUser.finishReminder()
+        assert(knownUser.allowsHomePrompts)
+        lesson.finishReminder(offerName: true)
+        assert(lesson.phase == .nameRegistration)
+        lesson.finishNameRegistration()
+        assert(lesson.allowsHomePrompts)
+
         // スキップはホームへ直行し、後から同じ3問を試せる。
         var skipped = InitialLearningFlow(hasSeenWelcome: false)
         assert(!skipped.allowsHomePrompts)
@@ -64,6 +80,35 @@ struct InitialLearningFlowTests {
         interrupted.startPractice()
         interrupted.finishPractice(completed: false, canOfferReminder: true, canOfferSpotlight: true)
         assert(interrupted.phase == .home)
+
+        // 終了のセリフを挟んでも、元の名前・操作案内・通知の条件と順序は保つ。
+        for needsName in [false, true] {
+            for spotlight in [false, true] {
+                for reminder in [false, true] {
+                    var flow = InitialLearningFlow(hasSeenWelcome: false)
+                    flow.startPractice()
+                    flow.finishPractice(completed: true, canOfferReminder: reminder,
+                                        canOfferSpotlight: spotlight, canOfferNameRegistration: needsName,
+                                        showsDeparture: true)
+                    if needsName {
+                        assert(flow.phase == .nameRegistration)
+                        flow.finishNameRegistration()
+                    }
+                    assert(flow.phase == .departure && !flow.allowsHomePrompts)
+                    flow.finishNameRegistration()
+                    assert(flow.phase == .departure)
+                    flow.finishDeparture()
+                    let expected: InitialLearningFlow.Phase = spotlight ? .spotlight : (reminder ? .reminder : .home)
+                    assert(flow.phase == expected)
+                    flow.finishDeparture()
+                    assert(flow.phase == expected)
+                }
+            }
+        }
+        var noCelebrationOnExit = InitialLearningFlow(hasSeenWelcome: false)
+        noCelebrationOnExit.startPractice()
+        noCelebrationOnExit.finishPractice(completed: false, canOfferReminder: true, showsDeparture: true)
+        assert(noCelebrationOnExit.phase == .home)
 
         // 初回の結果のあとに名前を案内し、登録・後回しのどちらでも操作案内に進む。
         var named = InitialLearningFlow(hasSeenWelcome: false)
@@ -156,6 +201,25 @@ struct InitialLearningFlowTests {
         assert(InitialLearningPlanStore.load(userID: "b", defaults: defaults) == nil)
         assert(InitialLearningPlanStore.recordCompletion(userID: "a", incorrectCount: 0, now: tomorrow, defaults: defaults) == saved)
         assert(InitialLearningPlanStore.recordCompletion(userID: "", incorrectCount: 0, defaults: defaults) == nil)
+        assert(plan.nextLearningTask == "間違えた1問を復習")
+        assert(InitialLearningPlan(completedAt: now, incorrectCount: 0).nextLearningTask == "ITパスポートの新しい3問")
+        let experiment = InitialResultExperiment(defaults: defaults)
+        experiment.prepare(hasCompletedDiagnostic: true)
+        assert(experiment.variant == nil && experiment.recordExposure(at: now) == nil)
+        experiment.prepare(hasCompletedDiagnostic: false)
+        let assigned = experiment.variant!
+        assert(experiment.recordLearningCompletion(at: tomorrow) == nil)
+        assert(experiment.recordExposure(at: now) == assigned.exposureEvent)
+        let relaunchedExperiment = InitialResultExperiment(defaults: defaults)
+        relaunchedExperiment.prepare(hasCompletedDiagnostic: false)
+        assert(relaunchedExperiment.variant == assigned)
+        assert(relaunchedExperiment.recordExposure(at: tomorrow) == nil)
+        assert(relaunchedExperiment.recordLearningCompletion(at: now) == nil)
+        assert(relaunchedExperiment.recordLearningCompletion(at: now.addingTimeInterval(86_460)) == nil)
+        assert(relaunchedExperiment.recordLearningCompletion(at: now.addingTimeInterval(60)) == assigned.completionEvent)
+        assert(experiment.recordLearningCompletion(at: tomorrow) == nil)
+        assert(InitialResultVariant.control.exposureEvent != InitialResultVariant.plan.exposureEvent)
+        assert(InitialResultVariant.control.completionEvent != InitialResultVariant.plan.completionEvent)
         print("InitialLearningFlow: all scenarios passed")
     }
 }

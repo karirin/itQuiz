@@ -69,17 +69,17 @@ struct AnalysisHeroCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var weekCount: LearningCount { history.overallCount(exam: exam, period: .week, now: now) }
-    private var usesWeek: Bool { weekCount.answers > 0 }
-    private var count: LearningCount { usesWeek ? weekCount : history.overallCount(exam: exam, period: .all, now: now) }
-    private var change: Double? { usesWeek ? history.change(exam: exam, period: .week, now: now) : nil }
     private var weekAnswers: Int { history.thisWeek(exam: exam, now: now).reduce(0) { $0 + $1.count } }
     private var streak: Int { history.streak(exam: exam, now: now) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let week = history.overallCount(exam: exam, period: .week, now: now)
+        let usesWeek = week.answers > 0
+        let count = usesWeek ? week : history.overallCount(exam: exam, period: .all, now: now)
+        let change = usesWeek ? history.change(exam: exam, period: .week, now: now) : nil
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 18) {
-                if !dynamicTypeSize.isAccessibilitySize { ring }
+                if !dynamicTypeSize.isAccessibilitySize { ring(usesWeek: usesWeek) }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(usesWeek ? "直近7日の正答率" : "累計の正答率")
                         .font(.caption.weight(.semibold))
@@ -130,11 +130,11 @@ struct AnalysisHeroCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .learningModeGlassSurface(gradient: exam.learningGradient)
-        .onAppear(perform: animateRing)
-        .onChange(of: count.rate) { _ in animateRing() }
+        .onAppear { animateRing(to: count.rate ?? 0) }
+        .onChange(of: count.rate) { animateRing(to: $0 ?? 0) }
     }
 
-    private var ring: some View {
+    private func ring(usesWeek: Bool) -> some View {
         ZStack {
             Circle().stroke(exam.accent.opacity(0.12), lineWidth: 10)
             Circle()
@@ -149,8 +149,7 @@ struct AnalysisHeroCard: View {
         .accessibilityHidden(true)
     }
 
-    private func animateRing() {
-        let rate = count.rate ?? 0
+    private func animateRing(to rate: Double) {
         if reduceMotion { shownRate = rate } else { withAnimation(.easeOut(duration: 0.8)) { shownRate = rate } }
     }
 }
@@ -359,12 +358,12 @@ struct AnalysisWeekCard: View {
         self.now = now
         _weeklyGoal = AppStorage(wrappedValue: 50, "analysis.weeklyGoal.\(userID).\(exam.rawValue)")
     }
-    private var days: [LearningDay] { history.thisWeek(exam: exam, now: now, calendar: calendar) }
-    private var answers: Int { days.reduce(0) { $0 + $1.count } }
     private var goal: Int { max(1, weeklyGoal) }
 
     var body: some View {
-        AnalysisCard(gradient: exam.learningGradient) {
+        let days = history.thisWeek(exam: exam, now: now, calendar: calendar)
+        let answers = days.reduce(0) { $0 + $1.count }
+        return AnalysisCard(gradient: exam.learningGradient) {
             HStack {
                 Text("今週の目標").font(.headline)
                 Spacer(minLength: 8)
@@ -402,11 +401,11 @@ struct AnalysisWeekCard: View {
             .accessibilityElement(children: .combine)
             ProgressView(value: Double(min(answers, goal)), total: Double(goal)).tint(exam.accent)
                 .accessibilityLabel("週間目標").accessibilityValue("\(goal)問中\(answers)問")
-            weekDots
+            weekDots(days)
         }
     }
 
-    private var weekDots: some View {
+    private func weekDots(_ days: [LearningDay]) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(["月", "火", "水", "木", "金", "土", "日"].enumerated()), id: \.offset) { index, label in
                 let day = index < days.count ? days[index] : nil
@@ -502,19 +501,16 @@ struct AnalysisActivityCard: View {
     @State private var selectedDate: Date?
     private let calendar = LearningDates.calendar()
 
-    private var month: Date { calendar.date(byAdding: .month, value: monthOffset, to: now)! }
-    private var monthStart: Date { calendar.date(from: calendar.dateComponents([.year, .month], from: month))! }
-    private var monthDays: [LearningDay] {
+    var body: some View {
+        let month = calendar.date(byAdding: .month, value: monthOffset, to: now)!
+        let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: month))!
         let range = calendar.range(of: .day, in: .month, for: month)!
         let dates = range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: monthStart) }
-        return history.activity(exam: exam, dates: dates, calendar: calendar)
-    }
-    private var offset: Int { (calendar.component(.weekday, from: monthStart) + 5) % 7 }
-    private var visibleDays: [LearningDay] { monthDays.filter { $0.date <= now } }
-    private var selected: LearningDay? { monthDays.first { $0.date == selectedDate } }
-
-    var body: some View {
-        AnalysisCard(gradient: exam.learningGradient) {
+        let monthDays = history.activity(exam: exam, dates: dates, calendar: calendar)
+        let offset = (calendar.component(.weekday, from: monthStart) + 5) % 7
+        let visibleDays = monthDays.filter { $0.date <= now }
+        let selected = monthDays.first { $0.date == selectedDate }
+        return AnalysisCard(gradient: exam.learningGradient) {
             HStack {
                 Button { changeMonth(-1) } label: {
                     Image(systemName: "chevron.left").frame(width: 44, height: 44)

@@ -35,6 +35,7 @@ struct SubModalView: View {
     @State private var didPurchase = false
     @State private var showTerms = false
     @State private var showPrivacy = false
+    @StateObject private var restoreController = SubscriptionRestoreController()
 
     private let source: PremiumPaywallSource = .quiz
 
@@ -113,27 +114,8 @@ struct SubModalView: View {
                             HStack(spacing: 4) {
                                 Text("購入復元は")
                                     .foregroundColor(.white.opacity(0.6))
-                                Button("こちら") {
-                                    Task {
-                                        PremiumAnalytics.logRestoreStart(source: source, displayID: paywallDisplayID)
-                                        do {
-                                            try await AppStore.sync()
-                                            await appState.refreshSubscriptionState()
-                                            PremiumAnalytics.logRestoreSuccess(
-                                                source: source,
-                                                displayID: paywallDisplayID,
-                                                restoredSubscription: appState.isSubscribed
-                                            )
-                                        } catch {
-                                            PremiumAnalytics.logRestoreError(
-                                                source: source,
-                                                displayID: paywallDisplayID,
-                                                error: error
-                                            )
-                                            print("購入処理中にエラーが発生しました: \(error)")
-                                        }
-                                    }
-                                }
+                                Button(restoreController.isRestoring ? "復元中…" : "こちら", action: restorePurchases)
+                                .disabled(isPurchasing || restoreController.isRestoring)
                                 .foregroundColor(.cyan)
                                 Text("・解約は")
                                     .foregroundColor(.white.opacity(0.6))
@@ -198,7 +180,7 @@ struct SubModalView: View {
                         )
                     }
                     .buttonStyle(PlainButtonStyle())
-                    .disabled(selectedProduct == nil || isPurchasing)
+                    .disabled(selectedProduct == nil || isPurchasing || restoreController.isRestoring)
                     .opacity(selectedProduct == nil ? 0.6 : 1)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -266,6 +248,13 @@ struct SubModalView: View {
                 logPaywallDismissIfNeeded(reason: didPurchase ? "purchase_success" : "parent_dismiss")
             }
         }
+        .onChange(of: restoreController.feedback?.id) { _ in
+            guard let feedback = restoreController.feedback else { return }
+            alertTitle = feedback.title
+            alertMessage = feedback.message
+            didPurchase = false
+            showAlert = true
+        }
         .sheet(isPresented: $showTerms) {
             TermsOfServiceView()
         }
@@ -284,6 +273,14 @@ struct SubModalView: View {
                     }
                 }
             )
+        }
+    }
+
+    private func restorePurchases() {
+        guard !isPurchasing, !restoreController.isRestoring else { return }
+        generateHapticFeedback()
+        Task {
+            await restoreController.restore(source: source.analyticsValue, displayID: paywallDisplayID)
         }
     }
 
@@ -314,7 +311,7 @@ struct SubModalView: View {
     }
 
     private func purchaseSelectedProduct() {
-        guard let product = selectedProduct, !isPurchasing else { return }
+        guard let product = selectedProduct, !isPurchasing, !restoreController.isRestoring else { return }
         generateHapticFeedback()
         isPurchasing = true
         PremiumAnalytics.logPlanSelect(

@@ -17,6 +17,17 @@ struct QuizResult {
     var showExplanation: Bool = false
     var grantsOtomoExperience = true
 
+    static func timedOut(_ question: QuizQuestion) -> QuizResult {
+        QuizResult(
+            question: question.question,
+            userAnswer: "時間切れ",
+            correctAnswer: question.hasValidAnswer ? question.choices[question.correctAnswerIndex] : "",
+            explanation: question.explanation,
+            isCorrect: false,
+            grantsOtomoExperience: false
+        )
+    }
+
     static func otomoAward(name: String?, results: [QuizResult]) -> OtomoExperienceAward? {
         let experience = results.reduce(0) { total, result in
             total + (result.grantsOtomoExperience ? OtomoExperienceAward.experience(forCorrectAnswer: result.isCorrect) : 0)
@@ -74,6 +85,49 @@ struct ResultReviewUpsellCard: View {
     }
 }
 
+struct ResultActionLabel: View {
+    let icon: String
+    let iconColor: Color
+    let title: String
+    let detail: Text?
+    var chevron: String? = "chevron.right"
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .foregroundStyle(iconColor)
+                .frame(width: 20)
+            if let detail {
+                let subtitle = detail.font(.footnote.weight(.semibold))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        Text(title)
+                        Spacer(minLength: 6)
+                        subtitle
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                        subtitle
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text(title).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let chevron {
+                Image(systemName: chevron).font(.caption.bold())
+            }
+        }
+        .font(.callout.bold())
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .contentShape(Rectangle())
+    }
+}
+
 struct QuizResultView: View {
     let quizLevel: QuizLevel
     @State private var showModal = false
@@ -126,6 +180,7 @@ struct QuizResultView: View {
     private let reviewResultContext: ReviewResultContext?
     @State private var reviewResult: ReviewSessionResult?
     @State private var reviewPaywallRequested = false
+    @State private var reviewContinuation: ReviewContinuationPlan?
     @State private var isPresentingRemainingITReview = false
     @State private var hasLoggedReviewPreviewComplete = false
     @State private var hasRecordedAdLearningSet = false
@@ -140,12 +195,15 @@ struct QuizResultView: View {
     /// 「別の問題で」。nil のときは別の問題に切り替えられない入口（日課・復習など）
     private let onStartNewSet: (() -> Void)?
     private let otomoAward: OtomoExperienceAward?
+    private let quizSessionID: String?
+    @State private var resultUserID: String?
+    @State private var isShowingResultLesson = false
     @State private var isPresentingMistakeRetry = false
     @State private var pendingMistakeRetryAfterPurchase = false
     @State private var shouldExitAfterMistakeRetry = false
     @State private var levelBeforeLevelUp: Int?
 
-    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, elapsedTime: TimeInterval, quizBossLevel: QuizBossLevel, quizLevel: QuizLevel, interstitial: Interstitial, isCleared: Bool? = nil, isFreeReviewPreview: Bool = false, isInitialDiagnostic: Bool = false, learningContext: LearningEntryContext? = nil, reviewResultContext: ReviewResultContext? = nil, sessionDuration: TimeInterval = 0, retryQuestions: [QuizQuestion] = [], onStartNewSet: (() -> Void)? = nil, otomoAward: OtomoExperienceAward? = nil) {
+    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, elapsedTime: TimeInterval, quizBossLevel: QuizBossLevel, quizLevel: QuizLevel, interstitial: Interstitial, isCleared: Bool? = nil, isFreeReviewPreview: Bool = false, isInitialDiagnostic: Bool = false, learningContext: LearningEntryContext? = nil, reviewResultContext: ReviewResultContext? = nil, sessionDuration: TimeInterval = 0, retryQuestions: [QuizQuestion] = [], onStartNewSet: (() -> Void)? = nil, otomoAward: OtomoExperienceAward? = nil, quizSessionID: String? = nil) {
         _results = State(initialValue: results)
         self.authManager = authManager
         self.interstitial = interstitial
@@ -165,6 +223,8 @@ struct QuizResultView: View {
         self.retryQuestions = retryQuestions
         self.onStartNewSet = onStartNewSet
         self.otomoAward = otomoAward
+        self.quizSessionID = quizSessionID
+        _resultUserID = State(initialValue: authManager.currentUserId)
     }
     
     // 正解率を計算
@@ -204,7 +264,8 @@ struct QuizResultView: View {
                 normalResultScreen
             }
             }
-            .interactiveSwipeBackEnabled(!isInitialDiagnostic, onBack: { handleResultExit(action: "swipe_back") })
+            .accessibilityHidden(showModal)
+            .interactiveSwipeBackEnabled(!isInitialDiagnostic && !showModal, onBack: { handleResultExit(action: "swipe_back") })
             .background {
                 if !isInitialDiagnostic && appState.shouldShowAds {
                     adViewControllerRepresentable
@@ -212,8 +273,15 @@ struct QuizResultView: View {
                 }
             }
             
-            // モーダル類
-            modalOverlays
+            if showModal {
+                ExperienceModalView(
+                    showModal: $showModal, addedExperience: playerExperience, addedMoney: playerMoney,
+                    isCleared: isCleared, authManager: authManager, rewardMultiplier: isCleared ? nil : 1,
+                    otomoAward: otomoAward, quizSessionID: quizSessionID
+                )
+            } else if hasShownExperienceModal {
+                modalOverlays
+            }
 
             if showAdFreeUpsellToast {
                 VStack {
@@ -232,11 +300,12 @@ struct QuizResultView: View {
                 source: reviewPaywallRequested
                     ? .review(incorrectCount: reviewPaywallIncorrectCount)
                     : .result,
+                reviewContinuation: reviewContinuation,
                 onPurchaseSuccess: reviewPaywallRequested ? {} : nil
             )
         }
         .fullScreenCover(isPresented: $isPresentingRemainingITReview) {
-            QuizITIncorrectAnswerListView(isPresenting: $isPresentingRemainingITReview)
+            QuizITIncorrectAnswerListView(isPresenting: $isPresentingRemainingITReview, continuation: reviewContinuation)
         }
         .fullScreenCover(isPresented: $isPresentingMistakeRetry, onDismiss: handleMistakeRetryDismiss) {
             if let retryLevel = quizLevel.mistakeRetryLevel {
@@ -265,8 +334,8 @@ struct QuizResultView: View {
             if connectivity.isConnected {
                 setupOnAppear()
             }
-            if reviewResultContext != nil || isInitialDiagnostic {
-                // 専用の結果画面では獲得モーダルを出さない。レビュー依頼はそのまま判定する。
+            if isInitialDiagnostic {
+                // 初回の学習ではリマインダー設定を優先する。
                 hasShownExperienceModal = true
             } else if !hasShownExperienceModal {
                 // モーダルを少し遅れて表示
@@ -278,7 +347,7 @@ struct QuizResultView: View {
             }
         }
         .quizResultRewardPreloading(isEnabled:
-            !isInitialDiagnostic && !hasClaimedRewardedCoinBonus && !isHandlingResultExit
+            rewardedCoinBonusAmount > 0 && !isInitialDiagnostic && !hasClaimedRewardedCoinBonus && !isHandlingResultExit
                 && connectivity.isConnected && appState.shouldShowAds
         )
         .achievementReviewRequest(
@@ -335,10 +404,8 @@ struct QuizResultView: View {
         )
     }
 
-    /// 復習の課金導線・コイン2倍・プレミアム。目立ちすぎないよう白カードでまとめる
     @ViewBuilder
     private var resultSupplements: some View {
-        if let otomoAward { OtomoExperienceResultCard(award: otomoAward) }
         if isFreeReviewPreview {
             reviewPreviewCompletionCard
         }
@@ -347,23 +414,48 @@ struct QuizResultView: View {
             WeaknessCourseEntryCard()
         }
 #endif
-        if shouldShowReviewUpsell {
+        // 固定バーに解き直しがない場合だけ、従来の復習案内を残す。
+        if shouldShowReviewUpsell && !canRetryMistakes {
             ResultReviewUpsellCard(
                 incorrectCount: incorrectAnswersCount,
-                action: handleReviewCardAction
+                action: presentReviewPaywall
             )
         }
-        if !isInitialDiagnostic && appState.shouldShowAds {
-            rewardedCoinBonusCard
-            premiumPlanCard
+
+        let showsOffers = !isInitialDiagnostic && appState.shouldShowAds
+        VStack(spacing: 8) {
+            if !isReviewQuiz, !isInitialDiagnostic, elapsedTime == 0, !retryQuestions.isEmpty,
+               resultUserID == authManager.currentUserId {
+                ResultLessonReview(questions: retryQuestions, accountID: resultUserID ?? "guest",
+                                   sourceLevel: quizLevel.description, results: results,
+                                   onPresentationChange: { isShowingResultLesson = $0 })
+            }
+            if showsOffers {
+                if rewardedCoinBonusAmount > 0 { rewardedCoinBonusCard }
+                premiumPlanCard
+            }
         }
     }
 
     private var premiumPlanCard: some View {
-        ResultPremiumPlanCard {
+        Button {
+            generateHapticFeedback()
             showSubFlag = true
             audioManager.playSound()
+        } label: {
+            ResultActionLabel(
+                icon: "crown.fill", iconColor: Color(hex: "FFDF80"),
+                title: "プレミアムプラン", detail: Text("広告なし・復習し放題")
+            )
+            .foregroundStyle(.white)
+            .background(
+                LinearGradient(colors: [Color(hex: "5034BA"), Color(hex: "773BB7")],
+                               startPoint: .leading, endPoint: .trailing),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("result.premium")
     }
 
     // MARK: - Action Bar
@@ -449,7 +541,7 @@ struct QuizResultView: View {
     @ViewBuilder
     private func reviewResultScreen(_ context: ReviewResultContext) -> some View {
         if let reviewResult {
-            ReviewSessionResultScreen(result: reviewResult, otomoAward: otomoAward) { action in
+            ReviewSessionResultScreen(result: reviewResult) { action in
                 context.finish(action)
                 handleResultExit(action: "review_result")
             }
@@ -473,22 +565,16 @@ struct QuizResultView: View {
 
     private var remainingITReviewCount: Int {
         guard let userId = authManager.currentUserId else { return 0 }
-        return LocalIncorrectAnswerStore.count(userId: userId, category: .itPassport)
+        return LocalReviewScheduleStore.excludingMastered(
+            LocalIncorrectAnswerStore.questions(userId: userId, category: .itPassport), userID: userId
+        ).count
     }
 
     private var incorrectAnswersCount: Int {
         results.filter { !$0.isCorrect }.count
     }
 
-    private var isReviewQuiz: Bool {
-        switch quizLevel {
-        case .incorrectAnswer, .incorrectITAnswer, .incorrectInfoAnswer,
-             .incorrectAppliedAnswer, .incorrectESAnswer, .incorrectITStrategyAnswer:
-            return true
-        default:
-            return false
-        }
-    }
+    private var isReviewQuiz: Bool { quizLevel == .incorrectAnswer || quizLevel.isLocalIncorrectReview }
 
     private var shouldShowReviewUpsell: Bool {
         appState.shouldShowAds
@@ -568,29 +654,27 @@ struct QuizResultView: View {
     private func presentReviewPaywall() {
         generateHapticFeedback()
         audioManager.playSound()
+        reviewContinuation = nil
+        if isFreeReviewPreview, let userID = authManager.currentUserId {
+            reviewContinuation = ReviewContinuationPlan(
+                questions: LocalIncorrectAnswerStore.questions(userId: userID, category: .itPassport), userID: userID
+            )
+        }
         reviewPaywallRequested = true
         showSubFlag = true
-    }
-
-    private func handleReviewCardAction() {
-        if quizLevel.localReviewCategory == .itPassport && !appState.isSubscribed {
-            generateHapticFeedback()
-            audioManager.playSound()
-            isPresentingRemainingITReview = true
-        } else {
-            presentReviewPaywall()
-        }
     }
 
     private func handleSubscriptionDismiss() {
         guard reviewPaywallRequested else { return }
         let shouldResumeITReview = isFreeReviewPreview
         let shouldStartMistakeRetry = pendingMistakeRetryAfterPurchase
+        let continuationUserID = reviewContinuation?.userID
         reviewPaywallRequested = false
         pendingMistakeRetryAfterPurchase = false
 
         Task { @MainActor in
             await appState.refreshSubscriptionState()
+            guard continuationUserID == nil || continuationUserID == authManager.currentUserId else { return }
             if shouldStartMistakeRetry && appState.isSubscribed && canRetryMistakes {
                 // 購入したら、そのまま今回の不正解の解き直しを始める
                 isPresentingMistakeRetry = true
@@ -618,72 +702,34 @@ struct QuizResultView: View {
     }
 
     private var rewardedCoinBonusCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "play.rectangle.fill")
-                    .font(.system(size: 28))
-                    .foregroundColor(.orange)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("広告を見てコイン2倍")
-                        .font(.headline)
-                    Text("今回の獲得コインと同額を追加します")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                Text("+\(rewardedCoinBonusAmount)")
-                    .font(.title3)
-                    .fontWeight(.bold)
-                    .foregroundColor(.orange)
-            }
-
-            Button(action: handleRewardedCoinBonus) {
-                HStack(spacing: 8) {
-                    if quizResultRewardAd.isLoading {
-                        ProgressView()
-                            .tint(.white)
-                    } else {
-                        Image(systemName: hasClaimedRewardedCoinBonus ? "checkmark.circle.fill" : "play.fill")
-                    }
-
-                    Text(rewardedCoinBonusButtonTitle)
-                        .fontWeight(.semibold)
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(hasClaimedRewardedCoinBonus ? Color.green : Color.orange)
-                )
-            }
-            .disabled(
-                hasClaimedRewardedCoinBonus
-                || quizResultRewardAd.isPresenting
-                || (!quizResultRewardAd.isLoaded && !quizResultRewardAd.loadFailed)
+        let canTap = !hasClaimedRewardedCoinBonus && !quizResultRewardAd.isPresenting
+            && resultUserID != nil && resultUserID == authManager.currentUserId
+            && connectivity.isConnected && (quizResultRewardAd.isLoaded || quizResultRewardAd.loadFailed)
+        let accent = hasClaimedRewardedCoinBonus ? ResultPalette.correctText : ResultPalette.dynamic("B94C00", "FFB36A")
+        return Button(action: handleRewardedCoinBonus) {
+            ResultActionLabel(
+                icon: hasClaimedRewardedCoinBonus ? "checkmark.circle.fill" : "play.rectangle.fill",
+                iconColor: accent, title: rewardedCoinBonusButtonTitle,
+                detail: Text("+\(rewardedCoinBonusAmount)コイン"), chevron: canTap ? "chevron.right" : nil
             )
+            .foregroundStyle(accent)
+            .background(ResultPalette.card, in: RoundedRectangle(cornerRadius: 16))
         }
-        .padding(16)
-        .background(ResultPalette.card, in: RoundedRectangle(cornerRadius: 16))
+        .buttonStyle(.plain)
+        .disabled(!canTap)
+        .accessibilityIdentifier("result.doubleCoins")
     }
 
     private var rewardedCoinBonusButtonTitle: String {
-        if hasClaimedRewardedCoinBonus {
-            return "獲得済み"
-        }
-        if quizResultRewardAd.loadFailed {
-            return "広告を再読み込み"
-        }
-        if quizResultRewardAd.isLoaded {
-            return "広告を見て +\(rewardedCoinBonusAmount)コイン"
-        }
-        return "広告を準備中"
+        if hasClaimedRewardedCoinBonus { return "コイン獲得済み" }
+        if !connectivity.isConnected { return "オフライン" }
+        if quizResultRewardAd.loadFailed { return "広告を再読み込み" }
+        return quizResultRewardAd.isLoaded ? "広告でコイン2倍" : "広告を準備中"
     }
 
     private func handleRewardedCoinBonus() {
+        guard rewardedCoinBonusAmount > 0, !hasClaimedRewardedCoinBonus else { return }
+        guard let userID = resultUserID, authManager.currentUserId == userID else { return }
         generateHapticFeedback()
 
         if quizResultRewardAd.loadFailed {
@@ -693,10 +739,12 @@ struct QuizResultView: View {
 
         quizResultRewardAd.present(from: adViewControllerRepresentable.viewController) {
             DispatchQueue.main.async {
-                guard !self.hasClaimedRewardedCoinBonus else { return }
-
+                let receiptID = self.quizSessionID ?? UUID().uuidString
+                guard !self.hasClaimedRewardedCoinBonus, self.authManager.currentUserId == userID,
+                      let bonus = ProgressionReward(id: "exercise-ad-" + receiptID, userID: userID,
+                                                    experience: 0, coins: self.rewardedCoinBonusAmount),
+                      ProgressionRewardOutbox.enqueue(bonus) else { return }
                 self.hasClaimedRewardedCoinBonus = true
-                self.authManager.addMoney(amount: self.rewardedCoinBonusAmount)
                 self.showRewardedCoinAlert = true
             }
         }
@@ -858,9 +906,6 @@ struct QuizResultView: View {
     // MARK: - Modal Overlays
     @ViewBuilder
     private var modalOverlays: some View {
-        if showModal {
-            ExperienceModalView(showModal: $showModal, addedExperience: playerExperience, addedMoney: playerMoney, isCleared: isCleared, authManager: authManager)
-        }
         if showLevelUpModal {
             LevelUpModalView(showLevelUpModal: $showLevelUpModal, previousLevel: levelBeforeLevelUp, authManager: authManager)
         }
@@ -985,15 +1030,22 @@ struct QuizResultView: View {
         hasLoggedGrowthCompletion = true
         if isInitialDiagnostic {
             InitialLearningTour.shared.skipAutomaticPresentation()
-            UserDefaults.standard.set(false, forKey: "onboarding.needsNameRegistration")
+            // 名前登録の要否はホームに引き継ぎ、登録完了または後回しの操作で解除する。
             let userID = authManager.currentUserId
             if let userID {
                 InitialPracticeContent.saveMissingReviewQuestions(topics: initialIncorrectTopics, userID: userID)
             }
-            _ = InitialLearningPlanStore.recordCompletion(
-                userID: userID ?? InitialLearningPlanStore.localGuestID,
-                incorrectCount: results.count - correctAnswersCount, incorrectTopics: initialIncorrectTopics
+            let owner = userID ?? InitialLearningPlanStore.localGuestID
+            let isFirstCompletion = InitialLearningPlanStore.load(userID: owner) == nil
+            let plan = InitialLearningPlanStore.recordCompletion(
+                userID: owner, incorrectCount: results.count - correctAnswersCount, incorrectTopics: initialIncorrectTopics
             )
+            if isFirstCompletion, results.count == InitialPracticeContent.questions.count, let plan {
+                let missed = results.first { !$0.isCorrect }
+                let question = InitialPracticeContent.questions.first { $0.question == missed?.question }
+                OtomoWeekExperiment.shared.enroll(userID: owner, completedAt: plan.completedAt,
+                    initialMistake: question, initialHadMistakes: missed != nil)
+            }
         }
         GrowthAnalytics.logLearningSetComplete(
             quizLevel: quizLevel,
@@ -1026,6 +1078,7 @@ struct QuizResultView: View {
     }
 
     private var interstitialExclusionReason: String? {
+        if isShowingResultLesson { return "lesson_review" }
         if isFreeReviewPreview {
             return "free_review_preview"
         }
@@ -1062,7 +1115,6 @@ struct QuizResultView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
             guard isPresenting, !isHandlingResultExit else { return }
             showLevelUpModal = true
-            audioManager.playLevelUpSound()
         }
     }
 
@@ -1098,6 +1150,7 @@ struct QuizResultView: View {
     private var canPresentReviewRequest: Bool {
         isPresenting
         && !isHandlingResultExit
+        && !isShowingResultLesson
         && !showModal
         && !showLevelUpModal
         && !showTittleModal
@@ -1121,82 +1174,86 @@ struct QuizResultView: View {
     }
     
     private func checkBossTitles() {
+        guard let userID = resultUserID, authManager.currentUserId == userID else { return }
         if quizBossLevel == .goburin {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "ゴブリン") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "ゴブリン") { exists in
+                if !exists && authManager.currentUserId == userID {
                     goburinflag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "ゴブリン")
+                    authManager.saveTitleForUser(userId: userID, title: "ゴブリン")
                 }
             }
         }
         if quizBossLevel == .kaijyu {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "ガルーラ") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "ガルーラ") { exists in
+                if !exists && authManager.currentUserId == userID {
                     kaijyuflag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "ガルーラ")
+                    authManager.saveTitleForUser(userId: userID, title: "ガルーラ")
                 }
             }
         }
         if quizBossLevel == .shinjyu {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "ルーン") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "ルーン") { exists in
+                if !exists && authManager.currentUserId == userID {
                     shinjyuflag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "ルーン")
+                    authManager.saveTitleForUser(userId: userID, title: "ルーン")
                 }
             }
         }
     }
     
     private func checkLevelTitles() {
+        guard let userID = resultUserID, authManager.currentUserId == userID else { return }
         if authManager.level > 2 {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "レベル３") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "レベル３") { exists in
+                if !exists && authManager.currentUserId == userID {
                     level3flag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "レベル３")
+                    authManager.saveTitleForUser(userId: userID, title: "レベル３")
                 }
             }
         }
         if authManager.level > 4 {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "レベル５") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "レベル５") { exists in
+                if !exists && authManager.currentUserId == userID {
                     level5flag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "レベル５")
+                    authManager.saveTitleForUser(userId: userID, title: "レベル５")
                 }
             }
         }
         if authManager.level > 9 {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "レベル１０") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "レベル１０") { exists in
+                if !exists && authManager.currentUserId == userID {
                     level10flag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "レベル１０")
+                    authManager.saveTitleForUser(userId: userID, title: "レベル１０")
                 }
             }
         }
     }
     
     private func checkAnswerTitles() {
-        authManager.fetchTotalAnswersData(userId: authManager.currentUserId!) { (totalData, totalAnswers) in
+        guard let userID = resultUserID, authManager.currentUserId == userID else { return }
+        authManager.fetchTotalAnswersData(userId: userID) { (_, totalAnswers) in
+            guard authManager.currentUserId == userID else { return }
             if totalAnswers > 30 {
-                authManager.checkTitles(userId: authManager.currentUserId!, title: "回答数３０") { exists in
-                    if !exists {
+                authManager.checkTitles(userId: userID, title: "回答数３０") { exists in
+                    if !exists && authManager.currentUserId == userID {
                         answer30flag = true
-                        authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "回答数３０")
+                        authManager.saveTitleForUser(userId: userID, title: "回答数３０")
                     }
                 }
             }
             if totalAnswers > 50 {
-                authManager.checkTitles(userId: authManager.currentUserId!, title: "回答数５０") { exists in
-                    if !exists {
+                authManager.checkTitles(userId: userID, title: "回答数５０") { exists in
+                    if !exists && authManager.currentUserId == userID {
                         answer50flag = true
-                        authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "回答数５０")
+                        authManager.saveTitleForUser(userId: userID, title: "回答数５０")
                     }
                 }
             }
             if totalAnswers > 100 {
-                authManager.checkTitles(userId: authManager.currentUserId!, title: "回答数１００") { exists in
-                    if !exists {
+                authManager.checkTitles(userId: userID, title: "回答数１００") { exists in
+                    if !exists && authManager.currentUserId == userID {
                         answer100flag = true
-                        authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "回答数１００")
+                        authManager.saveTitleForUser(userId: userID, title: "回答数１００")
                     }
                 }
             }
@@ -1212,186 +1269,98 @@ struct ExperienceModalView: View {
     var addedMoney: Int
     var itemRewards: [InventoryReward] = []
     var isCleared: Bool? = nil
-    @State private var currentExperience: Double = 0
-    @State private var currentMoney: Double = 0
-    @State private var showContent = false
-    let maxExperience: Double = 100
     @ObservedObject var authManager: AuthManager
     var rewardMultiplier: Int? = nil
-    @ObservedObject var audioManager = AudioManager.shared
+    var otomoAward: OtomoExperienceAward? = nil
+    var quizSessionID: String? = nil
+    @State private var pendingReward: ProgressionReward?
 
-    private var displaysClear: Bool {
-        isCleared ?? (addedExperience != 5)
+    private let audioManager = AudioManager.shared
+
+    private var displaysClear: Bool { isCleared ?? (addedExperience != 5) }
+
+    private var rewardID: String? { quizSessionID.map { "quiz-" + $0 } }
+
+    private var experienceChange: QuizRewardExperienceChange? {
+        authManager.recentQuizRewardChanges.last { $0.id == rewardID }
     }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.3)
+            Color.black.opacity(0.33)
                 .ignoresSafeArea()
-                .onTapGesture {
-                    dismissModal()
-                }
-            
-            VStack(spacing: 24) {
-                // アニメーション付きアイコン
-                ZStack {
-                    Circle()
-                        .fill(displaysClear ? Color.green.opacity(0.2) : Color.red.opacity(0.2))
-                        .frame(width: 100, height: 100)
-                        .scaleEffect(showContent ? 1.0 : 0.8)
-                        .animation(.spring(response: 0.6, dampingFraction: 0.6), value: showContent)
-                    
-                    Image(systemName: displaysClear ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .font(.system(size: 50))
-                        .foregroundColor(displaysClear ? .green : .red)
-                        .scaleEffect(showContent ? 1.0 : 0.5)
-                        .animation(.spring(response: 0.8, dampingFraction: 0.6).delay(0.2), value: showContent)
-                }
-                
-                VStack(spacing: 8) {
-                    Text(displaysClear ? "クリア！" : "ゲームオーバー")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
-                        .foregroundColor(.primary)
-                        .opacity(showContent ? 1 : 0)
-                        .animation(.easeInOut(duration: 0.5).delay(0.4), value: showContent)
-                }
-                
-                // 獲得リワード
-                VStack(spacing: 16) {
-                    rewardRow(icon: "経験値", title: "経験値", value: "+\(Int(currentExperience))")
-                    rewardRow(icon: "コイン", title: "コイン", value: "+\(Int(currentMoney))")
-                }
-                .opacity(showContent ? 1 : 0)
-                .animation(.easeInOut(duration: 0.5).delay(0.6), value: showContent)
+                .onTapGesture(perform: dismissModal)
+                .accessibilityHidden(true)
 
-                if !itemRewards.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("追加アイテム")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.secondary)
-
-                        ForEach(Array(itemRewards.enumerated()), id: \.offset) { entry in
-                            let reward = entry.element
-                            HStack(spacing: 12) {
-                                InventoryItemArtworkView(type: reward.type, width: 34, height: 34, cornerRadius: 10)
-
-                                Text(reward.type.displayName)
-                                    .font(.body)
-                                    .foregroundColor(.primary)
-
-                                Spacer()
-
-                                Text("x\(reward.amount)")
-                                    .font(.headline)
-                                    .foregroundColor(reward.type.accentColor)
-                                    .fontWeight(.semibold)
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(Color(.systemGray6))
-                            )
-                        }
-                    }
-                    .opacity(showContent ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.5).delay(0.7), value: showContent)
+            ViewThatFits(in: .vertical) {
+                rewardCard.fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    rewardCard.frame(maxWidth: .infinity)
                 }
-                
-                // プログレスバー
-                VStack(spacing: 12) {
-                    Text("\(authManager.experience) / \(authManager.level * 100) 経験値")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.secondary)
-                    
-                    ProgressBar1(value: Double(authManager.experience), maxValue: Double(authManager.level * 100))
-                        .frame(height: 12)
-                }
-                .opacity(showContent ? 1 : 0)
-                .animation(.easeInOut(duration: 0.5).delay(0.8), value: showContent)
-                
-                // 閉じるボタン
-                Button(action: dismissModal) {
-                    Text("続ける")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Color.accentColor)
-                        )
-                }
-                .opacity(showContent ? 1 : 0)
-                .animation(.easeInOut(duration: 0.5).delay(1.0), value: showContent)
             }
-            .padding(24)
-            .background(
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color(.systemBackground))
-                    .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
-            )
-            .padding(.horizontal, 32)
-            .scaleEffect(showContent ? 1.0 : 0.8)
-            .animation(.spring(response: 0.6, dampingFraction: 0.8), value: showContent)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
         .onAppear {
-            authManager.fetchUserFlag()
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                showContent = true
-                withAnimation(.easeInOut(duration: 1.0).delay(0.5)) {
-                    currentExperience = Double(addedExperience) * Double(rewardMultiplier ?? authManager.rewardFlag)
-                    currentMoney = Double(addedMoney) * Double(rewardMultiplier ?? authManager.rewardFlag)
-                }
+            if let rewardID, let userID = authManager.currentUserId, experienceChange == nil {
+                pendingReward = ProgressionRewardOutbox.pending(userID: userID).first { $0.id == rewardID }
             }
-            
+            authManager.fetchUserFlag()
+            authManager.fetchUserExperienceAndLevel()
             if displaysClear {
                 audioManager.playGameClearSound()
             } else {
                 audioManager.playGameOverSound()
             }
-            
-            DispatchQueue.global(qos: .background).async {
-                authManager.fetchUserExperienceAndLevel()
-            }
         }
     }
-    
-    private func rewardRow(icon: String, title: String, value: String) -> some View {
-        HStack(spacing: 12) {
-            Image(icon)
-                .resizable()
-                .frame(width: 24, height: 24)
-            
-            Text(title)
-                .font(.body)
-                .foregroundColor(.primary)
-            
-            Spacer()
-            
-            Text(value)
-                .font(.headline)
-                .foregroundColor(.green)
-                .fontWeight(.semibold)
+
+    private var rewardCard: some View {
+        let change = experienceChange
+        let multiplier = rewardMultiplier ?? authManager.rewardFlag
+        let savedPlayer = change.flatMap { change in
+            change.currentExperience.map { ResultExperienceProgress.player(level: change.level, experience: $0) }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.systemGray6))
+        let player = savedPlayer ?? .player(level: authManager.level, experience: authManager.experience)
+        let previousPlayer = change.flatMap { change in
+            change.previousExperience.map { ResultExperienceProgress.player(level: change.previousLevel, experience: $0) }
+        }
+        let otomo = otomoAward.map { award in
+            let current = change?.currentOtomoExperience ?? ownedExperience(for: award.name)
+            let gain = change.flatMap { change in
+                change.previousOtomoExperience.flatMap { previous in
+                    change.currentOtomoExperience.map { $0 - previous }
+                }
+            } ?? award.experience
+            return ResultOtomoReward(
+                name: award.name, gain: gain,
+                progress: current.map(ResultExperienceProgress.otomo),
+                previousProgress: change?.previousOtomoExperience.map(ResultExperienceProgress.otomo)
+            )
+        }
+
+        return ResultRewardCard(
+            victory: displaysClear,
+            playerGain: change?.experience ?? pendingReward?.experience ?? addedExperience * multiplier,
+            player: player,
+            previousPlayer: previousPlayer,
+            otomo: otomo,
+            coins: change?.coins ?? pendingReward?.coins ?? addedMoney * multiplier,
+            items: itemRewards,
+            isPending: pendingReward != nil && change == nil,
+            onContinue: dismissModal
         )
     }
-    
+
+    private func ownedExperience(for name: String) -> Int? {
+        let roster = authManager.avatars + (authManager.cachedOwnedAvatars ?? [])
+        return roster.filter { $0.name == name }.map { $0.normalizedOtomoExperience }.max()
+    }
+
     private func dismissModal() {
         generateHapticFeedback()
-        withAnimation(.spring()) {
-            showContent = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            showModal = false
-        }
         audioManager.playCancelSound()
+        showModal = false
     }
 }
 
@@ -1445,6 +1414,7 @@ struct LevelUpModalView: View {
         }
         .onAppear {
             authManager.fetchUserExperienceAndLevel()
+            audioManager.playLevelUpSound()
             playSequence()
         }
     }
@@ -1546,6 +1516,10 @@ extension QuizLevel {
         case .appliedInformation: return .incorrectAppliedAnswer
         case .embeddedSystems: return .incorrectESAnswer
         case .itStrategist: return .incorrectITStrategyAnswer
+        case .securityManagement: return .incorrectSGAnswer
+        case .securitySpecialist: return .incorrectSCAnswer
+        case .networkSpecialist: return .incorrectNWAnswer
+        case .databaseSpecialist: return .incorrectDBAnswer
         case .general: return nil
         }
     }
@@ -1560,42 +1534,6 @@ struct LevelUpConfetti: Identifiable {
     var color: Color
     var rotation: Double
     var opacity: Double
-}
-
-struct ProgressBar1: View {
-    var value: Double
-    var maxValue: Double
-    @State private var animatedValue: Double = 0
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(.systemGray5))
-                
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(
-                        LinearGradient(
-                            gradient: Gradient(colors: [Color.blue, Color.purple]),
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: CGFloat(animatedValue / maxValue) * geometry.size.width)
-                    .animation(.easeInOut(duration: 1.5), value: animatedValue)
-            }
-        }
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                animatedValue = value
-            }
-        }
-        .onChange(of: value) { newValue in
-            withAnimation(.easeInOut(duration: 0.8)) {
-                animatedValue = newValue
-            }
-        }
-    }
 }
 
 // MARK: - Preview

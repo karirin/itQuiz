@@ -551,6 +551,7 @@ struct GachaLobbyScreen: View {
             // 背景だけをセーフエリア外へ広げ、ヘッダーは安全領域内に保つ。
             backgroundView
         }
+        .questScreen(.gacha)
         .fullScreenCover(isPresented: $showFiveDraw, onDismiss: onBatchCompleted) {
             if let batchManager {
                 GachaFiveDrawView(manager: batchManager)

@@ -11,6 +11,7 @@ import StoreKit
 struct StoryQuizResultView: View {
     let quizLevel: QuizLevel
     @State private var showModal = false
+    @State private var isResultVisible = false
     @State private var showLevelUpModal = false
     @State private var showTittleModal = false
     @State private var showMemoView = false
@@ -56,11 +57,7 @@ struct StoryQuizResultView: View {
     @State private var hasRecordedAdLearningSet = false
     @State private var hasRequestedInterstitial = false
     @State private var isHandlingResultExit = false
-    @State private var hasSettledBattle = false
-    @State private var isSettlingBattle = false
-    @State private var settlementError: String?
     @State private var settlementID: String
-    @State private var battleStartPosition: Int
     @State private var battleUserID: String?
     @State private var showAdFreeUpsellToast = false
     private let sourceQuestions: [QuizQuestion]
@@ -70,7 +67,7 @@ struct StoryQuizResultView: View {
     @State private var shouldExitAfterMistakeRetry = false
     @State private var levelBeforeLevelUp: Int?
 
-    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, itemRewards: [InventoryReward], elapsedTime: TimeInterval, quizLevel: QuizLevel, victoryFlag: Binding<Bool>, isUserStoryFlag: Binding<Bool>, viewModel: PositionViewModel, interstitial: Interstitial, sourceQuestions: [QuizQuestion] = [], battleID: String = UUID().uuidString, battleUserID: String? = nil, battleStartPosition: Int? = nil, rewardMultiplier: Int? = nil, otomoAward: OtomoExperienceAward? = nil) {
+    init(results: [QuizResult], authManager: AuthManager, isPresenting: Binding<Bool>, navigateToQuizResultView: Binding<Bool>, playerExperience: Int, playerMoney: Int, itemRewards: [InventoryReward], elapsedTime: TimeInterval, quizLevel: QuizLevel, victoryFlag: Binding<Bool>, isUserStoryFlag: Binding<Bool>, viewModel: PositionViewModel, interstitial: Interstitial, sourceQuestions: [QuizQuestion] = [], battleID: String = UUID().uuidString, battleUserID: String? = nil, rewardMultiplier: Int? = nil, otomoAward: OtomoExperienceAward? = nil) {
         _results = State(initialValue: results)
         self.authManager = authManager
         self.interstitial = interstitial
@@ -88,7 +85,6 @@ struct StoryQuizResultView: View {
         self.sourceQuestions = sourceQuestions
         self.otomoAward = otomoAward
         _settlementID = State(initialValue: battleID)
-        _battleStartPosition = State(initialValue: battleStartPosition ?? viewModel.userPosition)
         _battleUserID = State(initialValue: battleUserID ?? authManager.currentUserId)
     }
     
@@ -105,6 +101,7 @@ struct StoryQuizResultView: View {
     var body: some View {
         ZStack {
             resultScreen
+            .accessibilityHidden(showModal)
             .background {
                 if appState.shouldShowAds {
                     adViewControllerRepresentable
@@ -112,8 +109,15 @@ struct StoryQuizResultView: View {
                 }
             }
             
-            // モーダル類
-            modalOverlays
+            if showModal {
+                ExperienceModalView(
+                    showModal: $showModal, addedExperience: playerExperience, addedMoney: playerMoney,
+                    itemRewards: itemRewards, isCleared: victoryFlag, authManager: authManager, rewardMultiplier: 1,
+                    otomoAward: otomoAward, quizSessionID: settlementID
+                )
+            } else if hasShownExperienceModal {
+                modalOverlays
+            }
 
             if showAdFreeUpsellToast {
                 VStack {
@@ -126,7 +130,7 @@ struct StoryQuizResultView: View {
                 .zIndex(100)
             }
         }
-        .interactiveSwipeBackEnabled(onBack: { handleResultExit(action: "swipe_back") })
+        .interactiveSwipeBackEnabled(!showModal, onBack: { handleResultExit(action: "swipe_back") })
         .fullScreenCover(isPresented: $showSubFlag, onDismiss: handleSubscriptionDismiss) {
             PreView(
                 audioManager: audioManager,
@@ -148,23 +152,9 @@ struct StoryQuizResultView: View {
                 )
             }
         }
-        .overlay {
-            if isSettlingBattle {
-                ZStack {
-                    Color.black.opacity(0.3).ignoresSafeArea()
-                    ProgressView("進行状況を保存中…")
-                        .padding(24)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                }
-            }
+        .onChange(of: battleRewardSaved) { saved in
+            if saved { presentExperienceIfNeeded() }
         }
-        .interactiveDismissDisabled(isSettlingBattle)
-        .alert("進行状況を保存できませんでした", isPresented: Binding(
-            get: { settlementError != nil }, set: { if !$0 { settlementError = nil } }
-        )) {
-            Button("もう一度保存") { finishResultExit() }
-            Button("結果に戻る", role: .cancel) {}
-        } message: { Text(settlementError ?? "") }
         .onChange(of: authManager.levelUpEvent) { _ in
             presentPendingLevelUp()
         }
@@ -185,6 +175,7 @@ struct StoryQuizResultView: View {
             }
         }
         .onAppear {
+            isResultVisible = true
             presentPendingLevelUp()
             prepareReviewRequestIfNeeded()
             prepareInterstitialOpportunity()
@@ -197,23 +188,17 @@ struct StoryQuizResultView: View {
                     totalCount: results.count,
                     victory: victoryFlag
                 )
-                if victoryFlag {
-                    authManager.recordStoryCompleted(isBoss: viewModel.monsterName.hasPrefix("ボス"))
-                }
                 hasRecordedDungeonSummary = true
             }
-            // モーダルを少し遅れて表示
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                showModal = true
-            }
+            if battleRewardSaved { presentExperienceIfNeeded() }
+        }
+        .onDisappear {
+            isResultVisible = false
         }
         .quizResultRewardPreloading(isEnabled:
-            !isUserStoryFlag && !hasClaimedRewardedCoinBonus && !isHandlingResultExit
+            rewardedCoinBonusAmount > 0 && !isUserStoryFlag && !hasClaimedRewardedCoinBonus && !isHandlingResultExit
                 && connectivity.isConnected && appState.shouldShowAds
         )
-        .onChange(of: showModal) { isShowing in
-            if isShowing { hasShownExperienceModal = true }
-        }
         .achievementReviewRequest(
             isEligible: $shouldRequestReviewAfterCelebration,
             canPresent: hasShownExperienceModal && canPresentReviewRequest,
@@ -239,10 +224,9 @@ struct StoryQuizResultView: View {
                 ResultReportContent(
                     results: results,
                     duration: elapsedTime,
-                    experience: playerExperience,
-                    coins: playerMoney
+                    experience: battleRewardSaved ? playerExperience : 0,
+                    coins: battleRewardSaved ? playerMoney : 0
                 ) {
-                    if let otomoAward { OtomoExperienceResultCard(award: otomoAward) }
                     battleRewardsCard
                     if shouldShowReviewUpsell {
                         ResultReviewUpsellCard(
@@ -251,7 +235,7 @@ struct StoryQuizResultView: View {
                         )
                     }
                     if appState.shouldShowAds {
-                        if !isUserStoryFlag { rewardedCoinBonusCard }
+                        if !isUserStoryFlag && battleRewardSaved && rewardedCoinBonusAmount > 0 { rewardedCoinBonusCard }
                         ResultPremiumPlanCard {
                             reviewPaywallRequested = false
                             showSubFlag = true
@@ -273,7 +257,13 @@ struct StoryQuizResultView: View {
             Label(victoryFlag ? "勝利" : "敗北", systemImage: victoryFlag ? "trophy.fill" : "shield.slash.fill")
                 .font(.system(size: 15, weight: .heavy, design: .rounded))
                 .foregroundColor(victoryFlag ? ResultPalette.coinText : ResultPalette.incorrectText)
-            if !itemRewards.isEmpty {
+            if viewModel.supersededSettlementID == "quiz-" + settlementID {
+                Text("現在地が変わりました。ダンジョンに戻ってください。")
+                    .font(.caption)
+            } else if !battleRewardSaved {
+                Label("報酬と進行状況を同期中", systemImage: "arrow.trianglehead.clockwise")
+                    .font(.caption)
+            } else if !itemRewards.isEmpty {
                 Text("獲得アイテム")
                     .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundColor(.secondary)
@@ -360,7 +350,7 @@ struct StoryQuizResultView: View {
         }
     }
 
-    /// 解き直しを終えたら戦闘を一度だけ精算してダンジョンに戻る。
+    /// 解き直しを終えたらダンジョンに戻る。
     private var mistakeRetryPresentation: Binding<Bool> {
         Binding(
             get: { isPresentingMistakeRetry },
@@ -377,7 +367,7 @@ struct StoryQuizResultView: View {
         isHandlingResultExit = true
         shouldRequestReviewAfterCelebration = false
         // 効果音は解き直し側の終了時に鳴っているので、ここでは鳴らさない
-        settleBattleIfNeeded()
+        isPresenting = false
     }
 
     private var incorrectAnswersCount: Int {
@@ -501,6 +491,7 @@ struct StoryQuizResultView: View {
     }
 
     private func handleRewardedCoinBonus() {
+        guard rewardedCoinBonusAmount > 0, !hasClaimedRewardedCoinBonus else { return }
         generateHapticFeedback()
 
         if quizResultRewardAd.loadFailed {
@@ -510,10 +501,12 @@ struct StoryQuizResultView: View {
 
         quizResultRewardAd.present(from: adViewControllerRepresentable.viewController) {
             DispatchQueue.main.async {
-                guard !self.hasClaimedRewardedCoinBonus else { return }
-
+                guard !self.hasClaimedRewardedCoinBonus, self.battleRewardSaved,
+                      let userID = self.battleUserID, self.authManager.currentUserId == userID,
+                      let bonus = ProgressionReward(id: "dungeon-ad-" + self.settlementID, userID: userID,
+                                                    experience: 0, coins: self.rewardedCoinBonusAmount),
+                      ProgressionRewardOutbox.enqueue(bonus) else { return }
                 self.hasClaimedRewardedCoinBonus = true
-                self.authManager.addMoney(amount: self.rewardedCoinBonusAmount)
                 self.showRewardedCoinAlert = true
             }
         }
@@ -522,9 +515,6 @@ struct StoryQuizResultView: View {
     // MARK: - Modal Overlays
     @ViewBuilder
     private var modalOverlays: some View {
-        if showModal {
-            ExperienceModalView(showModal: $showModal, addedExperience: playerExperience, addedMoney: playerMoney, itemRewards: itemRewards, isCleared: victoryFlag, authManager: authManager, rewardMultiplier: 1)
-        }
         if showLevelUpModal {
             LevelUpModalView(showLevelUpModal: $showLevelUpModal, previousLevel: levelBeforeLevelUp, authManager: authManager)
         }
@@ -582,6 +572,7 @@ struct StoryQuizResultView: View {
     }
 
     private func prepareInterstitialOpportunity() {
+        guard canPresentResultInterstitial else { return }
         if !hasRecordedAdLearningSet {
             InterstitialOpportunityCoordinator.shared.recordLearningSetCompleted()
             hasRecordedAdLearningSet = true
@@ -612,6 +603,8 @@ struct StoryQuizResultView: View {
 
         interstitial.preloadIfNeeded { isLoaded in
             DispatchQueue.main.async {
+                // Loading can finish after leaving the result or starting a retry.
+                guard canPresentResultInterstitial else { return }
                 let decision = coordinator.decision(
                     subscriptionStateResolved: appState.hasResolvedSubscriptionState,
                     isSubscribed: appState.isSubscribed,
@@ -640,7 +633,7 @@ struct StoryQuizResultView: View {
                             action: "result_appear",
                             didShow: didShow
                         )
-                        if didShow {
+                        if didShow && canPresentResultInterstitial {
                             showAdFreeMessage()
                         }
                     }
@@ -656,6 +649,11 @@ struct StoryQuizResultView: View {
                 }
             }
         }
+    }
+
+    private var canPresentResultInterstitial: Bool {
+        isResultVisible && isPresenting && !isHandlingResultExit && !isPresentingMistakeRetry
+            && battleUserID != nil && authManager.currentUserId == battleUserID
     }
 
     private func handleResultExit(action _: String) {
@@ -677,40 +675,19 @@ struct StoryQuizResultView: View {
         }
     }
 
-    private func finishResultExit() {
-        guard !isSettlingBattle else { return }
-        isHandlingResultExit = true
-        audioManager.playCancelSound()
-        settleBattleIfNeeded()
+    private var battleRewardSaved: Bool {
+        viewModel.hasAppliedDungeonSettlement(id: "quiz-" + settlementID, userID: battleUserID)
     }
 
-    private func settleBattleIfNeeded() {
-        if hasSettledBattle { isPresenting = false; return }
-        guard !isSettlingBattle else { return }
-        guard battleUserID != nil, authManager.currentUserId == battleUserID else {
-            isHandlingResultExit = false
-            settlementError = "アカウントが変更されました。元のアカウントで保存してください。"
-            return
-        }
-        guard connectivity.isConnected else {
-            isHandlingResultExit = false
-            settlementError = "通信に接続してから、もう一度保存してください。"
-            return
-        }
-        isSettlingBattle = true
-        viewModel.settleDungeonBattle(id: settlementID, expectedPosition: battleStartPosition,
-            victory: victoryFlag, isRival: isUserStoryFlag,
-            useDefeatShield: !victoryFlag && viewModel.hasDefeatShield) { [self] result in
-            isSettlingBattle = false
-            switch result {
-            case .success:
-                hasSettledBattle = true
-                isPresenting = false
-            case .failure:
-                isHandlingResultExit = false
-                settlementError = "進行状況を保存できませんでした。通信状態を確認して、もう一度お試しください。"
-            }
-        }
+    private func presentExperienceIfNeeded() {
+        guard isPresenting, !isHandlingResultExit, !hasShownExperienceModal else { return }
+        hasShownExperienceModal = true
+        showModal = true
+    }
+
+    private func finishResultExit() {
+        audioManager.playCancelSound()
+        isPresenting = false
     }
 
     private func presentPendingLevelUp() {
@@ -720,7 +697,6 @@ struct StoryQuizResultView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
             guard isPresenting, !isHandlingResultExit else { return }
             showLevelUpModal = true
-            audioManager.playLevelUpSound()
         }
     }
 
@@ -762,7 +738,6 @@ struct StoryQuizResultView: View {
         && !answer100flag
         && !rankUpFlag
         && !rankDownFlag
-        && settlementError == nil
         && !showRewardedCoinAlert
         && !quizResultRewardAd.isPresenting
         && !interstitial.isLoading
@@ -770,55 +745,58 @@ struct StoryQuizResultView: View {
     }
     
     private func checkLevelTitles() {
+        guard let userID = battleUserID, authManager.currentUserId == userID else { return }
         if authManager.level > 2 {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "レベル３") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "レベル３") { exists in
+                if !exists && authManager.currentUserId == userID {
                     level3flag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "レベル３")
+                    authManager.saveTitleForUser(userId: userID, title: "レベル３")
                 }
             }
         }
         if authManager.level > 4 {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "レベル５") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "レベル５") { exists in
+                if !exists && authManager.currentUserId == userID {
                     level5flag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "レベル５")
+                    authManager.saveTitleForUser(userId: userID, title: "レベル５")
                 }
             }
         }
         if authManager.level > 9 {
-            authManager.checkTitles(userId: authManager.currentUserId!, title: "レベル１０") { exists in
-                if !exists {
+            authManager.checkTitles(userId: userID, title: "レベル１０") { exists in
+                if !exists && authManager.currentUserId == userID {
                     level10flag = true
-                    authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "レベル１０")
+                    authManager.saveTitleForUser(userId: userID, title: "レベル１０")
                 }
             }
         }
     }
     
     private func checkAnswerTitles() {
-        authManager.fetchTotalAnswersData(userId: authManager.currentUserId!) { (totalData, totalAnswers) in
+        guard let userID = battleUserID, authManager.currentUserId == userID else { return }
+        authManager.fetchTotalAnswersData(userId: userID) { (_, totalAnswers) in
+            guard authManager.currentUserId == userID else { return }
             if totalAnswers > 30 {
-                authManager.checkTitles(userId: authManager.currentUserId!, title: "回答数３０") { exists in
-                    if !exists {
+                authManager.checkTitles(userId: userID, title: "回答数３０") { exists in
+                    if !exists && authManager.currentUserId == userID {
                         answer30flag = true
-                        authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "回答数３０")
+                        authManager.saveTitleForUser(userId: userID, title: "回答数３０")
                     }
                 }
             }
             if totalAnswers > 50 {
-                authManager.checkTitles(userId: authManager.currentUserId!, title: "回答数５０") { exists in
-                    if !exists {
+                authManager.checkTitles(userId: userID, title: "回答数５０") { exists in
+                    if !exists && authManager.currentUserId == userID {
                         answer50flag = true
-                        authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "回答数５０")
+                        authManager.saveTitleForUser(userId: userID, title: "回答数５０")
                     }
                 }
             }
             if totalAnswers > 100 {
-                authManager.checkTitles(userId: authManager.currentUserId!, title: "回答数１００") { exists in
-                    if !exists {
+                authManager.checkTitles(userId: userID, title: "回答数１００") { exists in
+                    if !exists && authManager.currentUserId == userID {
                         answer100flag = true
-                        authManager.saveTitleForUser(userId: authManager.currentUserId!, title: "回答数１００")
+                        authManager.saveTitleForUser(userId: userID, title: "回答数１００")
                     }
                 }
             }

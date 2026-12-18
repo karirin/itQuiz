@@ -65,6 +65,7 @@ struct QuizMonsterImpactView: View {
     var usesPoseArtwork: Bool = false
     var showsImpactOverlay = true
     var showsImpactArtwork = true
+    var isDefeated = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -92,8 +93,8 @@ struct QuizMonsterImpactView: View {
     var body: some View {
         QuizMonsterMotionImage(
             imageName: imageName, width: width, style: motionStyle,
-            isIdleEnabled: isIdleEnabled, allowsHopping: allowsHopping,
-            lungeID: lungeID, isMotionEnabled: isMotionEnabled,
+            isIdleEnabled: isIdleEnabled && !isDefeated, allowsHopping: allowsHopping && !isDefeated,
+            lungeID: lungeID, isMotionEnabled: isMotionEnabled && !isDefeated,
             usesPoseArtwork: usesPoseArtwork, isDamaged: showsDamagePose
         )
             .id(imageName)
@@ -103,6 +104,8 @@ struct QuizMonsterImpactView: View {
             .rotationEffect(.degrees(reduceMotion || !isRecoiling ? 0 : -Double(3 + recoilStrength * 2)))
             .offset(x: reduceMotion || !isRecoiling ? 0 : 5 + recoilStrength * 3,
                     y: reduceMotion || !isRecoiling ? 0 : -3 - recoilStrength)
+            .monsterDefeat(imageName: imageName, width: width, isDefeated: isDefeated,
+                           attackStyle: impact?.style.rawValue ?? 0, isEnabled: isMotionEnabled)
             // Overlays keep the question and answer layout still during impact.
             .overlay {
                 if showsImpactOverlay, showsImpactArtwork, let impact {

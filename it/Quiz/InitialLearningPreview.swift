@@ -9,12 +9,17 @@ struct InitialLearningPreview: View {
     @State private var selected: Int?
     @State private var correctCount: Int
     @State private var showsExplanation = false
+    @State private var incorrectTopics: [String]
     @State private var hour = 20
-    @State private var phaseAfterNameRegistration = 4
+    @State private var phaseAfterNameRegistration = 5
     init(startsAtResult: Bool = false, onClose: (() -> Void)? = nil) {
         self.onClose = onClose
-        _phase = State(initialValue: startsAtResult ? 2 : 0)
-        _correctCount = State(initialValue: startsAtResult ? 2 : 0)
+        let arguments = ProcessInfo.processInfo.arguments
+        let startsAtResult = startsAtResult || arguments.contains("-InitialLearningResult")
+        let perfect = arguments.contains("-InitialLearningPerfect")
+        _phase = State(initialValue: arguments.contains("-InitialLearningDeparture") ? 5 : (startsAtResult ? 2 : 0))
+        _correctCount = State(initialValue: startsAtResult ? (perfect ? 3 : 2) : 0)
+        _incorrectTopics = State(initialValue: startsAtResult && !perfect ? ["DNS"] : [])
     }
 
     private func restart() {
@@ -22,13 +27,15 @@ struct InitialLearningPreview: View {
         correctCount = 0
         selected = nil
         showsExplanation = false
+        incorrectTopics = []
         hour = 20
-        phaseAfterNameRegistration = 4
+        phaseAfterNameRegistration = 5
         phase = 0
     }
 
     private var plan: InitialLearningPlan {
-        InitialLearningPlan(completedAt: Date(), incorrectCount: 3 - correctCount)
+        InitialLearningPlan(completedAt: Date(), incorrectCount: 3 - correctCount,
+                            incorrectTopics: incorrectTopics)
     }
 
     var body: some View {
@@ -37,7 +44,7 @@ struct InitialLearningPreview: View {
             switch phase {
             case 0:
                 TutorialModalView(onStartPractice: { phase = 1 }, onSkip: {
-                    phaseAfterNameRegistration = 5
+                    phaseAfterNameRegistration = 6
                     phase = 3
                 }, recordsAnalytics: false)
             case 1:
@@ -49,13 +56,21 @@ struct InitialLearningPreview: View {
                     onAnswer: { answer in
                         guard !showsExplanation else { return }
                         selected = answer
-                        if answer == InitialPracticeContent.questions[index].correctAnswerIndex { correctCount += 1 }
+                        if answer == InitialPracticeContent.questions[index].correctAnswerIndex {
+                            correctCount += 1
+                        } else {
+                            incorrectTopics.append(InitialPracticeContent.reviewTopics[index])
+                        }
                         showsExplanation = true
                     }, onUnknown: {
                         guard !showsExplanation else { return }
                         selected = nil
+                        incorrectTopics.append(InitialPracticeContent.reviewTopics[index])
                         showsExplanation = true
-                    }, onExit: { phase = 5 }
+                    }, onExit: {
+                        phaseAfterNameRegistration = 6
+                        phase = 3
+                    }
                 )
                 if showsExplanation {
                     InitialPracticeExplanationCard(
@@ -70,7 +85,9 @@ struct InitialLearningPreview: View {
                 }
             case 2:
                 InitialPracticeCompletionView(correctCount: correctCount, questionCount: 3,
-                    plan: plan, hour: $hour, onEnable: { phase = 4 }, onSkip: { phase = 5 })
+                    plan: plan, hour: $hour,
+                    canEnableNotifications: !ProcessInfo.processInfo.arguments.contains("-InitialLearningNotificationsDenied"),
+                    onEnable: { phase = 4 }, onSkip: { phase = 3 })
             case 3:
                 ChangeNameView(
                     isPresented: Binding(get: { phase == 3 }, set: { if !$0 { phase = phaseAfterNameRegistration } }),
@@ -79,13 +96,20 @@ struct InitialLearningPreview: View {
                     saveName: { _, completion in completion(true) }
                 )
             case 4:
-                InitialReminderConfirmationView(plan: plan, hour: hour, onHome: { phase = 5 })
+                InitialReminderConfirmationView(plan: plan, hour: hour, onHome: { phase = 3 })
+            case 5:
+                LimeOnboardingView(scene: .home, onAdvance: finishDeparture) {
+                    EmptyView()
+                } actions: {
+                    Button("ホームへ", action: finishDeparture)
+                        .buttonStyle(LimeOnboardingButtonStyle())
+                }
             default:
                 VStack(spacing: 22) {
                     Image("ネッキー").resizable().scaledToFit().frame(height: 150)
                     Text("今日はここまで。\n明日も少しずつ学ぼう！").font(.title2.bold()).multilineTextAlignment(.center)
                     Text("確認用プレビュー：学習記録・通知は送信しません").font(.footnote).foregroundStyle(.secondary)
-                    Button("最初からもう一度", action: restart)
+                    Button("最初からもう一度") { generateHapticFeedback(); restart() }
                         .buttonStyle(FirstLearningButtonStyle())
                         .accessibilityIdentifier("onboarding.preview.restartFromEnd")
                 }.padding(24)
@@ -94,12 +118,12 @@ struct InitialLearningPreview: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if let onClose {
                 HStack {
-                    Button("最初から", action: restart)
+                    Button("最初から") { generateHapticFeedback(); restart() }
                         .accessibilityIdentifier("onboarding.preview.restart")
                     Spacer()
                     Text("初回体験の確認").font(.subheadline.bold())
                     Spacer()
-                    Button("閉じる", action: onClose)
+                    Button("閉じる") { generateHapticFeedback(); onClose() }
                         .accessibilityIdentifier("onboarding.preview.close")
                 }
                 .font(.subheadline)
@@ -114,6 +138,11 @@ struct InitialLearningPreview: View {
                 .background(Color(hex: "EEF4FF"))
         }
         .preferredColorScheme(.light)
+    }
+
+    private func finishDeparture() {
+        generateHapticFeedback()
+        phase = 6
     }
 }
 #endif

@@ -76,6 +76,321 @@ struct OtomoExperienceResultCard: View {
     }
 }
 
+// MARK: - Reward modal
+
+struct ResultExperienceProgress: Equatable {
+    let level: Int
+    let current: Int
+    let required: Int
+
+    static func player(level: Int, experience: Int) -> Self {
+        let level = max(1, level)
+        let required = playerRequirement(level)
+        return Self(level: level, current: min(max(0, experience), required), required: required)
+    }
+
+    static func playerRequirement(_ level: Int) -> Int {
+        let (required, overflow) = level.multipliedReportingOverflow(by: 100)
+        return overflow ? Int.max : required
+    }
+
+    static func otomo(experience: Int) -> Self {
+        let growth = OtomoProgress(experience: experience)
+        return Self(level: growth.level, current: growth.current, required: growth.required)
+    }
+
+    var fraction: Double { required == 0 ? 1 : Double(current) / Double(required) }
+}
+
+struct ResultOtomoReward {
+    let name: String
+    let gain: Int
+    let progress: ResultExperienceProgress?
+    let previousProgress: ResultExperienceProgress?
+}
+
+struct ResultRewardCard: View {
+    let victory: Bool
+    let playerGain: Int
+    let player: ResultExperienceProgress
+    var previousPlayer: ResultExperienceProgress? = nil
+    var otomo: ResultOtomoReward? = nil
+    let coins: Int
+    var items: [InventoryReward] = []
+    var isPending = false
+    let onContinue: () -> Void
+
+    private var playerTint: Color { ResultPalette.dynamic("285FC5", "ADC9FF") }
+    private var outcomeTint: Color { victory ? ResultPalette.correctText : ResultPalette.incorrectText }
+
+    var body: some View {
+        VStack(spacing: 15) {
+            header
+            VStack(spacing: 9) {
+                ResultRewardGrowthRow(
+                    title: "あなた", gain: playerGain, progress: player, previousProgress: previousPlayer,
+                    requiredExperience: ResultExperienceProgress.playerRequirement,
+                    tint: playerTint, surface: ResultPalette.dynamic("EDF4FF", "1C2B47")
+                ) {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(playerTint)
+                }
+
+                if let otomo {
+                    ResultRewardGrowthRow(
+                        title: "オトモ", name: otomo.name, gain: otomo.gain,
+                        progress: otomo.progress, previousProgress: otomo.previousProgress,
+                        requiredExperience: OtomoProgress.requiredExperience(from:),
+                        tint: ResultPalette.expText, surface: ResultPalette.expBackground
+                    ) {
+                        Image(otomo: otomo.name).resizable().scaledToFit().padding(3)
+                    }
+                    .accessibilityIdentifier("companion.result.growth")
+                }
+
+                coinRow
+
+                ForEach(Array(items.enumerated()), id: \.offset) { entry in
+                    let item = entry.element
+                    HStack(spacing: 8) {
+                        InventoryItemArtworkView(type: item.type, width: 28, height: 28, cornerRadius: 8)
+                            .accessibilityHidden(true)
+                        Text(item.type.displayName)
+                        Spacer(minLength: 8)
+                        Text("×\(item.amount)").monospacedDigit()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .padding(10)
+                    .background(ResultPalette.screen, in: RoundedRectangle(cornerRadius: 11))
+                    .accessibilityElement(children: .combine)
+                }
+
+                if isPending {
+                    Text("経験値は同期後に反映されます")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Button(action: onContinue) {
+                Text("続ける")
+                    .font(.system(.headline, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .padding(.horizontal, 12)
+                    .background(Color(hex: "285FC5"), in: RoundedRectangle(cornerRadius: 13))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("result.reward.continue")
+        }
+        .padding(19)
+        .frame(maxWidth: 342)
+        .background {
+            RoundedRectangle(cornerRadius: 25)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onContinue)
+        .accessibilityIdentifier("result.reward.modal")
+    }
+
+    private var header: some View {
+        VStack(spacing: 6) {
+            Image(systemName: victory ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.system(size: 29, weight: .semibold))
+                .foregroundStyle(outcomeTint)
+                .frame(width: 53, height: 53)
+                .background(victory ? ResultPalette.correctBadge : ResultPalette.incorrectBadge, in: Circle())
+                .accessibilityHidden(true)
+            Text(victory ? "クリア！" : "ゲームオーバー")
+                .font(.system(.title, design: .rounded, weight: .heavy))
+                .accessibilityAddTraits(.isHeader)
+            Text("今回の報酬")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private var coinRow: some View {
+        HStack(spacing: 8) {
+            Image("コイン").resizable().scaledToFit().frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+            Text("コイン").font(.footnote.bold())
+            Spacer(minLength: 8)
+            Text("+\(coins)").font(.headline.monospacedDigit())
+        }
+        .foregroundStyle(ResultPalette.coinText)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(ResultPalette.coinBackground, in: RoundedRectangle(cornerRadius: 11))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ResultRewardGrowthRow<Icon: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var animationProgress: ResultExperienceProgress?
+    @State private var finishedAnimation: AnimationTarget?
+
+    let title: String
+    var name: String? = nil
+    let gain: Int
+    let progress: ResultExperienceProgress?
+    let previousProgress: ResultExperienceProgress?
+    let requiredExperience: (Int) -> Int
+    let tint: Color
+    let surface: Color
+    @ViewBuilder let icon: () -> Icon
+
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
+
+    private var animationTarget: AnimationTarget {
+        .init(start: previousProgress, end: progress, reduceMotion: reduceMotion)
+    }
+
+    private var isAnimating: Bool {
+        guard !reduceMotion, let start = previousProgress, let end = progress else { return false }
+        return start != end && start.level <= end.level && finishedAnimation != animationTarget
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            layout {
+                HStack(spacing: 10) {
+                    icon()
+                        .frame(width: 42, height: 42)
+                        .background(Color.white.opacity(colorScheme == .dark ? 0.10 : 0.8),
+                                    in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if let name {
+                            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(name).font(.callout.bold())
+                        } else {
+                            Text(title).font(.callout.bold())
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text("+\(gain) EXP")
+                    .font(.system(.headline, design: .rounded, weight: .heavy).monospacedDigit())
+                    .foregroundStyle(tint)
+            }
+
+            if let progress {
+                let displayed = isAnimating ? animationProgress ?? previousProgress ?? progress : progress
+                gauge(displayed: displayed, final: progress)
+            }
+        }
+        .padding(12)
+        .background(surface, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+        .task(id: animationTarget) {
+            await animateProgress()
+        }
+    }
+
+    private func gauge(displayed: ResultExperienceProgress, final: ResultExperienceProgress) -> some View {
+        let oldLevel = previousProgress?.level ?? final.level
+        let didLevelUp = oldLevel < final.level
+        let showsLevelUp = didLevelUp && !isAnimating
+        let levelText = showsLevelUp ? "Lv. \(oldLevel) → Lv. \(final.level)" : "Lv. \(displayed.level)"
+        return VStack(alignment: .leading, spacing: 6) {
+            if didLevelUp {
+                Label("レベルアップ！", systemImage: "sparkles")
+                    .foregroundStyle(tint)
+                    .opacity(showsLevelUp ? 1 : 0)
+            }
+            layout {
+                Text(levelText)
+                    .foregroundStyle(tint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(displayed.required == 0 ? "レベルMAX" : "\(displayed.current) / \(displayed.required) EXP")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(tint.opacity(0.16))
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(tint.gradient)
+                            .frame(width: proxy.size.width * displayed.fraction)
+                    }
+            }
+            .frame(height: 6)
+            .accessibilityHidden(true)
+        }
+        .font(.caption.weight(.semibold))
+        .accessibilityRepresentation {
+            Text(didLevelUp ? "レベル\(oldLevel)から\(final.level)にアップ" : "レベル\(final.level)")
+            Text(final.required == 0 ? "レベルMAX" : "経験値\(final.current)／\(final.required)")
+        }
+    }
+
+    private struct AnimationTarget: Equatable {
+        let start: ResultExperienceProgress?
+        let end: ResultExperienceProgress?
+        let reduceMotion: Bool
+    }
+
+    @MainActor
+    private func animateProgress() async {
+        animationProgress = nil
+        guard isAnimating, let start = previousProgress, let end = progress else { return }
+
+        let target = animationTarget
+        animationProgress = start
+        let levels = end.level - start.level + 1
+        let stepDuration = min(0.55, 1.65 / Double(levels))
+        for level in start.level...end.level {
+            let required = level == end.level ? end.required : requiredExperience(level)
+            if level != start.level {
+                animationProgress = .init(level: level, current: 0, required: required)
+            }
+            let experience = level == end.level ? end.current : required
+            do {
+                try await Task.sleep(for: .milliseconds(70))
+                withAnimation(.easeOut(duration: stepDuration)) {
+                    animationProgress = .init(level: level, current: experience, required: required)
+                }
+                try await Task.sleep(for: .seconds(stepDuration))
+            } catch {
+                return
+            }
+        }
+        finishedAnimation = target
+    }
+}
+
+#Preview("報酬・ユーザーとオトモ") {
+    ResultRewardCard(
+        victory: true,
+        playerGain: 40,
+        player: .player(level: 3, experience: 20),
+        previousPlayer: .player(level: 2, experience: 180),
+        otomo: .init(name: "ネッキー", gain: 25, progress: .otomo(experience: 110),
+                     previousProgress: .otomo(experience: 85)),
+        coins: 20,
+        onContinue: {}
+    )
+    .padding(20)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(ResultPalette.screen)
+}
+
 // MARK: - Navigation and premium plan
 
 struct ResultNavigationBar: View {
@@ -171,6 +486,8 @@ struct ResultScoreCard: View {
     let duration: TimeInterval
     let experience: Int
     let coins: Int
+    var headlineOverride: String? = nil
+    var showsRewards = true
 
     @State private var animatedProgress: Double = 0
 
@@ -181,6 +498,7 @@ struct ResultScoreCard: View {
     private var percent: Int { Int((ratio * 100).rounded()) }
 
     private var headline: String {
+        if let headlineOverride { return headlineOverride }
         switch percent {
         case 80...: return "合格ラインクリア！"
         case 60..<80: return "合格ラインまであと少し"
@@ -201,11 +519,13 @@ struct ResultScoreCard: View {
                         .font(.resultRounded(12, .semibold))
                         .foregroundColor(.secondary)
                 }
-                HStack(spacing: 6) {
-                    chip("EXP +\(experience)", background: ResultPalette.expBackground, foreground: ResultPalette.expText)
-                    chip("コイン +\(coins)", background: ResultPalette.coinBackground, foreground: ResultPalette.coinText)
+                if showsRewards {
+                    HStack(spacing: 6) {
+                        chip("EXP +\(experience)", background: ResultPalette.expBackground, foreground: ResultPalette.expText)
+                        chip("コイン +\(coins)", background: ResultPalette.coinBackground, foreground: ResultPalette.coinText)
+                    }
+                    .padding(.top, 2)
                 }
-                .padding(.top, 2)
             }
             Spacer(minLength: 0)
         }
@@ -456,6 +776,7 @@ struct ResultActionBar: View {
     let primary: ResultBarButton
     /// 「ホームに戻る」リンク。nil のときは表示しない
     let onHome: (() -> Void)?
+    var homeTitle = "ホームに戻る"
 
     var body: some View {
         VStack(spacing: 6) {
@@ -480,7 +801,7 @@ struct ResultActionBar: View {
                     generateHapticFeedback()
                     onHome()
                 } label: {
-                    Text("ホームに戻る")
+                    Text(homeTitle)
                         .font(.resultRounded(14, .bold))
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -761,6 +1082,8 @@ struct ResultReportContent<Supplements: View>: View {
     let duration: TimeInterval
     let experience: Int
     let coins: Int
+    let scoreHeadline: String?
+    let showsRewards: Bool
     @ViewBuilder let supplements: () -> Supplements
 
     @State private var filter: ResultFilter
@@ -771,12 +1094,16 @@ struct ResultReportContent<Supplements: View>: View {
         duration: TimeInterval,
         experience: Int,
         coins: Int,
+        scoreHeadline: String? = nil,
+        showsRewards: Bool = true,
         @ViewBuilder supplements: @escaping () -> Supplements
     ) {
         self.results = results
         self.duration = duration
         self.experience = experience
         self.coins = coins
+        self.scoreHeadline = scoreHeadline
+        self.showsRewards = showsRewards
         self.supplements = supplements
         let firstIncorrect = results.firstIndex { !$0.isCorrect }
         _filter = State(initialValue: firstIncorrect == nil ? .all : .incorrect)
@@ -793,7 +1120,8 @@ struct ResultReportContent<Supplements: View>: View {
                 totalCount: results.count,
                 duration: duration,
                 experience: experience,
-                coins: coins
+                coins: coins,
+                headlineOverride: scoreHeadline, showsRewards: showsRewards
             )
 
             // TODO: QuizResult に分野（テクノロジ系のネットワーク等）を持たせたら「苦手：◯◯」カードを出す

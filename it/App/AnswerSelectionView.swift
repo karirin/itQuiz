@@ -16,6 +16,7 @@ func isIPad() -> Bool {
 
 struct AnswerSelectionView: View {
     let choices: [String]
+    private let visibleIndices: [Int]
     private let canSelect: (Int) -> Bool
     var action: (Int) -> Void
     var correctAnswerIndex: Int?
@@ -26,9 +27,11 @@ struct AnswerSelectionView: View {
     @State private var resultSequence = 0
     @State private var appearAnimation: [Bool] = []
 
-    init(choices: [String], correctAnswerIndex: Int?, preservesDisabledAppearance: Bool = false,
+    init(choices: [String], correctAnswerIndex: Int?, visibleIndices: [Int]? = nil,
+         preservesDisabledAppearance: Bool = false,
          canSelect: @escaping (Int) -> Bool = { _ in true }, action: @escaping (Int) -> Void) {
         self.choices = choices
+        self.visibleIndices = visibleIndices ?? Array(choices.indices)
         self.correctAnswerIndex = correctAnswerIndex
         self.preservesDisabledAppearance = preservesDisabledAppearance
         self.canSelect = canSelect
@@ -38,7 +41,7 @@ struct AnswerSelectionView: View {
 
     var body: some View {
         VStack(spacing: isIPad() ? 16 : 12) {
-            ForEach(0..<choices.count, id: \.self) { index in
+            ForEach(visibleIndices, id: \.self) { index in
                 AnswerButton(
                     text: choices[index],
                     isCorrect: index == correctAnswerIndex,

@@ -18,6 +18,37 @@ enum HomeOtomoLinesTests {
             HomeOtomoLineContext(date: date(day, hour), otomoName: name, loginStreak: streak, calendar: calendar)
         }
 
+        let retry = HomeOtomoSuggestion.firstWeek(OtomoWeekOffer(day: 1, kind: .retry(InitialPracticeContent.questions[2])))
+        check(retry.actionTitle == "この1問に再挑戦", "retry opens one question")
+        check(HomeOtomoLines.line(for: retry, isSubscribed: false, context: context()).contains("DNS"), "retry names yesterday's topic")
+        let perfect = HomeOtomoSuggestion.firstWeek(OtomoWeekOffer(day: 2, kind: .newThree))
+        check(perfect.actionTitle == "新しい3問に挑戦", "perfect day offers three")
+        let comeback = HomeOtomoSuggestion.firstWeek(OtomoWeekOffer(day: 7, kind: .warmupOne))
+        check(comeback.actionTitle == "1問やってみる", "day without prior answers offers one")
+
+        let randomPool = HomeOtomoSuggestion.candidates(offersInitialPractice: false,
+            learningActivities: [.quickQuiz(.notStarted)], scheduledReviewCount: 0,
+            isSubscribed: false, allowsPremiumTips: false, randomizesTopics: true)
+        check(randomPool.contains(.studyTip(.chatter)), "random opening includes conversation")
+        check(randomPool.contains(.studyTip(.theme)), "random opening includes theme learning")
+        check(HomeOtomoTermQuiz.allCases.allSatisfy { randomPool.contains(.termQuiz($0)) }, "random opening includes all term quizzes")
+        check(!randomPool.contains(.studyTip(.missionReward)), "no unclaimable reward")
+        check(!randomPool.contains(.studyTip(.fullGlossary)), "unresolved subscription excludes paid prompts")
+        let initialPool = HomeOtomoSuggestion.candidates(offersInitialPractice: true,
+            learningActivities: [], scheduledReviewCount: 0, isSubscribed: false,
+            randomizesTopics: true)
+        check(initialPool == [.initialPractice], "first practice remains first")
+        let phraseSuggestion = HomeOtomoSuggestion.studyTip(.chatter)
+        let phrases = HomeOtomoLines.candidates(for: phraseSuggestion, isSubscribed: false, context: context())
+        for previous in phrases {
+            var visit = context()
+            visit.lineIndex = HomeOtomoLines.randomLineIndex(for: phraseSuggestion,
+                isSubscribed: false, context: visit, excluding: previous)
+            let line = HomeOtomoLines.line(for: phraseSuggestion, isSubscribed: false, context: visit)
+            check(line != previous, "successive visits avoid the previous phrase")
+            check(line == HomeOtomoLines.line(for: phraseSuggestion, isSubscribed: false, context: visit), "rendering keeps the visit phrase stable")
+        }
+
         let fresh = DailyReviewProgress(incorrectCount: 12, questionCount: 5, answeredCount: 0)
         let quick = DailyQuickQuizProgress(questionCount: 3, answeredCount: 0)
         let suggestions: [HomeOtomoSuggestion] = [

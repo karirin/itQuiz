@@ -6,19 +6,21 @@ import UniformTypeIdentifiers
 // Run from it/ for IT Quest, or use --catalog for a staged school project.
 let arguments = CommandLine.arguments
 let catalogOnly = arguments.dropFirst().first == "--catalog"
-guard catalogOnly ? arguments.count == 5 : (2...3).contains(arguments.count) else {
-    fatalError("Usage: prepare-r2-artwork OUTPUT_DIRECTORY [R2_HTTPS_BASE_URL] or --catalog INPUT_CATALOG OUTPUT_CATALOG OBJECT_DIRECTORY")
+let productionCatalog = arguments.dropFirst().first == "--production-catalog"
+let catalogArguments = catalogOnly || productionCatalog
+guard catalogArguments ? arguments.count == 5 : (2...3).contains(arguments.count) else {
+    fatalError("Usage: prepare-r2-artwork OUTPUT_DIRECTORY [R2_HTTPS_BASE_URL] or --catalog/--production-catalog INPUT_CATALOG OUTPUT_CATALOG OBJECT_DIRECTORY")
 }
 let files = FileManager.default
 let source = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
 let root = source.deletingLastPathComponent()
 let output = URL(fileURLWithPath: arguments[1], isDirectory: true)
 let app = output.appendingPathComponent("it", isDirectory: true)
-let objects = catalogOnly ? URL(fileURLWithPath: arguments[4], isDirectory: true)
+let objects = catalogArguments ? URL(fileURLWithPath: arguments[4], isDirectory: true)
     : output.appendingPathComponent("r2/itquest-art-v1", isDirectory: true)
-let inputCatalog = catalogOnly ? URL(fileURLWithPath: arguments[2], isDirectory: true)
+let inputCatalog = catalogArguments ? URL(fileURLWithPath: arguments[2], isDirectory: true)
     : source.appendingPathComponent("Assets.xcassets")
-let catalog = catalogOnly ? URL(fileURLWithPath: arguments[3], isDirectory: true)
+let catalog = catalogArguments ? URL(fileURLWithPath: arguments[3], isDirectory: true)
     : app.appendingPathComponent("Assets.xcassets")
 let baseURL = !catalogOnly && arguments.count == 3 ? URL(string: arguments[2]) : nil
 
@@ -95,6 +97,10 @@ func stageCatalog(_ from: URL, _ to: URL, namespace: String = "") throws {
             var replacements: [String: String] = [:]
             let keepOriginal = name.hasPrefix("Premium") || name.hasPrefix("Paywall")
                 || name.hasPrefix("Question") || name.hasPrefix("StoryForestWorldTall")
+                // Imageで直接表示する文字入りのホームボタンは原寸で同梱する。
+                || ["HomeDungeonButtonLandscapeV2", "HomeTrainingButtonLandscapeV2",
+                    "HomeLearningVideoClassroomTeal", "HomeRankedLeagueCitrineFestival",
+                    "DungeonIntroductionJourney"].contains(name)
                 || name.contains("図解")
             for filename in filenames.sorted() {
                 let original = item.appendingPathComponent(filename)
@@ -141,23 +147,27 @@ func stageCatalog(_ from: URL, _ to: URL, namespace: String = "") throws {
     }
 }
 
-guard files.fileExists(atPath: inputCatalog.path), !files.fileExists(atPath: catalogOnly ? catalog.path : output.path) else {
+guard files.fileExists(atPath: inputCatalog.path), !files.fileExists(atPath: catalogArguments ? catalog.path : output.path) else {
     fatalError("Run from it/ with a new output directory.")
 }
-if !catalogOnly && arguments.count == 3 {
+if !catalogArguments && arguments.count == 3 {
     guard let baseURL, baseURL.scheme == "https", baseURL.host != nil,
           baseURL.user == nil, baseURL.password == nil, baseURL.query == nil, baseURL.fragment == nil
     else { fatalError("Use the HTTPS base URL of the R2 bucket.") }
 }
 try files.createDirectory(at: objects, withIntermediateDirectories: true)
 
-if !catalogOnly {
+if !catalogArguments {
     try files.createDirectory(at: app, withIntermediateDirectories: true)
     let sourceProject = root.appendingPathComponent("it.xcodeproj")
     let stagedProject = output.appendingPathComponent("it.xcodeproj")
     try files.createDirectory(at: stagedProject, withIntermediateDirectories: false)
     try files.copyItem(at: sourceProject.appendingPathComponent("project.pbxproj"),
                        to: stagedProject.appendingPathComponent("project.pbxproj"))
+    let stagedProjectFile = stagedProject.appendingPathComponent("project.pbxproj")
+    let stagedSettings = try String(contentsOf: stagedProjectFile, encoding: .utf8)
+        .replacingOccurrences(of: "path = RuntimeAssets.xcassets;", with: "path = Assets.xcassets;")
+    try stagedSettings.write(to: stagedProjectFile, atomically: true, encoding: .utf8)
     try files.copyItem(at: sourceProject.appendingPathComponent("xcshareddata"),
                        to: stagedProject.appendingPathComponent("xcshareddata"))
     let workspaceData = stagedProject.appendingPathComponent("project.xcworkspace/xcshareddata")
@@ -172,7 +182,7 @@ if !catalogOnly {
     }
     let sourceDirectories: Set<String> = [
         "App", "Fonts", "Gacha", "Guerrilla", "ManagerList", "Managers", "Modal", "Preview Content",
-        "Quiz", "Ranking", "Settings", "Story", "Subscription", "User"
+        "Quiz", "Ranking", "Scripts", "Settings", "Story", "Subscription", "User"
     ]
     for item in try children(source) where sourceDirectories.contains(item.lastPathComponent)
         || ["swift", "mp3", "entitlements"].contains(item.pathExtension) || item.lastPathComponent == "GoogleService-Info.plist" {
@@ -191,4 +201,20 @@ try files.createDirectory(at: manifest, withIntermediateDirectories: false)
 try writeJSON(entries, to: manifest.appendingPathComponent("artwork.json"))
 let manifestInfo = #"{"data":[{"filename":"artwork.json","idiom":"universal"}],"info":{"author":"xcode","version":1}}"#
 try Data(manifestInfo.utf8).write(to: manifest.appendingPathComponent("Contents.json"))
+if productionCatalog {
+    func fingerprints(_ directory: URL) throws -> [String: String] {
+        let enumerator = files.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey],
+                                          options: [.skipsHiddenFiles])!
+        var result: [String: String] = [:]
+        for case let file as URL in enumerator {
+            guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+            let relative = String(file.path.dropFirst(directory.path.count + 1))
+            result[relative] = SHA256.hash(data: try Data(contentsOf: file, options: .mappedIfSafe))
+                .map { String(format: "%02x", $0) }.joined()
+        }
+        return result
+    }
+    try writeJSON(["source": fingerprints(inputCatalog), "runtime": fingerprints(catalog)],
+                  to: catalog.deletingPathExtension().appendingPathExtension("fingerprint.json"))
+}
 print("Prepared \(resized) lightweight renditions, \(entries.count) remote references and \(try children(objects).count) R2 objects.")

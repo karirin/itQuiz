@@ -8,6 +8,10 @@
 import SwiftUI
 
 struct PrivacyView: View {
+    @ObservedObject private var advertisingPrivacy = AdvertisingPrivacyCoordinator.shared
+    @State private var privacyOptionsError: String?
+    @AppStorage(ScreenPresence.preferenceKey) private var sharesScreen = true
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -32,9 +36,36 @@ struct PrivacyView: View {
                         .font(.title3)
                         .bold()
                         .padding(.top)
-                    Text("当サイトでは、第三者配信の広告サービス（Googleアドセンス）を利用しており、ユーザーの興味に応じた商品やサービスの広告を表示するため、クッキー（Cookie）を使用しております。 クッキーを使用することで当サイトはお客様のコンピュータを識別できるようになりますが、お客様個人を特定できるものではありません。Cookieを無効にする方法やGoogleアドセンスに関する詳細は「広告 – ポリシーと規約 – Google」をご確認ください。")
+                    Text("本アプリでは、Google AdMobおよびメディエーションで連携するMeta Audience Networkを広告配信に利用します。広告の配信、効果測定、不正防止のため、端末情報、広告の表示・操作情報などを各事業者が取得・利用する場合があります。広告識別子を用いたトラッキングは、iOSの許可状況に従います。許可は端末の「設定」＞「プライバシーとセキュリティ」＞「トラッキング」から変更できます。")
                         .font(.body)
+                    Link("Googleの広告に関するポリシー", destination: URL(string: "https://policies.google.com/technologies/ads")!)
+                    Link("Metaのプライバシーポリシー", destination: URL(string: "https://www.facebook.com/privacy/policy/")!)
+
+                    if advertisingPrivacy.isPrivacyOptionsRequired {
+                        Button("広告のプライバシー設定を変更") {
+                            advertisingPrivacy.presentPrivacyOptions { error in
+                                privacyOptionsError = error == nil ? nil : "設定を開けませんでした。通信環境を確認して、もう一度お試しください。"
+                            }
+                        }
+                        .disabled(advertisingPrivacy.isPresentingPrivacyOptions)
+                        .accessibilityIdentifier("privacy.advertisingOptions")
+                    }
+
+                    if let privacyOptionsError {
+                        Text(privacyOptionsError)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     
+                    if QuestReplay.shared.isConfigured { ReplayConsentView() }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("画面ごとの利用状況")
+                            .font(.title3.bold())
+                        Text("機能の改善のため、アプリの使用中に表示している画面の種類と更新時刻をFirebaseに送ります。人数が重複しないようにアカウントIDを使い、画面を移動すると情報を上書きします。アプリを閉じるか、送信をオフにすると削除します。回答や検索した内容は送りません。")
+                        Toggle("画面の利用状況を送信", isOn: $sharesScreen)
+                    }
+
                     Text("アクセス解析ツールについて")
                         .font(.title3)
                         .bold()
@@ -66,6 +97,7 @@ struct PrivacyView: View {
             }
                 .padding()
         }
+        .questScreen(.privacy)
         .navigationBarTitle("プライバシーポリシー", displayMode: .inline)
         .appNavigationBackButton()
     }

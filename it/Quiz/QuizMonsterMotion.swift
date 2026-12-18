@@ -7,15 +7,19 @@ enum QuizMonsterMotionStyle: Equatable {
     /// Match the existing artwork; shared dungeon/review views keep their gentle breathing.
     static func learningStyle(for imageName: String) -> Self {
         switch imageName {
-        case "computerSystemMonster1", "sekkeiMonster2", "beginnerMonster2":
+        case "nwBasicMonster1", "scRelatedMonster1", "dbSQLMonster1", "computerSystemMonster1", "computerSystemMonster2", "sekkeiMonster2", "beginnerMonster2":
             return .squishy
-        case "computerSystemMonster2", "infoBasicMonster1", "infoStrategyMonster1",
-             "appliedBasicMonster1", "appliedTechnologyMonster2", "appliedStrategyMonster2",
+        case "sgThreatsMonster1", "scManagementMonster1", "nwBasicMonster2", "nwSecurityMonster2",
+             "infoStrategyMonster1",
+             "infoManagementMonster2", "appliedBasicMonster1", "appliedBasicMonster2",
+             "appliedStrategyMonster2",
              "netwarkTusinMonster2", "networkMonster1", "networkMonster2",
              "intermediateMonster1", "intermediateMonster2", "godMonster1":
             return .floating
-        case "itTechnologyMonster1", "itTechnologyMonster2",
-             "infoManagementMonster1", "infoManagementMonster2", "infoStrategyMonster2",
+        case "sgBasicMonster2", "sgThreatsMonster2", "scTechnologyMonster1", "scTechnologyMonster2",
+             "scAttacksMonster2", "nwOperationsMonster2", "dbBasicMonster2", "dbDesignMonster2",
+             "itTechnologyMonster1", "itTechnologyMonster2",
+             "infoManagementMonster1", "infoStrategyMonster2",
              "softHardMonster2", "kikakuMonster2", "unyouhoshuMonster2",
              "databaseMonster1", "databaseMonster2", "advancedMonster1", "advancedMonster2":
             return .heavy
@@ -94,20 +98,6 @@ struct QuizMonsterMotionImage: View {
     @State private var consumedLungeID: UUID?
     @State private var isAttacking = false
 
-    private var attackArtwork: UIImage? {
-        usesPoseArtwork ? UIImage(named: "\(imageName)-attack") : nil
-    }
-
-    private var damageArtwork: UIImage? {
-        usesPoseArtwork ? UIImage(named: "\(imageName)-damage") : nil
-    }
-
-    private var artworkState: QuizMonsterArtworkState {
-        .resolve(isEnabled: isMotionEnabled && scenePhase == .active,
-                 isDamaged: isDamaged, isAttacking: isAttacking,
-                 hasAttack: attackArtwork != nil, hasDamage: damageArtwork != nil)
-    }
-
     private struct AnimationKey: Equatable {
         let canAnimate: Bool
         let idle: Bool
@@ -127,17 +117,23 @@ struct QuizMonsterMotionImage: View {
     }
 
     var body: some View {
-        ZStack {
-            R2Artwork(imageName, isVisible: artworkState == .idle)
+        let hasAttack = usesPoseArtwork && UIImage(named: "\(imageName)-attack") != nil
+        let hasDamage = usesPoseArtwork && UIImage(named: "\(imageName)-damage") != nil
+        let artworkState = QuizMonsterArtworkState.resolve(
+            isEnabled: isMotionEnabled && scenePhase == .active, isDamaged: isDamaged,
+            isAttacking: isAttacking, hasAttack: hasAttack, hasDamage: hasDamage
+        )
+        return ZStack {
+            R2Artwork(imageName, isVisible: artworkState == .idle, displayWidth: width)
                 .scaledToFit()
                 .opacity(artworkState == .idle ? 1 : 0)
-            if attackArtwork != nil {
-                R2Artwork("\(imageName)-attack", isVisible: artworkState == .attack)
+            if hasAttack {
+                R2Artwork("\(imageName)-attack", isVisible: artworkState == .attack, displayWidth: width)
                     .scaledToFit()
                     .opacity(artworkState == .attack ? 1 : 0)
             }
-            if damageArtwork != nil {
-                R2Artwork("\(imageName)-damage", isVisible: artworkState == .damage)
+            if hasDamage {
+                R2Artwork("\(imageName)-damage", isVisible: artworkState == .damage, displayWidth: width)
                     .scaledToFit()
                     .opacity(artworkState == .damage ? 1 : 0)
             }

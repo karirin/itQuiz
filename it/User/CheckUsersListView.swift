@@ -143,8 +143,7 @@ struct CheckUsersListView: View {
                    let lastLoginDate = data["lastLoginDate"] as? TimeInterval,
                    let experience = data["experience"] as? Int {
                     
-                    let rankMatchPoint = data["rankMatchPoint"] as? Int ?? 100
-                    let rank = data["rank"] as? Int ?? 1
+                    let (rankMatchPoint, rank) = DungeonRivalRating.rating(in: data)
 
                     var filteredAvatars: [[String: Any]] = []
                     if let avatarsData = data["avatars"] as? [String: [String: Any]] {

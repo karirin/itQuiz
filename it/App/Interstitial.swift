@@ -213,7 +213,7 @@ class Interstitial: NSObject, FullScreenContentDelegate, ObservableObject {
 
     /// Load during the battle, never after the result transition has begun.
     @MainActor
-    func preloadStoryBattleAd(isPreview: Bool) {
+    func preloadBattleAd(isPreview: Bool = false) {
         guard !isPreview else { return }
         let appState = AppState.shared
         guard InterstitialOpportunityCoordinator.shared.shouldPreload(
@@ -228,8 +228,8 @@ class Interstitial: NSObject, FullScreenContentDelegate, ObservableObject {
     /// ad is not already ready, continue immediately rather than showing a
     /// late ad over the result or the next conversation.
     @MainActor
-    func presentAfterStoryBattle(
-        isPreview: Bool,
+    func presentAfterBattle(
+        isPreview: Bool = false,
         surface: String,
         from viewController: UIViewController,
         onFinish: @escaping () -> Void
@@ -360,6 +360,7 @@ class Interstitial: NSObject, FullScreenContentDelegate, ObservableObject {
         didBeginPresentation = false
         interstitialAdLoaded = false
         presentationCompletion = onFinish
+        QuestReplay.advertising(self, visible: true)
         fullScreenAd.present(from: presenter)
         return true
     }
@@ -380,6 +381,7 @@ class Interstitial: NSObject, FullScreenContentDelegate, ObservableObject {
     
     // 失敗通知
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        QuestReplay.advertising(self, visible: false)
         print("インタースティシャル広告の表示に失敗しました")
         self.isPresenting = false
         self.interstitialAdLoaded = false
@@ -397,6 +399,7 @@ class Interstitial: NSObject, FullScreenContentDelegate, ObservableObject {
     }
 
     func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        QuestReplay.advertising(self, visible: false)
         print("インタースティシャル広告を閉じました")
         self.isPresenting = false
         self.interstitialAdLoaded = false // 広告閉じた時に false に設定

@@ -70,8 +70,34 @@ enum QuizLevel: CaseIterable {
     case kaihatu
     case unyouhoshu
     
+    case sgBasic, sgThreats, sgManagement, sgPractice
+    case scTechnology, scAttacks, scManagement, scRelated
+    case nwBasic, nwDesign, nwOperations, nwSecurity
+    case dbBasic, dbSQL, dbDesign, dbOperations
+    case incorrectSGAnswer, incorrectSCAnswer, incorrectNWAnswer, incorrectDBAnswer
+
     var description: String {
         switch self {
+        case .sgBasic: return "sgBasic"
+        case .sgThreats: return "sgThreats"
+        case .sgManagement: return "sgManagement"
+        case .sgPractice: return "sgPractice"
+        case .scTechnology: return "scTechnology"
+        case .scAttacks: return "scAttacks"
+        case .scManagement: return "scManagement"
+        case .scRelated: return "scRelated"
+        case .nwBasic: return "nwBasic"
+        case .nwDesign: return "nwDesign"
+        case .nwOperations: return "nwOperations"
+        case .nwSecurity: return "nwSecurity"
+        case .dbBasic: return "dbBasic"
+        case .dbSQL: return "dbSQL"
+        case .dbDesign: return "dbDesign"
+        case .dbOperations: return "dbOperations"
+        case .incorrectSGAnswer: return "incorrectSGAnswer"
+        case .incorrectSCAnswer: return "incorrectSCAnswer"
+        case .incorrectNWAnswer: return "incorrectNWAnswer"
+        case .incorrectDBAnswer: return "incorrectDBAnswer"
         case .beginner:
             return "beginner"
         case .intermediate:

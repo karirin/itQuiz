@@ -72,6 +72,24 @@ struct ReviewAccessPolicyTests {
               "Premium unlocks all questions immediately")
         check(ReviewAccessPolicy.record(questions[5], userID: "alice", subscribed: true, now: now, defaults: defaults), "Premium can answer beyond five")
         check(ReviewAccessPolicy.remaining(userID: "alice", now: now, defaults: defaults) == 0, "Ending subscription does not reset today's usage")
+        let pendingQuestions = Array(questions.dropFirst(5))
+        let continuation = ReviewContinuationPlan(questions: pendingQuestions + [pendingQuestions[0], malformed],
+            userID: "alice", now: now, defaults: defaults)!
+        check(continuation.completedCount == 5, "Continuation shows today's shared free-review count")
+        check(continuation.remainingCount == 7, "Continuation excludes duplicate and invalid questions")
+        check(ReviewContinuationPlan(questions: pendingQuestions.reversed(), userID: "alice", now: now,
+            defaults: defaults)?.nextQuestion == continuation.nextQuestion, "Paywall's next question is deterministic")
+        let prioritized = continuation.prioritizingNextQuestion(in: pendingQuestions.reversed())
+        check(prioritized.first == continuation.nextQuestion && prioritized.count == pendingQuestions.count,
+              "Purchase resumes at the advertised question without dropping any remaining questions")
+        check(continuation.prioritizingNextQuestion(in: []).isEmpty,
+              "A question removed while purchasing is not reintroduced")
+        check(ReviewContinuationPlan(questions: pendingQuestions, userID: "bob", now: now, defaults: defaults) == nil,
+              "A different account does not inherit the free-review completion message")
+        check(ReviewContinuationPlan(questions: pendingQuestions, userID: "alice", now: tomorrow, defaults: defaults) == nil,
+              "Yesterday's free reviews are not presented as today's completion")
+        check(ReviewContinuationPlan(questions: [], userID: "alice", now: now, defaults: defaults) == nil,
+              "An empty remaining queue uses the standard paywall")
         let legacy = DailyReviewState(dayKey: DailyReviewStore.dayKey(for: now), questionKeys: questions.prefix(5).map(ReviewAccessPolicy.key),
                                       answeredKeys: questions.prefix(3).map(ReviewAccessPolicy.key))
         DailyReviewStore.save(legacy, userId: "migrated", defaults: defaults)

@@ -18,6 +18,7 @@ struct InitialPracticeQuestionView: View {
     var hasAnswered = false
     let answersDisabled: Bool
     var preservesDisabledAnswerAppearance = false
+    var canSelectAnswer: (Int) -> Bool = { _ in true }
     let onAnswer: (Int) -> Void
     let onUnknown: () -> Void
     let onExit: () -> Void
@@ -37,9 +38,10 @@ struct InitialPracticeQuestionView: View {
             leadingButtonSymbol: "house.fill",
             leadingButtonLabel: "いったんホームへ",
             leadingButtonIdentifier: "onboarding.pausePractice",
-            onSettings: onExit,
+            onSettings: { generateHapticFeedback(); onExit() },
+            canSelectAnswer: canSelectAnswer,
             onAnswer: onAnswer,
-            onUnknown: onUnknown
+            onUnknown: { generateHapticFeedback(); onUnknown() }
         )
     }
 }
@@ -75,7 +77,10 @@ struct InitialPracticeExplanationCard: View {
                         }
                         .padding(24)
                     }
-                    Button(isLearningTour ? "案内を終える" : (isLastQuestion ? "今日の学びを確認する" : "次の問題へ"), action: onContinue)
+                    Button(isLearningTour ? "案内を終える" : (isLastQuestion ? "今日の学びを確認する" : "次の問題へ")) {
+                        generateHapticFeedback()
+                        onContinue()
+                    }
                         .buttonStyle(FirstLearningButtonStyle())
                         .padding(.horizontal, 24).padding(.bottom, 24)
                         .accessibilityIdentifier("onboarding.continueExplanation")
@@ -97,76 +102,78 @@ struct InitialPracticeCompletionView: View {
     var isRequesting = false
     var canEnableNotifications = true
     var errorMessage: String? = nil
+    var variant: InitialResultVariant = .plan
     let onEnable: () -> Void
     let onSkip: () -> Void
     var otomoAward: OtomoExperienceAward? = nil
+    @EnvironmentObject private var appState: AppState
+    @State private var previewTopic: WeaknessCourseTopic?
+    @State private var conversation = InitialPracticeConversation()
+
+    private var suggestedTopic: WeaknessCourseTopic? {
+        guard InitialPracticeConversation.offersDNS(isSubscribed: appState.isSubscribed, incorrectTopics: plan.incorrectTopics) else { return nil }
+        return WeaknessCourseCatalog.topic("dns")
+    }
+
+    private var scene: LimeOnboardingScene {
+        if plan.isOpeningLesson == true { return .notification }
+        switch conversation.step {
+        case .result: return correctCount == questionCount ? .perfect : .mistakes
+        case .tomorrow: return plan.incorrectCount > 0 ? .tomorrowReview : .tomorrowNew
+        case .dns: return .dns
+        case .notification: return .notification
+        }
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                celebration
-                nextDayCard
-                reminderControls
-                if let otomoAward { OtomoExperienceResultCard(award: otomoAward) }
-            }
-            .padding(20)
-            .frame(maxWidth: 500)
-            .frame(maxWidth: .infinity)
-        }
-        .background(FirstLearningStyle.background.ignoresSafeArea())
-        .preferredColorScheme(.light)
-    }
-
-    private var celebration: some View {
-        VStack(spacing: 10) {
-            Label("DAY 1 · 今日の学習は完了", systemImage: "checkmark.circle.fill")
-                .font(.caption.bold())
-                .foregroundStyle(FirstLearningStyle.green)
-            Image("ネッキー")
-                .resizable().scaledToFit().frame(width: 88, height: 88)
-                .accessibilityHidden(true)
-            Text("\(questionCount)問、やりきりました。")
-                .font(.title2.bold()).foregroundStyle(FirstLearningStyle.ink)
-            Text("はじめの一歩、おつかれさまでした。")
-                .font(.subheadline).foregroundStyle(.secondary)
-            HStack(spacing: 6) {
-                ForEach(0..<questionCount, id: \.self) { index in
-                    let isCorrect = index < correctCount
-                    Image(systemName: isCorrect ? "checkmark" : "arrow.counterclockwise")
-                        .font(.caption.bold())
-                        .foregroundStyle(isCorrect ? FirstLearningStyle.green : Color(hex: "8E601D"))
-                        .frame(width: 24, height: 24)
-                        .background((isCorrect ? FirstLearningStyle.green : Color.orange).opacity(0.12), in: Circle())
-                        .accessibilityHidden(true)
-                }
+        LimeOnboardingView(scene: scene, onAdvance: scene == .notification ? nil : advance) {
+            if plan.isOpeningLesson != true && conversation.step == .result {
                 Text("\(correctCount) / \(questionCount) 問正解")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline.bold()).foregroundStyle(FirstLearningStyle.green)
+                if let otomoAward { OtomoExperienceResultCard(award: otomoAward) }
+            } else if conversation.step == .tomorrow {
+                VStack(spacing: 8) {
+                    Text(variant == .plan ? plan.nextLearningTask : plan.nextLearningTitle).font(.headline)
+                    if let topics = plan.incorrectTopics, !topics.isEmpty {
+                        Text(topics.joined(separator: "・")).font(.subheadline)
+                    }
+                    Text(plan.nextLearningMessage).font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(16).frame(maxWidth: .infinity)
+                .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 18))
+            }
+        } actions: {
+            if scene == .notification {
+                reminderControls
+            } else {
+                if conversation.step == .dns, let topic = suggestedTopic {
+                    Button("もう1問、挑戦する") {
+                        generateHapticFeedback()
+                        previewTopic = topic
+                    }
+                        .buttonStyle(LimeOnboardingButtonStyle())
+                        .accessibilityIdentifier("onboarding.tryDNS")
+                }
+                Button(conversation.step == .dns ? "あとで・次へ" : "次へ", action: advance)
+                    .buttonStyle(LimeOnboardingButtonStyle())
+                    .accessibilityIdentifier("onboarding.next")
+                Button("案内をスキップ") { generateHapticFeedback(); onSkip() }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("onboarding.skipResultGuide")
             }
         }
-        .multilineTextAlignment(.center)
+        .fullScreenCover(item: $previewTopic, onDismiss: {
+            if conversation.step == .dns { conversation.advance(canOfferDNS: suggestedTopic != nil) }
+        }) { topic in
+            InitialPremiumPracticeFlow(topic: topic)
+        }
     }
 
-    private var nextDayCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("DAY 2 · 明日のあなたへ", systemImage: "sun.max")
-                .font(.caption.bold()).foregroundStyle(FirstLearningStyle.green)
-            Text(plan.nextLearningTitle).font(.headline).foregroundStyle(FirstLearningStyle.ink)
-            if plan.incorrectCount > 0 {
-                Text("復習 \(plan.incorrectCount)問")
-                    .font(.caption.bold()).foregroundStyle(FirstLearningStyle.green)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(FirstLearningStyle.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                if let topics = plan.incorrectTopics, !topics.isEmpty {
-                    Text(topics.joined(separator: "・"))
-                        .font(.subheadline).foregroundStyle(FirstLearningStyle.ink)
-                }
-            }
-            Text(plan.nextLearningMessage)
-                .font(.subheadline).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(.white, in: RoundedRectangle(cornerRadius: 22))
+    private func advance() {
+        guard previewTopic == nil, !isRequesting else { return }
+        generateHapticFeedback()
+        conversation.advance(canOfferDNS: suggestedTopic != nil)
     }
 
     private var reminderControls: some View {
@@ -184,7 +191,7 @@ struct InitialPracticeCompletionView: View {
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("onboarding.reminderHour")
                 }
-                Button(action: onEnable) {
+                Button(action: { generateHapticFeedback(); onEnable() }) {
                     Label(isRequesting ? "設定しています…" : "明日の\(String(format: "%02d:00", hour))にお知らせ",
                           systemImage: "bell")
                 }
@@ -197,7 +204,7 @@ struct InitialPracticeCompletionView: View {
                 Text("通知はオフです。iPhoneの設定で許可できます。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Button(canEnableNotifications ? "通知なしで終える" : "ホームへ", action: onSkip)
+            Button(plan.isOpeningLesson == true ? "あとで決める" : (canEnableNotifications ? "通知なしで終える" : "ホームへ")) { generateHapticFeedback(); onSkip() }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .accessibilityIdentifier("onboarding.finishPractice")
@@ -216,40 +223,23 @@ struct InitialReminderConfirmationView: View {
     let onHome: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 54)).foregroundStyle(FirstLearningStyle.green)
-                    .accessibilityHidden(true)
-                Text("明日の準備ができました。")
-                    .font(.title2.bold()).foregroundStyle(FirstLearningStyle.ink)
-                Text("明日の\(String(format: "%02d:00", hour))に、学習の時間をお知らせします。")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("明日の学習", systemImage: "sun.max")
-                        .font(.caption.bold()).foregroundStyle(FirstLearningStyle.green)
-                    Text(plan.incorrectCount > 0 ? "復習 \(plan.incorrectCount)問" : "FP3級の新しい3問")
-                        .font(.headline).foregroundStyle(FirstLearningStyle.ink)
-                    if let topics = plan.incorrectTopics, !topics.isEmpty {
-                        Text(topics.joined(separator: "・"))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
+        LimeOnboardingView(scene: .reminderSaved, hour: hour, onAdvance: finish) {
+            VStack(spacing: 8) {
+                Text(plan.nextLearningTask).font(.headline)
+                if let topics = plan.incorrectTopics, !topics.isEmpty {
+                    Text(topics.joined(separator: "・")).font(.subheadline)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18)
-                .background(.white, in: RoundedRectangle(cornerRadius: 22))
-                Button("ホームへ", action: onHome)
-                    .buttonStyle(FirstLearningButtonStyle(fill: FirstLearningStyle.green))
-                    .accessibilityIdentifier("onboarding.finishReminder")
             }
-            .multilineTextAlignment(.center)
-            .padding(20)
-            .padding(.top, 24)
-            .frame(maxWidth: 500)
-            .frame(maxWidth: .infinity)
+        } actions: {
+            Button("次へ", action: finish)
+                .buttonStyle(LimeOnboardingButtonStyle())
+                .accessibilityIdentifier("onboarding.finishReminder")
         }
-        .background(FirstLearningStyle.background.ignoresSafeArea())
-        .preferredColorScheme(.light)
+    }
+
+    private func finish() {
+        generateHapticFeedback()
+        onHome()
     }
 }
 

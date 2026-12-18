@@ -1,101 +1,146 @@
-"""Execute the treasure grant callback twice to simulate SwiftUI reappearance."""
+"""Exercise dungeon treasure staging, retries and account-scoped local state."""
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / 'Modal/StoryCoinModalView.swift').read_text()
-if '--before-audit' in sys.argv:
-    source = (ROOT / 'Investigations/2026-10-29-dungeon-audit/StoryCoinModalView.before.swift.txt').read_text()
+story = (ROOT / "Story/StoryView.swift").read_text()
+modal = (ROOT / "Modal/StoryCoinModalView.swift").read_text()
 
 
-def declaration(text, marker):
-    start = text.index(marker)
-    opening = text.index('{', start)
+def declaration(source, marker):
+    start = source.index(marker)
+    opening = source.index("{", start)
     depth, end = 1, opening + 1
     while depth:
-        depth += (text[end] == '{') - (text[end] == '}')
+        depth += (source[end] == "{") - (source[end] == "}")
         end += 1
-    return text[start:end].replace('private func', 'func')
+    return source[start:end]
 
 
-swift = r'''
+assert "addMoney(" not in modal and "addItems(" not in modal
+assert "openTreasure(treasure, from: position - 1)" in story
+source = r'''
 import Foundation
-struct InventoryReward {
-    struct Item { let displayName = "回復薬" }
-    let type = Item()
-    let amount = 1
-}
-struct DungeonBoost {
-    enum Kind { case safeShield, attackSurge, coinBonus }
-    let type: Kind
-    let charges: Int
-    let magnitude = 1.5
+struct Color { init(hex: String) {} }
+struct Treasure { let reward: Int }
+enum InventoryItemType: String, Codable { case ticket; var userFieldKey: String { "ticket" } }
+struct InventoryReward: Codable, Hashable { let type: InventoryItemType; let amount: Int }
+enum DungeonRewardPlanner {
+    static func treasureRewards(for id: Int) -> [InventoryReward] {
+        id == 32 ? [.init(type: .ticket, amount: 1)] : []
+    }
 }
 enum DungeonExpansion {
-    static func treasure(for id: Int) -> Treasure? { nil }
-    static func treasureBoosts(for id: Int) -> [DungeonBoost] { [] }
+    static func treasureBoosts(for id: Int) -> [DungeonBoost] {
+        id == 32 ? [.init(type: .attackSurge, charges: 3)] : []
+    }
 }
-enum DungeonRewardPlanner {
-    static func treasureRewards(for id: Int) -> [InventoryReward] { id == 4 ? [InventoryReward()] : [] }
-}
-final class PositionViewModel {
-    static let shared = PositionViewModel()
-    var bonusUses = 0, boosts = 0
-    func applyCoinTreasureBonus(to amount: Int) -> Int { bonusUses += 1; return amount * 2 }
-    func addDungeonBoost(type: DungeonBoost.Kind, charges: Int, magnitude: Double) { boosts += charges }
-}
-final class AuthManager {
-    static let shared = AuthManager()
-    var coins = 0, items = 0
-    func addMoney(amount: Int) { coins += amount }
-    func addItems(_ rewards: [InventoryReward]) { items += rewards.count }
-}
+enum DungeonTreasureCatalog {
+    static func treasure(for id: Int) -> Treasure? { id > 0 ? Treasure(reward: 100) : nil }
 '''
-swift += declaration(source, 'struct Treasure:') + '\n'
-swift += r'''
-final class Probe {
-    var hasGrantedTreasure = false
-    var coinImage = "", coinTitle = ""
-    var itemRewards: [InventoryReward] = []
-    var dungeonBoostRewards: [DungeonBoost] = []
-    var rewardAmount = 0
+source += declaration(modal, "static func boosts(for treasureID:") + "\n}\n"
+for path in ("Quiz/QuizQuestion.swift", "Quiz/OtomoProgress.swift", "Quiz/ProgressionReward.swift"):
+    source += (ROOT / path).read_text() + "\n"
+for marker in ("enum DungeonBoostType:", "struct DungeonBoost:",
+               "struct DungeonBattleSnapshot:", "private struct DungeonLocalState:"):
+    source += declaration(story, marker) + "\n"
+source += r'''
+final class AudioManager {
+    static let shared = AudioManager()
+    func playTittleSound() {}
+}
+final class GuildManager {
+    static let shared = GuildManager()
+    func recordDungeonStep() {}
+}
+final class Auth {
+    var currentUserId: String?
+    var steps = 0
+    func recordDungeonStep(position: Int, advanced: Bool) { steps += 1 }
+    func recordStoryCompleted(isBoss: Bool) {}
+}
+final class Model {
+    struct Constants { static let finalFloor = 300 }
+    let authManager = Auth()
+    var progressUserID: String?
+    var activeBoosts: [DungeonBoost] = []
+    var latestBattleSnapshot: DungeonBattleSnapshot?
+    private var localState = DungeonLocalState()
+    var pendingTreasurePresentationID: String?
+    var supersededSettlementID: String?
+    var isPositionFetched = true, isMoving = false, isSettlementPending = false
+    var userPosition = 2, canEnterDungeon = true, showMovementError = false
+    var coin = 0, treasureCoins = 0, showCoinAlert = false
+    let dungeonStaminaCost = 10
+
+    func configure(_ uid: String?) {
+        authManager.currentUserId = uid
+        progressUserID = uid
+        loadDungeonState(for: uid)
+        refreshPendingSettlement()
+    }
 '''
-start = source.index('    let treasures:')
-end = source.index('    private var primaryItemReward:', start)
-swift += source[start:end]
-for method in ['private func setTreasureParameters(', 'private func itemTreasureTitle(', 'private func treasureBoostRewards(']:
-    swift += declaration(source, method) + '\n'
-swift += r'''
+for marker in (
+    "    func openTreasure(", "    func finishDungeonSettlement(", "    private func refreshPendingSettlement(",
+    "    func addDungeonBoost(", "    private func mergeBoost(", "    private func removeBoost(",
+    "    private func loadDungeonState(", "    private func persistDungeonState(",
+    "    func consumeAttackBoostMultiplier(", "    func recordBattleSession(", "    var battleWinStreak:"
+):
+    source += declaration(story, marker) + "\n"
+source += r'''
 }
 var checks = 0
-func check(_ condition: Bool, _ message: String) { checks += 1; precondition(condition, message) }
-let coins = Probe()
-coins.setTreasureParameters(coin: 1)
-coins.setTreasureParameters(coin: 1)
-check(AuthManager.shared.coins == 200, "reappearing treasure cannot double grant coins")
-check(PositionViewModel.shared.bonusUses == 1, "reappearance cannot consume the treasure multiplier twice")
-check(coins.rewardAmount == 200, "display retains the awarded amount")
-let items = Probe()
-items.setTreasureParameters(coin: 4)
-items.setTreasureParameters(coin: 4)
-check(AuthManager.shared.items == 1 && items.rewardAmount == 0, "item treasure grants exactly once without coins")
-let boosts = Probe()
-boosts.setTreasureParameters(coin: 14)
-boosts.setTreasureParameters(coin: 14)
-check(PositionViewModel.shared.boosts == 2, "temporary boosts are not duplicated on reappearance")
-let invalid = Probe()
-invalid.setTreasureParameters(coin: -1)
-check(!invalid.hasGrantedTreasure, "unknown treasure cannot count as awarded")
-print("Dungeon treasure regression: \(checks) checks passed")
+func check(_ condition: Bool, _ message: String) {
+    checks += 1
+    precondition(condition, message)
+}
+let uid = "treasure-tests-" + UUID().uuidString
+let other = uid + "-other"
+let model = Model()
+model.configure(uid)
+model.addDungeonBoost(type: .coinBonus)
+model.openTreasure(5, from: 2)
+model.openTreasure(5, from: 2)
+let pending = ProgressionRewardOutbox.pending(userID: uid)
+check(pending.count == 1 && model.isSettlementPending, "a repeated tap cannot queue another reward")
+let coin = pending[0]
+check(coin.coins == 160 && coin.dungeon?.consumesCoinBonus == true, "the queued amount captures the active bonus")
+check(!model.showCoinAlert && model.activeBoosts.count == 1, "no local effects before settlement")
+check(model.finishDungeonSettlement(coin, receipt: .applied), "accepted treasure updates the local state")
+check(model.showCoinAlert && model.treasureCoins == 160 && model.activeBoosts.map(\.type) == [.safeShield],
+      "present the actual amount and use the bonus once")
+let restarted = Model()
+restarted.configure(uid)
+check(restarted.finishDungeonSettlement(coin, receipt: .applied), "retry after an app restart acknowledges the same chest")
+check(restarted.activeBoosts.first?.charges == 1 && restarted.authManager.steps == 0,
+      "retries cannot duplicate a shield or increment steps again")
+ProgressionRewardOutbox.acknowledge(coin)
+restarted.configure(uid)
+restarted.openTreasure(32, from: 2)
+let supply = ProgressionRewardOutbox.pending(userID: uid)[0]
+check(supply.coins == 0 && supply.items.first?.amount == 1, "supply chest queues inventory rather than coins")
+check(restarted.finishDungeonSettlement(supply, receipt: .superseded), "another device's claim suppresses local effects")
+check(!restarted.activeBoosts.contains { $0.type == .attackSurge }, "superseded treasure does not grant a boost")
+ProgressionRewardOutbox.acknowledge(supply)
+
+model.recordBattleSession(accuracy: 50, maxConsecutiveCorrect: 1, correctCount: 1, totalCount: 2, victory: true)
+model.configure(other)
+check(model.activeBoosts.isEmpty && model.latestBattleSnapshot == nil, "switching accounts never exposes old boosts or stats")
+check(!model.finishDungeonSettlement(coin, receipt: .applied), "late acknowledgement from the old account is ignored")
+model.configure(uid)
+check(model.activeBoosts.first?.type == .safeShield && model.latestBattleSnapshot?.winStreak == 1,
+      "switching back restores this account's state")
+for key in [uid, other] {
+    UserDefaults.standard.removeObject(forKey: "story.dungeon.v2." + key)
+    UserDefaults.standard.removeObject(forKey: "progressionRewards.v1." + key)
+}
+print("Dungeon treasure and account state: \(checks) checks passed")
 '''
-with tempfile.TemporaryDirectory(prefix='itquiz-treasure-tests-') as tmp:
-    directory = Path(tmp)
-    (directory / 'Tests.swift').write_text(swift)
-    subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', str(directory / 'Tests.swift'), '-o', str(directory / 'tests')], check=True)
-    result = subprocess.run([str(directory / 'tests')], text=True, capture_output=True)
-    if result.returncode:
-        print(result.stderr[:1000])
-        result.check_returncode()
-    print(result.stdout.splitlines()[-1])
+
+with tempfile.TemporaryDirectory(prefix="dungeon-treasure-tests-") as folder:
+    swift = Path(folder) / "main.swift"
+    binary = Path(folder) / "checks"
+    swift.write_text(source)
+    subprocess.run(["xcrun", "swiftc", "-swift-version", "5", str(swift), "-o", str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)

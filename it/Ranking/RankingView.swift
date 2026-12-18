@@ -70,8 +70,7 @@ class RankingViewModel: ObservableObject {
                    let level = data["level"] as? Int,
                    let experience = data["experience"] as? Int {
 
-                    let rankMatchPoint = data["rankMatchPoint"] as? Int ?? 100
-                    let rank = data["rank"] as? Int ?? 1
+                    let (rankMatchPoint, rank) = DungeonRivalRating.rating(in: data)
                     let loginCount = data["loginCount"] as? Int ?? 0
 
                     var filteredAvatars: [[String: Any]] = []
@@ -224,13 +223,13 @@ class RankingViewModel: ObservableObject {
             var currentUserRank: Int? = nil
             for (userId, data) in usersData {
                 if userId == currentUserUID {
-                    currentUserRank = data["rank"] as? Int ?? 1
+                    currentUserRank = DungeonRivalRating.rating(in: data).rank
                     break
                 }
             }
             
-            let sameRankUsers = usersData.filter { $1["rank"] as? Int == currentUserRank && $0 != currentUserUID }
-            let otherUsers = usersData.filter { $1["rank"] as? Int != currentUserRank && $0 != currentUserUID }
+            let sameRankUsers = usersData.filter { DungeonRivalRating.rating(in: $1).rank == currentUserRank && $0 != currentUserUID }
+            let otherUsers = usersData.filter { DungeonRivalRating.rating(in: $1).rank != currentUserRank && $0 != currentUserUID }
             
             for array in [sameRankUsers, otherUsers] {
                 for (userId, data) in array {
@@ -240,8 +239,7 @@ class RankingViewModel: ObservableObject {
                        let userAttack = data["userAttack"] as? Int,
                        let level = data["level"] as? Int,
                        let experience = data["experience"] as? Int {
-                        let rankMatchPoint = data["rankMatchPoint"] as? Int ?? 100
-                        let rank = data["rank"] as? Int ?? 1
+                        let (rankMatchPoint, rank) = DungeonRivalRating.rating(in: data)
                         let loginCount = data["loginCount"] as? Int ?? 0
                         
                         var filteredAvatars: [[String: Any]] = []
@@ -366,9 +364,26 @@ class RankingViewModel: ObservableObject {
 struct ModernTopTabView: View {
     let list: [String]
     @Binding var selectedTab: Int
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize = 14.0
     
     var body: some View {
-        HStack(spacing: 0) {
+        ViewThatFits(in: .horizontal) {
+            tabs
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    tabs
+                }
+                .onAppear { proxy.scrollTo(selectedTab, anchor: .center) }
+                .onChange(of: selectedTab) { tab in
+                    withAnimation { proxy.scrollTo(tab, anchor: .center) }
+                }
+            }
+        }
+        .background(Color.white.shadow(color: .black.opacity(0.05), radius: 8, x: 0, y: 4))
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 4) {
             ForEach(0..<list.count, id: \.self) { index in
                 Button(action: {
                     generateHapticFeedback()
@@ -376,10 +391,10 @@ struct ModernTopTabView: View {
                 }) {
                     VStack(spacing: 8) {
                         Text(list[index])
-                            .font(.system(size: 14, weight: selectedTab == index ? .bold : .medium))
+                            .font(.system(size: labelSize, weight: selectedTab == index ? .bold : .medium))
                             .foregroundColor(selectedTab == index ? .blue : Color("fontGray").opacity(0.6))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                            .fixedSize(horizontal: true, vertical: false)
                             .frame(maxWidth: .infinity)
                         
                         RoundedRectangle(cornerRadius: 2)
@@ -388,14 +403,15 @@ struct ModernTopTabView: View {
                                 : LinearGradient(colors: [.clear, .clear], startPoint: .leading, endPoint: .trailing))
                             .frame(height: 3)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == index ? .isSelected : [])
+                .id(index)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .background(Color.white.shadow(color: .black.opacity(0.05), radius: 8, x: 0, y: 4))
+        .padding(.horizontal, 12)
     }
 }
 
@@ -501,13 +517,20 @@ struct RankingCard: View {
 struct CurrentUserRankBanner: View {
     let rank: Int
     let type: String
+    var value: String? = nil
     
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "person.fill").font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
             Text("あなたの\(type)順位").font(.system(size: 14, weight: .medium)).foregroundColor(.white.opacity(0.9))
             Spacer()
-            Text("\(rank)位").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundColor(.white)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(rank)位").font(.system(size: 24, weight: .bold, design: .rounded))
+                if let value {
+                    Text(value).font(.system(size: 12, weight: .semibold, design: .rounded))
+                }
+            }
+            .foregroundColor(.white)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
@@ -698,6 +721,38 @@ struct AvatarRankingView: View {
     }
 }
 
+// MARK: - リーグ戦ランキング
+struct LeagueRankingContent: View {
+    let leaderboard: LeagueLeaderboard
+
+    var body: some View {
+        LazyVStack(spacing: 10) {
+            ForEach(leaderboard.rows) { entry in
+                RankingCard(
+                    rank: entry.position,
+                    userName: entry.name,
+                    avatarName: entry.avatarName ?? "defaultIcon",
+                    value: "\(entry.lp.formatted()) LP",
+                    valueIcon: "trophy.fill",
+                    isCurrentUser: entry.isCurrentUser
+                )
+                .accessibilityElement(children: .combine)
+            }
+
+            if let personal = leaderboard.personal {
+                CurrentUserRankBanner(rank: personal.position, type: "リーグ戦", value: "\(personal.lp.formatted()) LP")
+                    .accessibilityElement(children: .combine)
+            } else {
+                Text("LPを獲得すると自分の順位が表示されます")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color("fontGray").opacity(0.6))
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 12)
+            }
+        }
+    }
+}
+
 // MARK: - 互換性のため
 struct TopTabView: View {
     let list: [String]
@@ -709,9 +764,10 @@ struct TopTabView: View {
 struct RankingView: View {
     @StateObject var viewModel = RankingViewModel()
     @ObservedObject var audioManager: AudioManager
+    @ObservedObject private var auth = AuthManager.shared
     @Environment(\.presentationMode) var presentationMode
     @State private var selectedTab: Int = 0
-    let list: [String] = ["レベル", "回答数(月間)", "連続ログイン", "ダンジョン"]
+    let list: [String] = ["レベル", "回答数(月間)", "連続ログイン", "ダンジョン", "リーグ戦"]
     
     var body: some View {
         NavigationView {
@@ -722,6 +778,9 @@ struct RankingView: View {
                     MonthlyAnswersRankingView(viewModel: viewModel).tag(1)
                     StreakRankingView(viewModel: viewModel).tag(2)
                     StoryRankingView(viewModel: viewModel, isReturnFlag: .constant(false)).tag(3)
+                    LeagueLeaderboardList(isActive: selectedTab == 4, style: .ranking)
+                        .id(auth.currentUserId)
+                        .tag(4)
                 }.tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
             }.background(Color(red: 0.96, green: 0.96, blue: 0.98))
         }
@@ -729,6 +788,7 @@ struct RankingView: View {
         .navigationBarItems(leading: Button(action: { generateHapticFeedback(); presentationMode.wrappedValue.dismiss(); audioManager.playCancelSound() }) {
             HStack(spacing: 4) { Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold)); Text("戻る").font(.system(size: 16, weight: .medium)) }.foregroundColor(.blue)
         }).buttonStyle(.plain)
+        .questScreen(.ranking)
         .navigationTitle("ランキング")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })

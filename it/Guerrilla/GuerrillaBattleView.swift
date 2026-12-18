@@ -98,6 +98,11 @@ struct GuerrillaBattleView: View {
                                     .scaledToFit()
                                     .shadow(radius: 10)
                                     .frame(width: isSmallDevice() ? 100 : 160)
+                                    .monsterDefeat(imageName: guerrillaManager.bossImageName,
+                                                   width: isSmallDevice() ? 100 : 160,
+                                                   isDefeated: showMonsterDownImage,
+                                                   attackStyle: attackImpact?.style.rawValue ?? 0,
+                                                   isEnabled: !showHomeModal)
 
                                 if let selected = selectedAnswerIndex {
                                     if selected == quiz.correctAnswerIndex {
@@ -115,12 +120,6 @@ struct GuerrillaBattleView: View {
                                     }
                                 }
 
-                                if showMonsterDownImage {
-                                    Image("倒す")
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(height: 80)
-                                }
 
                                 if comboCount >= 2 {
                                     MonsterComboBadgeView(
@@ -248,6 +247,7 @@ struct GuerrillaBattleView: View {
         }
         .quizFinisherPresentation(impact: attackImpact, avatarName: authManager.usedAvatars.first?.name ?? "defaultIcon",
                                   isEnabled: !showHomeModal && !navigateToResult)
+        .questScreen(.raid)
         .navigationBarHidden(true)
         .onAppear {
             setupBattle()
@@ -344,7 +344,10 @@ struct GuerrillaBattleView: View {
     // MARK: - ボス撃破処理
 
     private func handleBossDefeated() {
-        showMonsterDownImage = true
+        // Let the finishing attack land before the boss disappears.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15 + (attackImpact?.hitDelay ?? 0)) {
+            showMonsterDownImage = true
+        }
         audioManager.playGameClearSound()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
             navigateToResult = true
@@ -359,6 +362,8 @@ struct GuerrillaBattleView: View {
         selectedAnswerIndex = index
 
         let isCorrect = index == quiz.correctAnswerIndex
+        OtomoWeekExperiment.shared.recordAnswer(userID: authManager.currentUserId ?? InitialLearningPlanStore.localGuestID,
+                                                question: quiz, correct: isCorrect)
         authManager.recordAnswer(isCorrect: isCorrect)
 
         if isCorrect {

@@ -16,6 +16,7 @@ struct ChapterMapProgress: Codable, Equatable {
     private(set) var checkpointID = ChapterMapWorld.startNodeID
     private(set) var clearedNodeIDs: Set<Int> = [ChapterMapWorld.startNodeID]
     private(set) var deliveredRewardIDs: Set<Int> = []
+    private(set) var battleRewards: [Int: MonsterLevelStats]? = nil
     private(set) var hp = 100
     private(set) var playerStats: AdventurePlayerStats?
     private(set) var potions = 0
@@ -33,7 +34,18 @@ struct ChapterMapProgress: Codable, Equatable {
     var potionHealing: Int { max(1, (maximumHP + 1) / 2) }
     var hasDefeatedBoss: Bool { clearedNodeIDs.contains(ChapterMapWorld.bossNodeID) }
     var isChapterComplete: Bool { clearedNodeIDs.contains(ChapterMapWorld.exitNodeID) }
-    var earnedCoins: Int { world.nodes.filter { clearedNodeIDs.contains($0.id) }.reduce(0) { $0 + $1.coins } }
+    var earnedCoins: Int { world.nodes.filter { clearedNodeIDs.contains($0.id) }.reduce(0) { $0 + rewardCoins(for: $1.id) } }
+    func enemyStats(for node: ChapterMapNode) -> MonsterLevelStats? {
+        if let battle, battle.nodeID == node.id { return battle.levelStats }
+        if let saved = battleRewards?[node.id] { return saved }
+        guard node.isBattle, !clearedNodeIDs.contains(node.id) else { return nil }
+        return playerStats?.monsterDifficulty.stats(hp: node.enemyHP, attack: node.enemyAttack,
+                                                   experience: node.coins, coins: node.coins)
+    }
+
+    func rewardCoins(for id: Int) -> Int { battleRewards?[id]?.coins ?? (world.node(id)?.coins ?? 0) }
+    func rewardExperience(for id: Int) -> Int { battleRewards?[id]?.experience ?? 0 }
+
     var pendingRewardIDs: [Int] {
         world.nodes.filter { $0.coins > 0 && clearedNodeIDs.contains($0.id) && !deliveredRewardIDs.contains($0.id) }.map(\.id)
     }
@@ -225,8 +237,10 @@ struct ChapterMapProgress: Codable, Equatable {
         if battle != nil { return battle?.nodeID == currentNodeID }
         let validQuestions = questions.filter(\.isValid)
         guard !validQuestions.isEmpty else { return false }
-        battle = AdventureBattle(nodeID: currentNodeID, questions: validQuestions, enemyHP: currentNode.enemyHP,
-                                 enemyMaximumHP: currentNode.enemyHP, enemyAttack: currentNode.enemyAttack,
+        let stats = enemyStats(for: currentNode)
+        battle = AdventureBattle(nodeID: currentNodeID, questions: validQuestions, enemyHP: stats?.hp ?? currentNode.enemyHP,
+                                 enemyMaximumHP: stats?.hp ?? currentNode.enemyHP, enemyAttack: stats?.attack ?? currentNode.enemyAttack,
+                                 levelStats: stats,
                                  otomo: OtomoSkill(companionName: playerStats?.companionName).map {
                                      OtomoBattle(skill: $0, maxHP: maximumHP)
                                  },
@@ -277,6 +291,10 @@ struct ChapterMapProgress: Codable, Equatable {
             return .defeat
         }
         if next.enemyHP == 0 {
+            if let stats = next.levelStats {
+                if battleRewards == nil { battleRewards = [:] }
+                battleRewards?[next.nodeID] = stats
+            }
             clearedNodeIDs.insert(next.nodeID)
             battle = nil
             return .victory

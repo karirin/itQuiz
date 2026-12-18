@@ -7,6 +7,8 @@ struct OtomoSkillOverlay: View {
     let placement: Placement
     var delay: Double = 0
     var isEnabled = true
+    var showsFollowupDamage = true
+    var feedbackBackdrop = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -23,7 +25,7 @@ struct OtomoSkillOverlay: View {
         let enabled: Bool
     }
 
-    private let duration = 0.48
+    private let duration = OtomoSkillPresentation.duration
 
     private var event: OtomoSkillActivation? {
         guard let activation else { return nil }
@@ -40,12 +42,28 @@ struct OtomoSkillOverlay: View {
         Color.clear
             .overlay {
                 if key.enabled, let event, let presentation, presentation.id == event.id {
-                    let details = event.skill.details
-                    let drawing = OtomoEffectDrawing(visual: details.visual, event: event, isEnemy: placement == .enemy)
-                    let symbol = UIImage(systemName: drawing.symbol) == nil ? "sparkle" : drawing.symbol
-                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-                        let progress = reduceMotion ? 0.42 : min(1, max(0, timeline.date.timeIntervalSince(presentation.startedAt) / duration))
-                        visual(drawing, title: details.title, symbol: symbol, progress: progress)
+                    GeometryReader { geometry in
+                        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+                            let progress = reduceMotion ? 0.42 : min(1, max(0, timeline.date.timeIntervalSince(presentation.startedAt) / duration))
+                            OtomoSkillDesignEffect(
+                                design: OtomoSkillPresentation(event: event, isEnemy: placement == .enemy,
+                                                               showsFollowupDamage: showsFollowupDamage),
+                                progress: progress,
+                                reduced: reduceMotion,
+                                feedbackBackdrop: feedbackBackdrop
+                            )
+                            .scaleEffect(OtomoSkillPresentation.scale(
+                                availableWidth: geometry.size.width, isEnemy: placement == .enemy
+                            ))
+                            .position(
+                                x: geometry.size.width / 2,
+                                y: geometry.size.height / 2 + (placement == .enemy
+                                    ? OtomoSkillPresentation.enemyVerticalOffset(
+                                        availableHeight: geometry.size.height,
+                                        scale: OtomoSkillPresentation.scale(availableWidth: geometry.size.width, isEnemy: true)
+                                      ) : 0)
+                            )
+                        }
                     }
                     .id(event.id)
                 }
@@ -53,8 +71,9 @@ struct OtomoSkillOverlay: View {
             .allowsHitTesting(false)
             .task(id: key) {
                 presentation = nil
-                guard let event, key.enabled,
-                      playback.begin(eventID: event.id.uuidString, isEnabled: key.enabled) else { return }
+                guard let event else { return }
+                // Consume paused/background events too; returning to the battle must not replay them.
+                guard playback.begin(eventID: event.id.uuidString, isEnabled: key.enabled) else { return }
                 do {
                     try await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
                     try Task.checkCancellation()
@@ -67,63 +86,276 @@ struct OtomoSkillOverlay: View {
                 }
             }
     }
-
-    private func visual(_ drawing: OtomoEffectDrawing, title: String, symbol: String, progress: Double) -> some View {
-        let color = Color(hue: drawing.visual.hue, saturation: 0.72, brightness: 1)
-        return Canvas { context, size in
-            drawing.draw(in: context, size: size, progress: progress, reducedMotion: reduceMotion)
-        } symbols: {
-            Image(systemName: UIImage(systemName: symbol) == nil ? "sparkle" : symbol)
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(.white, color)
-                .tag(0)
-        }
-        .frame(width: placement == .enemy ? 156 : 124, height: placement == .enemy ? 102 : 72)
-        .accessibilityHidden(true)
-        .overlay(alignment: .bottom) {
-            Text("\(title)  \(feedback(for: drawing.event))")
-                .font(.caption2.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.black.opacity(0.86), in: Capsule())
-                .overlay { Capsule().strokeBorder(color.opacity(0.7), lineWidth: 1) }
-                .frame(width: 258)
-                .accessibilityIdentifier("battle.otomo.activation")
-                .opacity(reduceMotion ? 1 : min(1, (1 - progress) * 5))
-        }
-    }
-
-    private func feedback(for event: OtomoSkillActivation) -> String {
-        if placement == .enemy { return event.followup > 0 ? "追撃 +\(event.followup)" : "準備完了" }
-        var values: [String] = []
-        if event.survived { values.append("踏みとどまった") }
-        if event.prevented > 0 { values.append("軽減 \(event.prevented)") }
-        if event.recovered > 0 { values.append("回復 +\(event.recovered)") }
-        if event.shieldGained > 0 { values.append("盾 +\(event.shieldGained)") }
-        return values.isEmpty ? "準備完了" : values.joined(separator: " · ")
-    }
 }
 
 struct OtomoSkillStatus: View {
-    let battle: OtomoBattle
+    let shield: Int
+    let progressHint: String?
+
+    init(shield: Int, progressHint: String? = nil) {
+        self.shield = shield
+        self.progressHint = progressHint
+    }
+
+    init(battle: OtomoBattle, showsProgressHint: Bool = true) {
+        self.init(shield: battle.shield, progressHint: showsProgressHint ? battle.progressHint : nil)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
-            if battle.shield > 0 {
-                Label("\(battle.shield)", systemImage: "shield.fill")
-                    .accessibilityLabel("シールド \(battle.shield)")
+            if shield > 0 {
+                Label("\(shield)", systemImage: "shield.fill")
+                    .accessibilityLabel("シールド \(shield)")
             }
-            if let progressHint = battle.progressHint { Text(progressHint) }
+            if let progressHint { Text(progressHint) }
         }
         .font(.caption2.weight(.bold))
         .monospacedDigit()
         .foregroundStyle(.white)
         .lineLimit(1)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct OtomoBattlePortrait: View {
+    let name: String
+    let skill: OtomoSkill?
+    let progress: Double?
+    let isReady: Bool
+    let allowsActivation: Bool
+    let onActivate: () -> Void
+    var joinsHealthTrack = false
+    var isMotionEnabled = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var readyBurstStart: Date?
+    @State private var awaitsFirstActivation = false
+
+    private let size: CGFloat = 44
+    private var animates: Bool { !reduceMotion && isMotionEnabled && scenePhase == .active }
+    private var label: String { skill.map { "\(name)、\($0.details.title)" } ?? name }
+
+    init(name: String, skill: OtomoSkill?, progress: Double?, isReady: Bool, allowsActivation: Bool,
+         onActivate: @escaping () -> Void, joinsHealthTrack: Bool = false, isMotionEnabled: Bool = true) {
+        self.name = name
+        self.skill = skill
+        self.progress = progress
+        self.isReady = isReady
+        self.allowsActivation = allowsActivation
+        self.onActivate = onActivate
+        self.joinsHealthTrack = joinsHealthTrack
+        self.isMotionEnabled = isMotionEnabled
+    }
+
+    init(name: String, battle: OtomoBattle?, allowsActivation: Bool, onActivate: @escaping () -> Void,
+         joinsHealthTrack: Bool = false, isMotionEnabled: Bool = true) {
+        self.init(name: name, skill: battle?.skill, progress: battle?.attackGaugeProgress,
+                  isReady: battle?.canUseChargedAttack == true, allowsActivation: allowsActivation,
+                  onActivate: onActivate, joinsHealthTrack: joinsHealthTrack, isMotionEnabled: isMotionEnabled)
+    }
+
+    private var portrait: some View {
+        Image(otomo: name)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 30, height: 30)
+            .frame(width: size, height: size)
+    }
+
+    var body: some View {
+        Group {
+            if let progress {
+                Button(action: onActivate) {
+                    portrait
+                        .overlay { skillGauge(progress: progress) }
+                        .overlay {
+                            if isReady {
+                                OtomoSkillReadyEffect(size: size, animates: animates, burstStart: readyBurstStart)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if isReady && !joinsHealthTrack {
+                                PracticeSkillBadge()
+                                    .offset(y: 6)
+                            } else if isReady {
+                                Text("発動")
+                                    .font(.system(size: 10, weight: .heavy))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 5)
+                                    .background(OtomoSkillReadyEffect.gold, in: Capsule())
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(OtomoSkillButtonStyle())
+                .disabled(!isReady || !allowsActivation)
+                .accessibilityLabel(label)
+                .accessibilityValue(isReady ? "発動準備完了" : "スキルゲージ\(Int(progress * 100))%")
+                .accessibilityHint(isReady && allowsActivation ? "タップして追撃スキルを発動" : "")
+                .accessibilityIdentifier(isReady ? "battle.otomo.skill.activate" : "battle.otomo.skill.gauge")
+            } else {
+                portrait.accessibilityLabel(label)
+            }
+        }
+        .onChange(of: isReady) { ready in
+            readyBurstStart = ready && animates ? .now : nil
+            // Practice charges during answer feedback, before the next playable question.
+            awaitsFirstActivation = ready && !joinsHealthTrack && !allowsActivation
+        }
+        .onChange(of: allowsActivation) { enabled in
+            guard enabled, isReady, awaitsFirstActivation else { return }
+            awaitsFirstActivation = false
+            if animates { readyBurstStart = .now }
+        }
+        .task(id: readyBurstStart) {
+            guard let start = readyBurstStart else { return }
+            do {
+                try await Task.sleep(for: .seconds(OtomoSkillReadyEffect.burstDuration))
+                if readyBurstStart == start { readyBurstStart = nil }
+            } catch {
+                // A spent or newly charged gauge cancels the previous burst.
+            }
+        }
+    }
+
+    private func skillGauge(progress: Double) -> some View {
+        ZStack {
+            if joinsHealthTrack {
+                PracticeAllyHPTrack.portraitOutline(lineWidth: 3)
+                    .foregroundStyle(.black.opacity(0.56))
+            } else {
+                Circle().strokeBorder(.black.opacity(0.56), lineWidth: 3)
+            }
+            Circle()
+                .inset(by: 1.5)
+                .trim(from: 0, to: progress)
+                .stroke(Color(red: 1, green: 0.77, blue: 0.34),
+                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(animates ? .easeOut(duration: 0.2) : nil, value: progress)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct OtomoSkillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+private struct OtomoSkillReadyEffect: View {
+    let size: CGFloat
+    let animates: Bool
+    let burstStart: Date?
+
+    static let gold = Color(red: 1, green: 0.83, blue: 0.42)
+    static let burstDuration = 0.95
+    private static let amber = Color(red: 1, green: 0.51, blue: 0.15)
+
+    var body: some View {
+        Circle()
+            .strokeBorder(
+                LinearGradient(colors: [.white, Self.gold, Self.amber],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 3
+            )
+            .shadow(color: Self.gold, radius: 7)
+            .overlay {
+                if animates {
+                    TimelineView(.animation(minimumInterval: burstStart == nil ? 1.0 / 20 : 1.0 / 30)) { timeline in
+                        sparkles(at: timeline.date.timeIntervalSinceReferenceDate)
+                            .overlay {
+                                if let burstStart {
+                                    burst(elapsed: max(0, timeline.date.timeIntervalSince(burstStart)))
+                                        .frame(width: size * 3, height: size * 3)
+                                }
+                            }
+                    }
+                } else {
+                    sparkles(at: nil)
+                }
+            }
+            .frame(width: size, height: size)
+    }
+
+    private func sparkles(at time: TimeInterval?) -> some View {
+        ZStack {
+            sparkle(at: time, phase: 0, fontSize: 15, x: 0.34, y: -0.34)
+            sparkle(at: time, phase: 0.33, fontSize: 10, x: -0.28, y: -0.41)
+            sparkle(at: time, phase: 0.66, fontSize: 12, x: 0.38, y: 0.29)
+        }
+    }
+
+    private func sparkle(at time: TimeInterval?, phase: Double, fontSize: CGFloat,
+                         x: CGFloat, y: CGFloat) -> some View {
+        let brightness = time.map { (1 + cos(($0 / 1.6 + phase) * 2 * .pi)) / 2 } ?? 0.8
+        return Image(systemName: "sparkle")
+            .font(.system(size: fontSize, weight: .semibold))
+            .foregroundStyle(.white)
+            .shadow(color: Self.gold, radius: 4)
+            .opacity(0.35 + 0.65 * brightness)
+            .scaleEffect(0.75 + 0.35 * brightness)
+            .offset(x: size * x, y: size * y)
+    }
+
+    private func burst(elapsed: TimeInterval) -> some View {
+        Canvas { context, bounds in
+            let center = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+            func circle(radius: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
+                                       width: radius * 2, height: radius * 2))
+            }
+
+            let glow = max(0, 1 - elapsed / 0.42)
+            if glow > 0 {
+                let radius = size * (0.68 + 0.3 * (1 - glow))
+                let colors: [Color] = [.white.opacity(0.5 * glow), Self.gold.opacity(0.4 * glow), .clear]
+                context.fill(circle(radius: radius), with: .radialGradient(
+                    Gradient(colors: colors), center: center, startRadius: 0, endRadius: radius
+                ))
+            }
+
+            let ringColors: [Color] = [.white, Self.gold, Self.amber]
+            for (index, color) in ringColors.enumerated() {
+                let progress = (elapsed - Double(index) * 0.09) / 0.57
+                guard (0..<1).contains(progress) else { continue }
+                let expansion = 1 - pow(1 - progress, 2)
+                let radius = size * (0.49 + 0.64 * expansion)
+                context.stroke(circle(radius: radius), with: .color(color.opacity(pow(1 - progress, 1.4))),
+                               lineWidth: 1 + 3 * (1 - progress))
+            }
+
+            for index in 0..<16 {
+                let progress = (elapsed - Double(index % 3) * 0.045) / 0.78
+                guard (0..<1).contains(progress) else { continue }
+                let angle = (Double(index) + 0.35) * .pi / 8
+                let expansion = 1 - pow(1 - progress, 2)
+                let distance = size * (0.40 + (0.50 + Double(index % 4) * 0.1) * expansion)
+                let point = CGPoint(x: center.x + distance * cos(angle),
+                                    y: center.y + distance * sin(angle) + size * 0.12 * progress * progress)
+                let isStar = index.isMultiple(of: 3)
+                let radius = (isStar ? 8.0 : 3.6) * (1 - 0.65 * progress)
+                let color = isStar ? Color.white : (index.isMultiple(of: 2) ? Self.gold : Self.amber)
+                context.fill(spark(at: point, radius: radius), with: .color(color.opacity(pow(1 - progress, 0.8))))
+            }
+        }
+    }
+
+    private func spark(at center: CGPoint, radius: CGFloat) -> Path {
+        Path { path in
+            for index in 0..<8 {
+                let angle = Double(index) * .pi / 4
+                let length = index.isMultiple(of: 2) ? radius : radius * 0.25
+                let point = CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length)
+                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            }
+            path.closeSubpath()
+        }
     }
 }
 
@@ -148,7 +380,7 @@ struct OtomoSkillDetailsView: View {
     }
 }
 
-private struct OtomoEffectDrawing {
+struct OtomoEffectDrawing {
     typealias Motion = OtomoSkill.Visual.Motion
     let visual: OtomoSkill.Visual
     let event: OtomoSkillActivation

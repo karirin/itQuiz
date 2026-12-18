@@ -2471,7 +2471,7 @@ struct StoryInfoListView: View {
         self.monsterName = monsterName
         self.backgroundName = backgroundName
         self.viewModel = viewModel
-        _shuffledQuizList = State(initialValue: quizBeginnerList.shuffled())
+        _shuffledQuizList = State(initialValue: VideoStudyQuestions.dungeon(quizBeginnerList, exam: .basicInfo))
     }
     
     @StateObject var sharedInterstitial = Interstitial()

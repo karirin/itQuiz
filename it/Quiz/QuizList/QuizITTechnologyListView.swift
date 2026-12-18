@@ -56,7 +56,7 @@ struct QuizITTechnologyListView: View {
     init(isPresenting: Binding<Bool>, isInfiniteMode: Bool = false) {
         _isPresenting = isPresenting
         self.isInfiniteMode = isInfiniteMode
-        _shuffledQuizList = State(initialValue: quizBeginnerList.shuffled())
+        _shuffledQuizList = State(initialValue: VideoStudyQuestions.study(quizBeginnerList, level: .itTechnology))
     }
     @StateObject var sharedInterstitial = Interstitial()
     var body: some View {

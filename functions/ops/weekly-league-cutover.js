@@ -1,24 +1,14 @@
 /* global fetch, AbortSignal */
 const {execFileSync} = require("node:child_process");
 const {isDeepStrictEqual} = require("node:util");
+const {weekEnd, weeklyResults} = require("../weekly-league");
 
 const project = "itquiz-9b027";
 const database = "https://itquiz-9b027-default-rtdb.firebaseio.com";
 const firestore = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
 const oldPaths = ["leagueProfiles", "leagueGroups", "leagueQueues", "leaguePointReceipts",
   "leagueActivity", "leagueResults", "battles", "userBattles", "battleUsage"];
-const tiers = ["bronze", "silver", "gold", "master"];
 const originalRules = {rules: {".read": true, ".write": true}};
-
-function weekEnd(season) {
-  const match = /^(\d{4})-W(0[1-9]|[1-4]\d|5[0-3])$/.exec(season);
-  if (!match) throw new Error("Specify the final week as YYYY-Www.");
-  const [, year, week] = match;
-  const jan4 = new Date(Date.UTC(Number(year), 0, 4));
-  const firstMonday = jan4.getUTCDate() - (jan4.getUTCDay() + 6) % 7;
-  // 04:00 JST is 19:00 UTC on the preceding day.
-  return Date.UTC(Number(year), 0, firstMonday + 7 * Number(week) - 1, 19);
-}
 
 function cutoffRules(end) {
   const openUntil = `now < ${end}`;
@@ -30,40 +20,6 @@ function cutoffRules(end) {
     ".write": "auth != null && auth.uid === $uid && newData.val() === true && data.parent().child('finalizedAt').isNumber()",
   }}};
   return {rules};
-}
-
-function weeklyResults(groups) {
-  const results = new Map();
-  for (const group of Object.values(groups)) {
-    const tierIndex = tiers.indexOf(group.tier);
-    if (tierIndex === -1) throw new Error("A final-week group has an invalid tier.");
-    const members = Object.entries(group.members || {}).sort(([uidA, a], [uidB, b]) =>
-      (Number(b.score) || 0) - (Number(a.score) || 0) ||
-      (Number(a.scoreReachedAt) || Number.MAX_SAFE_INTEGER) -
-      (Number(b.scoreReachedAt) || Number.MAX_SAFE_INTEGER) || uidA.localeCompare(uidB));
-    const count = members.length;
-    const promotions = count >= 20 ? 5 : count >= 10 ? 3 : Math.min(2, count - 1);
-    const relegations = count >= 20 ? 5 : count >= 10 ? 3 : 0;
-    members.forEach(([uid, member], index) => {
-      if (results.has(uid)) throw new Error("A player belongs to multiple final-week groups.");
-      const rank = index + 1;
-      const score = Number(member.score) || 0;
-      let movement = "stayed";
-      let nextTier = group.tier;
-      if (tierIndex < tiers.length - 1 && rank <= promotions) {
-        movement = "promoted";
-        nextTier = tiers[tierIndex + 1];
-      } else if (tierIndex > 0 && rank > count - relegations) {
-        movement = "relegated";
-        nextTier = tiers[tierIndex - 1];
-      }
-      const rewardCoins = group.tier === "master" && rank <= 3 ? 500 :
-        {promoted: 300, relegated: 50, stayed: score > 0 ? 100 : 0}[movement];
-      results.set(uid, {tier: group.tier, rank, score, movement, nextTier,
-        rewardCoins, rewardClaimed: rewardCoins === 0});
-    });
-  }
-  return results;
 }
 
 async function main([season, mode = "audit"]) {

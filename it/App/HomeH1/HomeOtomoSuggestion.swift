@@ -3,6 +3,7 @@ import Foundation
 /// オトモの吹き出しに1件ずつ表示する、今日の学習と日替わりの提案。
 enum HomeOtomoSuggestion: Equatable, Identifiable {
     case initialPractice
+    case firstWeek(OtomoWeekOffer)
     case learning(HomeLearningActivity)
     /// 今日の学習がすべて終わった日。ダンジョンへ誘う。
     case allDone
@@ -12,10 +13,12 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
     case registerName
     case studyTip(HomeOtomoStudyTopic)
     case termQuiz(HomeOtomoTermQuiz)
+    case studyPlan, weeklyReport
     case loginMilestone(Int)
 
     var id: String {
         switch self {
+        case .firstWeek(let offer): return "otomo_week_\(offer.day)"
         case .initialPractice: return "initial_practice"
         case .learning(let activity): return activity.id
         case .allDone: return "all_done"
@@ -23,6 +26,8 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
         case .registerName: return "register_name"
         case .studyTip(let topic): return "study_tip_" + topic.rawValue
         case .termQuiz(let quiz): return "term_quiz_" + quiz.rawValue
+        case .studyPlan: return "study_plan"
+        case .weeklyReport: return "weekly_report"
         case .loginMilestone(let streak): return "login_milestone_\(streak)"
         }
     }
@@ -34,6 +39,12 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
 
     var title: String {
         switch self {
+        case .firstWeek(let offer):
+            switch offer.kind {
+            case .retry: return "昨日の1問に再挑戦"
+            case .newThree: return "今日の新しい3問"
+            case .warmupOne: return "今日の1問"
+            }
         case .initialPractice: return "はじめての3問"
         case .learning(let activity): return activity.title
         case .allDone: return "今日の学習は完了！"
@@ -41,12 +52,24 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
         case .registerName: return "名前を登録しよう"
         case .studyTip(let topic): return topic.title
         case .termQuiz: return "用語クイズ"
+        case .studyPlan: return "今日の学習計画"
+        case .weeklyReport: return "週間レポート"
         case .loginMilestone: return "連続ログイン"
         }
     }
 
     func message(isSubscribed: Bool) -> String {
         switch self {
+        case .firstWeek(let offer):
+            switch offer.kind {
+            case .retry(let question):
+                if let index = InitialPracticeContent.questions.firstIndex(where: { $0.question == question.question }) {
+                    return "昨日の\(InitialPracticeContent.reviewTopics[index])の問題、もう一回やってみる？"
+                }
+                return "昨日まちがえた問題、一緒にもう一回やってみよう！"
+            case .newThree: return "昨日は全問正解！ 今日は新しい3問、いってみよう！"
+            case .warmupOne: return "おかえり！ 今日は1問から始めようか"
+            }
         case .initialPractice:
             return "ITパスポートの問題で、学習を体験してみよう！"
         case .learning(let activity):
@@ -61,6 +84,8 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
             return topic.message
         case .termQuiz(let quiz):
             return quiz.question
+        case .studyPlan: return "試験日までに、今日は何問解くか確認しよう"
+        case .weeklyReport: return "先週の学習記録をまとめたよ"
         case .loginMilestone(let streak):
             return "\(streak)日連続！今日も会えてうれしいよ"
         }
@@ -68,6 +93,12 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
 
     var actionTitle: String {
         switch self {
+        case .firstWeek(let offer):
+            switch offer.kind {
+            case .retry: return "この1問に再挑戦"
+            case .newThree: return "新しい3問に挑戦"
+            case .warmupOne: return "1問やってみる"
+            }
         case .initialPractice:
             return "はじめての3問"
         case .learning(let activity):
@@ -89,6 +120,8 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
             return topic.actionTitle
         case .termQuiz:
             return "答えを用語集で見る"
+        case .studyPlan: return "学習計画を見る"
+        case .weeklyReport: return "週間レポートを見る"
         case .loginMilestone:
             return "学習の記録を見る"
         }
@@ -105,6 +138,7 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
         offersMoreReview: Bool = false,
         hasMissionReward: Bool = false,
         loginStreak: Int = 0,
+        randomizesTopics: Bool = false,
         date: Date = Date(),
         calendar: Calendar = .current
     ) -> [HomeOtomoSuggestion] {
@@ -126,6 +160,21 @@ enum HomeOtomoSuggestion: Equatable, Identifiable {
             primary = .studyTip(.moreReview)
         } else {
             primary = pending.first.map(HomeOtomoSuggestion.learning) ?? .allDone
+        }
+
+        if randomizesTopics {
+            var choices: [Self] = [primary]
+            let topics: [HomeOtomoStudyTopic] = [.theme, .bookmarks, .story, .chatter]
+            choices += topics.map(Self.studyTip)
+            choices += HomeOtomoTermQuiz.allCases.map(Self.termQuiz)
+            if hasMissionReward { choices.append(.studyTip(.missionReward)) }
+            if !isSubscribed && allowsPremiumTips {
+                choices += [.studyTip(.unlimitedBookmarks), .studyTip(.fullGlossary)]
+            }
+            if HomeOtomoLines.isStreakMilestone(loginStreak) {
+                choices.append(.loginMilestone(loginStreak))
+            }
+            return choices
         }
 
         // 「今日の3問」はセリフ自体で節目を祝うので、同じ内容の提案を重ねない。

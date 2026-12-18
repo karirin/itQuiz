@@ -7,14 +7,43 @@ enum LeagueArenaAtmosphere: String {
     case platinum = "LeagueArenaPlatinum"
     case master = "LeagueArenaMaster"
 
+    // The back edge of the playable floor at the center of each painting.
+    var floorInArtwork: CGFloat {
+        switch self {
+        case .bronze, .silver: return 0.515
+        case .gold: return 0.505
+        case .platinum: return 0.492
+        case .master: return 0.545
+        }
+    }
+
+    // Leave room in front of the back edge for the opponent's feet at about 42%.
+    static let floorInViewport: CGFloat = 0.35
+
+    func slices(in size: CGSize) -> [(clip: CGRect, artwork: CGRect)] {
+        let floorY = size.height * Self.floorInViewport
+        let skyHeight = floorY / floorInArtwork
+        let groundHeight = (size.height - floorY) / (1 - floorInArtwork)
+        return [
+            (CGRect(x: 0, y: 0, width: size.width, height: floorY),
+             CGRect(x: 0, y: 0, width: size.width, height: skyHeight)),
+            (CGRect(x: 0, y: floorY, width: size.width, height: size.height - floorY),
+             CGRect(x: 0, y: size.height - groundHeight, width: size.width, height: groundHeight))
+        ]
+    }
+
     func draw(in context: GraphicsContext, size: CGSize, time: TimeInterval,
               artwork: GraphicsContext.ResolvedImage) {
-        guard size.width > 0, size.height > 0, artwork.size.width > 0, artwork.size.height > 0 else { return }
-        // Match the top-aligned aspect fill used by QuizBackgroundView.
-        let scale = max(size.width / artwork.size.width, size.height / artwork.size.height)
-        let width = artwork.size.width * scale
-        let bounds = CGRect(x: (size.width - width) / 2, y: 0, width: width, height: artwork.size.height * scale)
+        guard size.width > 0, size.height > 0 else { return }
+        for slice in slices(in: size) {
+            var clipped = context
+            clipped.clip(to: Path(slice.clip))
+            drawEffects(in: clipped, bounds: slice.artwork, time: time, artwork: artwork)
+        }
+    }
 
+    private func drawEffects(in context: GraphicsContext, bounds: CGRect, time: TimeInterval,
+                             artwork: GraphicsContext.ResolvedImage) {
         switch self {
         case .bronze: drawSunlight(in: context, bounds: bounds, time: time)
         case .silver: drawWind(in: context, bounds: bounds, time: time, artwork: artwork)

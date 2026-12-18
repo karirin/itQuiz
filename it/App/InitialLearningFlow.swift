@@ -4,18 +4,22 @@ import Foundation
 struct InitialLearningFlow {
     enum Phase: Equatable {
         case welcome
-        case practice
+        case practice, guidedLesson
         case nameRegistration
         case spotlight
         case reminder
         case home
+        case departure
     }
 
     private(set) var phase: Phase
     private var phaseAfterNameRegistration: Phase = .home
+    private var phaseAfterDeparture: Phase = .home
 
-    init(hasSeenWelcome: Bool, hasPendingNameRegistration: Bool = false) {
-        phase = hasSeenWelcome ? (hasPendingNameRegistration ? .nameRegistration : .home) : .welcome
+    init(hasSeenWelcome: Bool, hasPendingNameRegistration: Bool = false, isFirstLaunchSession: Bool = true) {
+        phase = isFirstLaunchSession
+            ? (hasSeenWelcome ? (hasPendingNameRegistration ? .nameRegistration : .home) : .welcome)
+            : .home
     }
 
     var allowsHomePrompts: Bool { phase == .home }
@@ -25,14 +29,29 @@ struct InitialLearningFlow {
         phase = canOfferNameRegistration ? .nameRegistration : .home
     }
 
+    mutating func startGuidedLesson() {
+        guard phase == .welcome else { return }
+        phase = .guidedLesson
+    }
+
+    mutating func endGuidedLesson(completed: Bool) {
+        guard phase == .guidedLesson else { return }
+        phase = completed ? .reminder : .home
+    }
+
     mutating func startPractice() {
         guard phase == .welcome || phase == .home else { return }
         phase = .practice
     }
 
-    mutating func finishPractice(completed: Bool, canOfferReminder: Bool, canOfferSpotlight: Bool = false, canOfferNameRegistration: Bool = false) {
+    mutating func finishPractice(completed: Bool, canOfferReminder: Bool, canOfferSpotlight: Bool = false, canOfferNameRegistration: Bool = false, showsDeparture: Bool = false) {
         guard phase == .practice else { return }
-        let nextPhase: Phase = completed && canOfferSpotlight ? .spotlight : (completed && canOfferReminder ? .reminder : .home)
+        let destination: Phase = completed && canOfferSpotlight ? .spotlight : (completed && canOfferReminder ? .reminder : .home)
+        let nextPhase: Phase
+        if completed && showsDeparture {
+            phaseAfterDeparture = destination
+            nextPhase = .departure
+        } else { nextPhase = destination }
         if canOfferNameRegistration {
             phaseAfterNameRegistration = nextPhase
             phase = .nameRegistration
@@ -46,6 +65,11 @@ struct InitialLearningFlow {
         phase = phaseAfterNameRegistration
     }
 
+    mutating func finishDeparture() {
+        guard phase == .departure else { return }
+        phase = phaseAfterDeparture
+    }
+
     mutating func resumeSpotlight() {
         guard phase == .home else { return }
         phase = .spotlight
@@ -56,9 +80,9 @@ struct InitialLearningFlow {
         phase = canOfferReminder ? .reminder : .home
     }
 
-    mutating func finishReminder() {
+    mutating func finishReminder(offerName: Bool = false) {
         guard phase == .reminder else { return }
-        phase = .home
+        phase = offerName ? .nameRegistration : .home
     }
 }
 
@@ -94,9 +118,15 @@ struct InitialLearningPlan: Codable, Equatable {
     let completedAt: Date
     let incorrectCount: Int
     var incorrectTopics: [String]? = nil
+    var isOpeningLesson: Bool? = nil
 
     var nextLearningTitle: String {
         incorrectCount > 0 ? "今日の問題を、もう一度" : "ITパスポートの新しい3問"
+    }
+
+    var nextLearningTask: String {
+        if isOpeningLesson == true { return "レッスン2　コンピュータの基本機能" }
+        return incorrectCount > 0 ? "間違えた\(incorrectCount)問を復習" : nextLearningTitle
     }
 
     var nextLearningMessage: String {
@@ -110,6 +140,52 @@ struct InitialLearningPlan: Codable, Equatable {
               let date = calendar.date(bySettingHour: min(max(hour, 6), 23), minute: 0, second: 0, of: nextDay),
               date > now else { return nil }
         return date
+    }
+}
+
+/// 初回3問を初めて解くインストールが対象。分母に入るのは結果画面が実際に表示された時点。
+enum InitialResultVariant: String {
+    case control, plan
+
+    var exposureEvent: String { "day2_v1_\(rawValue)_view" }
+    var completionEvent: String { "day2_v1_\(rawValue)_complete" }
+}
+
+@MainActor
+struct InitialResultExperiment {
+    private let defaults: UserDefaults
+    private let variantKey = "initialResult.v1.variant"
+    private let exposureKey = "initialResult.v1.firstExposure"
+    private let completionKey = "initialResult.v1.nextDayCompleted"
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    var variant: InitialResultVariant? {
+        defaults.string(forKey: variantKey).flatMap(InitialResultVariant.init(rawValue:))
+    }
+
+    func prepare(hasCompletedDiagnostic: Bool) {
+        guard !hasCompletedDiagnostic, variant == nil else { return }
+        let assignment: InitialResultVariant = Bool.random() ? .control : .plan
+        defaults.set(assignment.rawValue, forKey: variantKey)
+    }
+
+    func recordExposure(at date: Date = Date()) -> String? {
+        guard let variant, defaults.object(forKey: exposureKey) == nil else { return nil }
+        defaults.set(date, forKey: exposureKey)
+        return variant.exposureEvent
+    }
+
+    func recordLearningCompletion(at date: Date = Date()) -> String? {
+        guard let variant, let exposure = defaults.object(forKey: exposureKey) as? Date,
+              !defaults.bool(forKey: completionKey) else { return nil }
+        // 本番GA4プロパティと同じ日本時間の翌暦日。端末の時差や24時間以内で判定しない。
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: exposure),
+              calendar.isDate(date, inSameDayAs: tomorrow) else { return nil }
+        defaults.set(true, forKey: completionKey)
+        return variant.completionEvent
     }
 }
 
@@ -184,5 +260,32 @@ struct NameRegistrationSaveState {
 
     mutating func invalidate() {
         self = Self()
+    }
+}
+
+/// 初回セッションを起動記録の更新前に確定する。学習・アカウントの完了状態とは分ける。
+enum InitialTutorialLaunchGate {
+#if DEBUG
+    static let previewLesson = ProcessInfo.processInfo.arguments.contains("-PreviewOpeningLesson")
+#else
+    static let previewLesson = false
+#endif
+    static let launchKey = "onboarding.initialLaunchSession.v2"
+    static let legacyLaunchKeys: [String] = ["hasLaunchedBefore", "hasCompletedFirstLaunch", "hasSeenTutorial", "questParity.hasCompletedLaunch", "didConsumeInitialTutorialLaunchSession", "hasOptedOutOfIntroTutorial", "growth.analytics.initialDiagnosticCompleted", "onboarding.hasCompletedLearningTour"]
+    static let legacyRecordKeys: [String] = []
+    static let isFirstLaunchSession = beginLaunch()
+
+    @discardableResult
+    static func beginLaunch(defaults: UserDefaults = .standard) -> Bool {
+        let returning = defaults.bool(forKey: launchKey)
+            || legacyLaunchKeys.contains { defaults.bool(forKey: $0) }
+            || legacyRecordKeys.contains { defaults.object(forKey: $0) != nil }
+        defaults.set(true, forKey: launchKey)
+        if returning {
+            defaults.set(true, forKey: "hasSeenTutorial")
+            defaults.set(false, forKey: "onboarding.needsNameRegistration")
+        }
+        // 途中終了後も自動では再表示しない。学習記録や手動の開始導線は残す。
+        return !returning
     }
 }

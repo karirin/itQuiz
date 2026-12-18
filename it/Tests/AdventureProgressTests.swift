@@ -401,7 +401,7 @@ enum AdventureProgressTests {
         check(grown.arrive(at: 1) && grown.arrive(at: 2) && grown.collectTreasure(), "Growth fixture should own a potion")
         check(grown.arrive(at: 21) && grown.arrive(at: 22) && grown.startBattle(questions: [question]),
               "Growth fixture should start at the vine slime")
-        check(grown.battle?.maximumEnemyHP == 180 && grown.battle?.attack == 35, "New encounters should snapshot the stronger enemy")
+        check(grown.battle?.maximumEnemyHP == 200 && grown.battle?.attack == 35, "New encounters should snapshot the stronger enemy")
         check(grown.answer(1) == false && grown.hp == 193 && grown.battle?.otomo?.activation?.prevented == 18,
               "The encounter's 35 damage should be reduced once by Necky's skill")
         let originalGrowth = grown.battle?.otomoGrowth
@@ -411,7 +411,7 @@ enum AdventureProgressTests {
               "Companion changes cannot alter a battle already in progress")
         var grownResume = try JSONDecoder().decode(AdventureProgress.self, from: JSONEncoder().encode(grown))
         check(grownResume.isValid && grownResume == grown, "HP above 100 and frozen combat stats must remain saveable")
-        check(grownResume.advanceBattle() == .question && grownResume.answer(0) == true && grownResume.battle?.enemyHP == 122,
+        check(grownResume.advanceBattle() == .question && grownResume.answer(0) == true && grownResume.battle?.enemyHP == 142,
               "Resuming a battle must keep the original player attack")
         check(grownResume.battle?.otomoGrowth?.id == originalGrowth?.id && grownResume.battle?.otomoGrowth?.award?.experience == 15,
               "A resumed encounter keeps its reward ID and adds XP for each accepted answer")
@@ -436,7 +436,7 @@ enum AdventureProgressTests {
         legacyJSON.removeValue(forKey: "playerStats")
         legacyJSON["hp"] = 100
         var legacyBattle = legacyJSON["battle"] as! [String: Any]
-        for key in ["enemyMaximumHP", "enemyAttack", "playerAttackForReaction", "selectedAnswer", "otomo", "otomoGrowth"] {
+        for key in ["enemyMaximumHP", "enemyAttack", "playerAttackForReaction", "selectedAnswer", "otomo", "otomoGrowth", "levelStats"] {
             legacyBattle.removeValue(forKey: key)
         }
         legacyBattle["enemyHP"] = 60

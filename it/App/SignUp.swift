@@ -31,6 +31,7 @@ struct SignUp: View {
                         Spacer()
                         ZStack(alignment: .trailing) {
                 TextField("名前", text: $userName)
+                    .privateReplayInput()
                         .onChange(of: userName) { newValue in
                             if newValue.count > 20 {
                                 userName = String(newValue.prefix(20))

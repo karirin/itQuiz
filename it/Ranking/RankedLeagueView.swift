@@ -14,7 +14,11 @@ private struct RankedLeagueScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var auth = AuthManager.shared
+    @ObservedObject private var appState = AppState.shared
+    @ObservedObject private var connectivity = ConnectivityMonitor.shared
+    @StateObject private var interstitial = Interstitial()
     @State private var lobby: LeagueLobby?
+    @State private var lobbyRefreshID = 0
     @State private var run: LeagueQuizRun?
     @State private var error: String?
     @State private var isWorking = false
@@ -26,14 +30,22 @@ private struct RankedLeagueScreen: View {
     @State private var rankingBeforeBattle: LeagueLeaderboard.PersonalStanding?
     @State private var showCancel = false
     @State private var searchPhase: LeagueSearchPhase?
+    @State private var needsForfeit = false
+    @State private var isFinishingBattle = false
     /// 対戦直後の結果だけ効果音や紙吹雪で祝い、ロビーから見返したときは静かに表示する。
     @State private var celebratesResult = false
+    @State private var pendingDefenseReport: LeagueDefenseReport?
+    @State private var presentedDefenseReport: LeagueDefenseReport?
+    @State private var deferredDefenseReportID: String?
 
     private let service = RankedLeagueService()
+    private let adPresenter = AdViewControllerRepresentable()
 
     var body: some View {
         Group {
-            if let battle, let result = battle.result, showingResult {
+            if needsForfeit {
+                forfeitContent
+            } else if let battle, let result = battle.result, showingResult {
                 LeagueResultScreen(
                     battle: battle, result: result, rankingBeforeBattle: rankingBeforeBattle, loadRanking: loadLatestLeaderboard,
                     celebrates: celebratesResult, isWorking: isWorking,
@@ -41,15 +53,20 @@ private struct RankedLeagueScreen: View {
                         showingResult = false
                         Task { await begin() }
                     },
-                    home: closeBattle
+                    backToLobby: closeBattle
                 )
                 .id(battle.id)
             } else if let battle, showingBattle {
                 LeagueBattleExercise(
                     battle: battle, isWorking: isWorking, error: error,
-                    answer: answer, goBack: closeBattle, forfeit: { showCancel = true }, finish: showBattleResult
+                    answer: answer, useSkill: useSkill, goBack: closeBattle,
+                    forfeit: { showCancel = true }, finish: showBattleResult
                 )
                 .id(battle.id)
+                .allowsHitTesting(!isFinishingBattle)
+                .accessibilityHidden(isFinishingBattle)
+            } else if lobby == nil && (isWorking || error == nil) {
+                LeagueArenaLoadingView()
             } else {
                 VStack(spacing: 0) {
                     header
@@ -90,20 +107,75 @@ private struct RankedLeagueScreen: View {
             }
         }
         .foregroundStyle(.white)
+        .background(adPresenter)
         .background(LeagueLobbyPalette.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        .task { await refresh() }
-        .task(id: scenePhase) {
-            guard scenePhase == .active, lobby != nil else { return }
-            await refresh()
+        .questScreen(showingResult ? .leagueResult : (showingBattle ? .leagueBattle : .league))
+        .accessibilityHidden(hidesBattleInAppSwitcher)
+        .overlay {
+            if hidesBattleInAppSwitcher { LeagueLobbyPalette.background.ignoresSafeArea() }
         }
+        .task(id: lobbyRefreshID) { await refresh() }
+        .fullScreenCover(item: $presentedDefenseReport) { report in
+            LeagueDefenseNotice(report: report, acknowledge: {
+                report.markRead()
+                pendingDefenseReport = nil
+                presentedDefenseReport = nil
+            }, later: {
+                deferredDefenseReportID = report.id
+                presentedDefenseReport = nil
+            })
+        }
+        .onChange(of: canPreloadBattleAd) { canPreload in
+            if canPreload { interstitial.preloadBattleAd() }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background {
+                deferredDefenseReportID = nil
+                forfeitBattle()
+            } else if phase == .active {
+                Task {
+                    if needsForfeit { await settleForfeit() }
+                    else { await refresh() }
+                }
+            }
+        }
+        .onDisappear { forfeitBattle() }
         .alert("対戦を終了しますか？", isPresented: $showCancel) {
             Button("対戦をやめる", role: .destructive) { forfeitBattle() }
-            Button("戻る", role: .cancel) {}
+            Button("対戦に戻る", role: .cancel) {}
         } message: {
             Text("途中離脱すると敗北となり、最大10 LP減ります。")
         }
+    }
+
+    private var hidesBattleInAppSwitcher: Bool {
+        scenePhase != .active && (showingBattle || searchPhase != nil)
+    }
+
+    private var canPreloadBattleAd: Bool {
+        showingBattle && battle?.status == .active && appState.shouldShowAds && connectivity.isConnected
+    }
+
+    private var forfeitContent: some View {
+        VStack(spacing: 16) {
+            if isWorking || error == nil {
+                ProgressView("途中離脱の結果を確認中…")
+                    .tint(LeagueLobbyPalette.gold)
+            } else if let error {
+                Text(error)
+                    .leagueFont(14)
+                Button("再読み込み") { Task { await settleForfeit() } }
+                    .buttonStyle(LeagueGoldButtonStyle())
+                Button("ホームに戻る") { dismiss() }
+                    .frame(minHeight: 44)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(20)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var header: some View {
@@ -117,7 +189,7 @@ private struct RankedLeagueScreen: View {
                     .background(LeagueLobbyPalette.surface, in: Circle())
             }
             .buttonStyle(.plain)
-            .disabled(isWorking)
+            .disabled(searchPhase != nil)
             .opacity(searchPhase == nil ? 1 : 0)
             .accessibilityHidden(searchPhase != nil)
             .accessibilityLabel("ホームに戻る")
@@ -147,6 +219,24 @@ private struct RankedLeagueScreen: View {
 
             LeagueHomeRankingCard(load: loadLatestLeaderboard)
                 .id(lobby.latest?.id)
+            if let report = pendingDefenseReport, report.isUnread() {
+                Button {
+                    presentedDefenseReport = report
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "shield.checkered")
+                        Text("未確認の防衛結果 \(report.rows.count)件")
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                    }
+                    .leagueFont(14, weight: .bold)
+                    .foregroundStyle(LeagueLobbyPalette.gold)
+                    .padding(14)
+                    .background(LeagueLobbyPalette.surface, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("leagueDefense.unread")
+            }
             NavigationLink {
                 LeagueHistoryScreen(load: service.history)
             } label: {
@@ -160,6 +250,11 @@ private struct RankedLeagueScreen: View {
                 } label: {
                     VStack(spacing: 8) {
                         LeagueResultCard(result: result, opponent: battle.opponent.profile, defense: false, usesLearningScore: false)
+                        if battle.forfeited {
+                            Text("途中離脱により敗北しました")
+                                .leagueFont(13)
+                                .foregroundStyle(LeagueLobbyPalette.secondary)
+                        }
                         Label("前回の対戦結果", systemImage: "chevron.right")
                             .leagueFont(14, weight: .bold)
                             .foregroundStyle(LeagueLobbyPalette.goldText)
@@ -176,11 +271,7 @@ private struct RankedLeagueScreen: View {
                 }
             }
 
-        } else if isWorking || error == nil {
-            ProgressView("読み込み中…")
-                .tint(LeagueLobbyPalette.gold)
-                .padding(20)
-        } else {
+        } else if error != nil {
             Button("再読み込み") { Task { await refresh() } }
                 .buttonStyle(LeagueGoldButtonStyle())
         }
@@ -190,17 +281,8 @@ private struct RankedLeagueScreen: View {
         battleStandings ?? lobby.standings
     }
 
-    private func loadLeaderboard() async throws -> LeagueLeaderboard {
-#if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-LeagueLeaderboardDevicePreview") {
-            return leagueLeaderboardPreview
-        }
-#endif
-        return try await service.leaderboard()
-    }
-
     private func loadLatestLeaderboard() async throws -> LeagueLeaderboard {
-        let leaderboard = try await loadLeaderboard()
+        let leaderboard = try await fetchLeagueLeaderboard()
         try Task.checkCancellation()
         lobbyRanking = leaderboard.personal
         return leaderboard
@@ -208,12 +290,8 @@ private struct RankedLeagueScreen: View {
 
     @ViewBuilder
     private func primaryAction(hasCompanion: Bool) -> some View {
-        if battle?.status == .active {
-            Button("対戦を続ける") { showingBattle = true }
-                .buttonStyle(LeagueGoldButtonStyle())
-                .disabled(isWorking)
-        } else if hasCompanion {
-            Text("実際のプレイヤーのおともと対戦します")
+        if hasCompanion {
+            Text("対戦中にアプリを離れると敗北になります")
                 .leagueFont(13)
                 .foregroundStyle(LeagueLobbyPalette.secondary)
             Button {
@@ -232,29 +310,67 @@ private struct RankedLeagueScreen: View {
     }
 
     private func refresh() async {
+        guard scenePhase == .active, !showingBattle, !showingResult, !needsForfeit else { return }
         await perform {
-            let updated = try await service.lobby()
-            try Task.checkCancellation()
-            lobby = updated
-            run = updated.run
-            battleStandings = nil
-            battle = updated.battle
+            try await loadLobby()
+        }
+        await loadDefenseReport()
+    }
+
+    private func loadDefenseReport() async {
+        guard scenePhase == .active, !showingBattle, !showingResult, !needsForfeit,
+              presentedDefenseReport == nil, let userID = auth.currentUserId else { return }
+        do {
+            let report = try await LeagueDefenseReport.load(for: userID, loadPage: service.history)
+            guard !Task.isCancelled, auth.currentUserId == userID else { return }
+            pendingDefenseReport = report
+            if let report, report.id != deferredDefenseReportID,
+               scenePhase == .active, !showingBattle, !showingResult, !needsForfeit {
+                presentedDefenseReport = report
+            }
+        } catch {
+            // The existing history remains available; retry the report on the next lobby refresh.
+        }
+    }
+
+    private func loadLobby() async throws {
+        let userId = auth.currentUserId
+        let updated = try await service.lobby()
+        try Task.checkCancellation()
+        guard let userId, auth.currentUserId == userId else { return }
+        lobby = updated
+        run = updated.run
+        battleStandings = nil
+        battle = updated.battle
+        if let battle = updated.battle, let latest = updated.latest, latest.id == battle.id {
+            recordMissionResult(battle, userId: userId, finishedAt: min(latest.finishedAt, Date()))
         }
     }
 
     private func begin() async {
+        guard scenePhase == .active, !isWorking, !needsForfeit, !showingBattle else { return }
+        var receivedStart = false
         await perform {
             searchPhase = .searching
             defer { searchPhase = nil }
             let started = try await service.begin(requestID: UUID())
+            receivedStart = true
             if battle?.id != started.battle.id {
                 rankingBeforeBattle = started.battle.turn == 1 && lobbyRanking?.lp == started.standings.lp ? lobbyRanking : nil
             }
             updateBattle(started)
-            guard started.battle.status == .active else { return }
+            guard !needsForfeit else { return }
+            guard started.battle.status == .active else {
+                showBattleResult()
+                return
+            }
             searchPhase = .matched
             if !reduceMotion { try await Task.sleep(for: .milliseconds(950)) }
-            showingBattle = true
+            if !needsForfeit { showingBattle = true }
+        }
+        if needsForfeit {
+            if !receivedStart { battle = nil }
+            await settleForfeit()
         }
     }
 
@@ -282,38 +398,97 @@ private struct RankedLeagueScreen: View {
         battleStandings = update.standings
     }
 
-    private func answer(_ battle: LeagueBattle, choice: Int) async -> LeagueBattle.Turn? {
-        var feedback: LeagueBattle.Turn?
-        await perform {
-            let update = try await service.answer(battle, choice: choice)
-            updateBattle(update)
-            if update.battle.turn == battle.turn + 1 {
-                feedback = update.battle.lastTurn
-            }
+    private func answer(_ battle: LeagueBattle, choice: Int) async -> LeagueBattle? {
+        let owner = auth.currentUserId
+        let updated = await playBattleAction { try await service.answer(battle, choice: choice) }
+        if let owner, owner == auth.currentUserId, let turn = updated?.lastTurn, turn.selected == choice {
+            let question = QuizQuestion(question: turn.prompt, choices: turn.choices, correctAnswerIndex: turn.correctAnswerIndex,
+                                        explanation: turn.explanation)
+            OtomoWeekExperiment.shared.recordAnswer(userID: owner, question: question, correct: turn.correct)
         }
-        return feedback
+        return updated
     }
 
+    private func useSkill(_ battle: LeagueBattle) async -> LeagueBattle? {
+        await playBattleAction { try await service.useSkill(battle) }
+    }
+
+    private func playBattleAction(_ action: () async throws -> LeagueBattleUpdate) async -> LeagueBattle? {
+        guard scenePhase == .active, !needsForfeit, let userId = auth.currentUserId else { return nil }
+        var updatedBattle: LeagueBattle?
+        await perform {
+            let update = try await action()
+            guard auth.currentUserId == userId else { return }
+            updateBattle(update)
+            recordMissionResult(update.battle, userId: userId, finishedAt: Date())
+            updatedBattle = update.battle
+        }
+        if needsForfeit {
+            await settleForfeit()
+            return nil
+        }
+        return updatedBattle
+    }
+
+    private func recordMissionResult(_ battle: LeagueBattle, userId: String, finishedAt: Date) {
+        guard !battle.forfeited, let result = battle.result else { return }
+        let types: [MissionType] = result.outcome == .won ? [.leagueBattle, .leagueWin] : [.leagueBattle]
+        MissionManager.shared.recordEvent("league-\(battle.id)", types: types, userId: userId, occurredAt: finishedAt)
+    }
+
+    @MainActor
     private func showBattleResult() {
-        guard battle?.result != nil, !showingResult else { return }
+        guard let battle, battle.result != nil, !showingResult, !isFinishingBattle else { return }
+        guard showingBattle, scenePhase == .active, !needsForfeit, !battle.forfeited,
+              battle.lastTurn != nil || battle.lastSkillTurn != nil else {
+            revealBattleResult()
+            return
+        }
+        isFinishingBattle = true
+        interstitial.presentAfterBattle(surface: "ranked_league", from: adPresenter.viewController) {
+            self.revealBattleResult()
+        }
+    }
+
+    private func revealBattleResult() {
         celebratesResult = true
         showingBattle = false
         showingResult = true
+        isFinishingBattle = false
     }
 
     private func closeBattle() {
+        if battle?.status == .active {
+            showCancel = true
+            return
+        }
         showingResult = false
         showingBattle = false
-        Task { await refresh() }
+        lobbyRefreshID += 1
     }
 
     private func forfeitBattle() {
-        guard let battle else { return }
-        Task {
-            await perform {
-                updateBattle(try await service.forfeit(battle))
-                showBattleResult()
+        guard !needsForfeit, searchPhase != nil || battle?.status == .active else { return }
+        needsForfeit = true
+        showCancel = false
+        showingBattle = false
+        Task { await settleForfeit() }
+    }
+
+    private func settleForfeit() async {
+        guard needsForfeit else { return }
+        await perform {
+            if let battle, battle.status == .active {
+                do {
+                    updateBattle(try await service.forfeit(battle))
+                } catch let failure as RankedLeagueService.Failure where failure.message == "MATCH_CHANGED" {
+                    try await loadLobby()
+                }
+            } else if battle?.result == nil {
+                try await loadLobby()
             }
+            showBattleResult()
+            needsForfeit = false
         }
     }
 
@@ -337,253 +512,348 @@ private struct LeagueBattleExercise: View {
     let battle: LeagueBattle
     let isWorking: Bool
     let error: String?
-    let answer: (LeagueBattle, Int) async -> LeagueBattle.Turn?
+    let answer: (LeagueBattle, Int) async -> LeagueBattle?
+    let useSkill: (LeagueBattle) async -> LeagueBattle?
     let goBack: () -> Void
     let forfeit: () -> Void
     let finish: () -> Void
 
     @ObservedObject private var auth = AuthManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
-    @State private var sendingAnswer = false
+    @State private var showingHelp = false
+    @State private var isExplanationOn = true
+    @State private var showingExplanationAlert = false
+    @State private var actionStart: LeagueBattle?
     @State private var feedback: LeagueBattle.Turn?
     @State private var lungeID: UUID?
     @State private var impact: QuizAttackImpact?
+    @State private var skillActivation: OtomoSkillActivation?
     @State private var showingExplanation = false
     @State private var answerAttempt = 0
 
-    private var busy: Bool { isWorking || sendingAnswer || feedback != nil }
-    private var questionIndex: Int { feedback == nil ? battle.turn : battle.turn - 1 }
+    private var busy: Bool { isWorking || actionStart != nil || feedback != nil }
+    private var questionIndex: Int { actionStart?.turn ?? battle.turn }
+    private var isShowingOverlay: Bool { showingSettings || showingHelp || showingExplanation }
+    private var canPlay: Bool {
+        !busy && !isShowingOverlay && scenePhase == .active && battle.status == .active
+    }
+    private var canActivateSkill: Bool {
+        canPlay && battle.skill?.canUseChargedAttack == true
+    }
+    private var showsExercise: Bool { busy || battle.status == .active }
+    private var displayedBattle: LeagueBattle {
+        if impact == nil, skillActivation == nil, let actionStart { return actionStart }
+        return battle
+    }
+    private var displayedSkillActivation: OtomoSkillActivation? {
+        skillActivation ?? (battle.turn == 1 && battle.lastSkillTurn == nil ? battle.skill?.activation : nil)
+    }
 
     var body: some View {
         ZStack {
             QuizBackgroundView(
                 imageName: LeagueRankArtwork.forRank(battle.startingRank).background.rawValue,
-                isMotionEnabled: !showingSettings && !showingExplanation, scalesToFill: true
+                isMotionEnabled: !isShowingOverlay
             )
-            GeometryReader { geometry in
-                let layout = QuizBattleLayoutMetrics(availableHeight: geometry.size.height, isPad: isIPad())
-                VStack(spacing: 8) {
-                    header
-
-                    if feedback != nil || sendingAnswer || battle.status == .active {
-                        exercise(metrics: layout)
-                    } else {
-                        Spacer()
-                        if battle.result != nil {
-                            ProgressView().tint(.white).accessibilityLabel("対戦結果を表示中")
-                        } else {
-                            Text("対戦の回答期限が過ぎました")
-                                .leagueFont(18, weight: .bold)
-                                .padding(14)
-                                .background(LeagueLobbyPalette.surface, in: RoundedRectangle(cornerRadius: 14))
-                        }
-                        Spacer()
-                        Button("リーグ戦ホームに戻る", action: goBack)
-                            .buttonStyle(LeagueGoldButtonStyle())
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
-                    }
+            Group {
+                if showsExercise {
+                    exercise
+                } else {
+                    finishedContent
                 }
-                .frame(maxWidth: 700)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .accessibilityHidden(showingExplanation)
-            .allowsHitTesting(!showingExplanation)
+            .accessibilityHidden(isShowingOverlay)
+            .allowsHitTesting(!isShowingOverlay)
 
-            if showingExplanation, let feedback {
-                Color.black.opacity(0.72).ignoresSafeArea()
+            if showingSettings {
+                settings
+            } else if showingExplanation, let feedback {
                 explanation(feedback)
             }
         }
         .onAppear {
             if battle.result != nil { finish() }
         }
-        .onChange(of: battle.status) { _ in
-            if battle.result != nil && !sendingAnswer && feedback == nil { finish() }
+        .onChange(of: showsExercise) { playing in
+            if !playing && battle.result != nil { finish() }
         }
-        .confirmationDialog("対戦メニュー", isPresented: $showingSettings, titleVisibility: .visible) {
-            Button(auth.userFlag == 0 ? "解説を非表示にする" : "解説を表示する") {
-                guard let userID = auth.currentUserId else { return }
-                auth.userFlag = auth.userFlag == 0 ? 1 : 0
-                auth.updateUserFlag(userId: userID, userFlag: auth.userFlag)
-            }
-            Button("リーグ戦ホームに戻る", action: goBack)
-            Button("対戦をやめる", role: .destructive, action: forfeit)
+        .alert("リーグ戦の遊び方", isPresented: $showingHelp) {
+            Button("クイズに戻る", role: .cancel) {}
+        } message: {
+            Text(helpMessage)
         }
     }
 
-    private var header: some View {
-        HStack {
-            Button {
-                generateHapticFeedback()
-                AudioManager.shared.playSound()
-                showingSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color("fontGray"))
-                    .frame(width: 52, height: 52)
-                    .background(.white, in: Circle())
-                    .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("対戦メニュー")
-            .disabled(busy || battle.status != .active)
+    private var helpMessage: String {
+        let rules = "正解すると相手を攻撃し、誤答すると反撃を受けます。先にHPが0になった側が負けです。対戦中にアプリを離れたり、対戦をやめたりすると途中離脱になります。"
+        guard let skill = battle.skill?.name else { return rules }
+        let details = skill.details
+        return """
+        \(rules)
+
+        \(battle.player.avatarName)のスキル「\(details.title)」
+        \(details.description)
+        追撃スキルが溜まったら、回答前にHPバー右端の「発動」をタップします。回復やダメージ軽減などは条件を満たすと自動で発動します。
+        """
+    }
+
+    private var finishedContent: some View {
+        VStack(spacing: 8) {
+            header
             Spacer()
+            if battle.result != nil {
+                ProgressView().tint(.white).accessibilityLabel("対戦結果を表示中")
+            } else {
+                Text("対戦の回答期限が過ぎました")
+                    .leagueFont(18, weight: .bold)
+                    .padding(14)
+                    .background(LeagueLobbyPalette.surface, in: RoundedRectangle(cornerRadius: 14))
+            }
+            Spacer()
+            Button("リーグ戦ホームに戻る", action: goBack)
+                .buttonStyle(LeagueGoldButtonStyle())
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+        }
+        .frame(maxWidth: 700)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var settings: some View {
+        ZStack {
+            Color.black.opacity(0.7).ignoresSafeArea()
+            ModalView(
+                isSoundOn: $isExplanationOn, isPresented: $showingSettings,
+                isPresenting: .constant(true), audioManager: AudioManager.shared,
+                showHomeModal: $showingSettings, tutorialNum: .constant(0),
+                pauseTimer: {}, resumeTimer: {}, userFlag: $auth.userFlag,
+                exitTitle: "対戦をやめる", exitIcon: "flag.fill",
+                onExit: {
+                    showingSettings = false
+                    forfeit()
+                },
+                onHelp: { showingHelp = true }, isPauseMenu: false
+            )
+        }
+        .fontWeight(.bold)
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private var header: some View {
+        PracticeBattleHeader(menuLabel: "対戦メニュー", isMenuDisabled: busy || battle.status != .active) {
+            generateHapticFeedback()
+            AudioManager.shared.playSound()
+            showingSettings = true
+        } status: {
+            if showsExercise {
+                let hp = displayedBattle.opponentHP
+                PracticeEnemyHealthPanel(hp: hp, maximum: battle.opponent.maxHP,
+                                         title: battle.opponent.name, accessibilityLabel: "\(battle.opponent.name)のHP")
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: hp)
+            } else {
+                Spacer()
+            }
             if isWorking {
                 ProgressView().tint(.white).accessibilityLabel("通信中")
             }
         }
-        .padding(.horizontal, 16)
     }
 
-    private func exercise(metrics: QuizBattleLayoutMetrics) -> some View {
-        let choices = feedback?.choices ?? battle.question?.choices ?? []
-        return VStack(spacing: 8) {
-            QuizBattleReadingScrollView(metrics: metrics, questionIndex: questionIndex) {
-                QuestionCardView(
-                    question: feedback?.prompt ?? battle.question?.prompt ?? "",
-                    selectedAnswerIndex: feedback?.selected, correctAnswerIndex: feedback?.correctAnswerIndex,
-                    maximumHeight: .infinity
-                )
-                .padding(.horizontal, 16)
-                .layoutValue(key: QuizReadingRoleKey.self, value: .question)
-
-                QuizReadingMonsterView(maximumSize: metrics.monsterSize) { size in
-                    companion(battle.opponent, size: size, attacking: feedback?.correct == false, takingHit: feedback?.correct == true)
-                        .accessibilityLabel("相手のおとも、\(battle.opponent.avatarName)")
-                }
-                health
+    private var exercise: some View {
+        GeometryReader { geometry in
+            let metrics = QuizBattleLayoutMetrics(availableHeight: geometry.size.height, isPad: isIPad())
+            let stageHeight = metrics.passportStageHeight(topInset: geometry.safeAreaInsets.top,
+                                                          bottomInset: geometry.safeAreaInsets.bottom)
+            QuizBattleScrollView(questionIndex: questionIndex) {
+                PracticeBattleLayout(metrics: metrics, groundedStageHeight: stageHeight, keepsGroundedStage: true) {
+                    header
+                    PracticeBattleStage(isGrounded: true) { size in
+                        opponent(size: size)
+                    }
+                    QuestionCardView(
+                        question: feedback?.prompt ?? (actionStart ?? battle).question?.prompt ?? "",
+                        selectedAnswerIndex: feedback?.selected, correctAnswerIndex: feedback?.correctAnswerIndex,
+                        maximumHeight: .infinity
+                    )
+                    .overlay(alignment: .top) {
+                        if let deadline = (actionStart ?? battle).expiresAtMillis {
+                            VStack(spacing: 0) {
+                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                                    let remaining = max(0, Int(ceil(deadline / 1_000 - context.date.timeIntervalSince1970)))
+                                    PracticeQuestionTimer(remainingSeconds: remaining, totalSeconds: 15 * 60)
+                                }
+                                .frame(height: 5)
+                                Spacer(minLength: 0)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .allowsHitTesting(false)
+                        }
+                    }
                     .padding(.horizontal, 16)
+                    playerStatus
+                        .zIndex(1)
+                    answers
+                }
             }
+        }
+    }
 
+    private var playerStatus: some View {
+        let hp = displayedBattle.playerHP
+        let skill = displayedBattle.skill
+        return VStack(spacing: 8) {
+            PracticeAllyHealthPanel(hp: hp, maximum: battle.player.maxHP, shield: skill?.shield ?? 0) {
+                OtomoBattlePortrait(
+                    name: battle.player.avatarName, skill: skill?.name, progress: skill?.attackGaugeProgress,
+                    isReady: skill?.canUseChargedAttack == true, allowsActivation: canActivateSkill,
+                    onActivate: activateSkill, joinsHealthTrack: true, isMotionEnabled: !isShowingOverlay
+                )
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: hp)
+            .overlay {
+                OtomoSkillOverlay(activation: displayedSkillActivation, placement: .player,
+                                  isEnabled: !isShowingOverlay)
+            }
+            .overlay {
+                if let impact, feedback?.correct == false {
+                    QuizPlayerDamageEffectView(sequence: questionIndex, damage: impact.damage,
+                                               isMotionEnabled: !isShowingOverlay)
+                        .offset(y: 15)
+                }
+            }
             if let error {
                 Label(error, systemImage: "exclamationmark.circle")
                     .leagueFont(13)
                     .padding(10)
                     .background(LeagueLobbyPalette.surface, in: RoundedRectangle(cornerRadius: 10))
-                    .padding(.horizontal, 16)
             }
-
-            QuizAnswerScrollView(questionIndex: questionIndex) {
-                AnswerSelectionView(choices: choices, correctAnswerIndex: feedback?.correctAnswerIndex, canSelect: { _ in !busy }) { choice in
-                    let current = battle
-                    sendingAnswer = true
-                    Task { await resolveAnswer(current, choice: choice) }
-                }
-                .id(questionIndex)
-                .id(answerAttempt)
-                .disabled(busy)
-            }
-            .frame(height: metrics.answerHeight)
-            .padding(.bottom, 8)
-            .accessibilityIdentifier("league.battle.answers")
         }
+        .padding(.horizontal, 16)
     }
 
-    private var health: some View {
-        VStack(spacing: 6) {
-            hpBar(
-                battle.opponentHP + (impact == nil ? feedback?.dealt ?? 0 : 0),
-                maximum: battle.opponent.maxHP, color: "hpMonsterColor", label: "相手のHP"
-            )
-            HStack(spacing: 8) {
-                companion(battle.player, size: 30, attacking: feedback?.correct == true, takingHit: feedback?.correct == false)
-                    .frame(width: 30, height: 30)
-                    .accessibilityHidden(true)
-                hpBar(
-                    battle.playerHP + (impact == nil ? feedback?.received ?? 0 : 0),
-                    maximum: battle.player.maxHP, color: "hpUserColor", label: "自分のHP"
-                )
-            }
+    private var answers: some View {
+        let choices = feedback?.choices ?? (actionStart ?? battle).question?.choices ?? []
+        return AnswerSelectionView(choices: choices, correctAnswerIndex: feedback?.correctAnswerIndex,
+                                   canSelect: { _ in canPlay }) { choice in
+            guard canPlay else { return }
+            let current = battle
+            actionStart = current
+            Task { await resolveAnswer(current, choice: choice) }
         }
-    }
-
-    private func hpBar(_ hp: Int, maximum: Int, color: String, label: String) -> some View {
-        HStack(spacing: 8) {
-            ProgressBar3(value: Double(hp), maxValue: Double(maximum), color: Color(color))
-                .frame(height: 20)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: hp)
-            Text("\(hp)/\(maximum)")
-                .font(.subheadline.monospacedDigit())
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(.black.opacity(0.55), in: Capsule())
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue("\(hp) / \(maximum)")
+        .id(questionIndex)
+        .id(answerAttempt)
+        .disabled(!canPlay)
+        .accessibilityIdentifier("league.battle.answers")
     }
 
     @ViewBuilder
-    private func companion(_ player: LeagueBattle.Combatant, size: CGFloat, attacking: Bool, takingHit: Bool) -> some View {
-        let image = OtomoArtwork.imageName(for: player.avatarName)
-        if UIImage(named: image) != nil {
-            QuizMonsterImpactView(
-                imageName: image, width: size, impact: takingHit ? impact : nil,
-                isIdleEnabled: feedback == nil && battle.status == .active,
-                motionStyle: .learningStyle(for: image), allowsHopping: size > 30,
-                lungeID: attacking ? lungeID : nil,
-                isMotionEnabled: !showingSettings && !showingExplanation, usesPoseArtwork: true,
-                showsImpactArtwork: size > 30
-            )
-        } else {
-            LeagueOtomoImage(name: player.avatarName).frame(width: size, height: size)
+    private func opponent(size: CGFloat) -> some View {
+        let name = battle.opponent.avatarName
+        let image = OtomoArtwork.imageName(for: name)
+        PracticeGroundedMonsterStage(imageName: image, size: size, showsShadow: displayedBattle.opponentHP > 0,
+                                     measuresFooting: true) {
+            if UIImage(named: image) != nil {
+                QuizMonsterImpactView(
+                    imageName: image, width: size, impact: feedback?.correct == true ? impact : nil,
+                    isIdleEnabled: !busy && battle.status == .active,
+                    motionStyle: .learningStyle(for: image), allowsHopping: true,
+                    lungeID: lungeID, isMotionEnabled: !isShowingOverlay, usesPoseArtwork: true
+                )
+            } else {
+                LeagueOtomoImage(name: name).frame(width: size, height: size)
+            }
+        }
+        .accessibilityLabel("\(battle.opponent.name)のおとも、\(name)")
+        .overlay {
+            OtomoSkillOverlay(activation: displayedSkillActivation, placement: .enemy,
+                              isEnabled: !isShowingOverlay)
         }
     }
 
     private func explanation(_ feedback: LeagueBattle.Turn) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(feedback.correct ? "正解" : "不正解").leagueFont(22, weight: .heavy)
-                    Text(feedback.prompt).leagueFont(16, weight: .bold)
-                    if feedback.choices.indices.contains(feedback.correctAnswerIndex) {
-                        Text("正解　\(feedback.choices[feedback.correctAnswerIndex])")
-                            .leagueFont(15, weight: .bold)
-                            .foregroundStyle(LeagueLobbyPalette.goldText)
-                    }
-                    Text(feedback.explanation).leagueFont(15)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 300)
-
-            Button(battle.status == .active ? "次の問題へ" : "対戦結果を見る", action: clearFeedback)
-                .buttonStyle(LeagueGoldButtonStyle())
+        func choice(at index: Int) -> String {
+            feedback.choices.indices.contains(index) ? feedback.choices[index] : ""
         }
-        .padding(20)
-        .background(LeagueLobbyPalette.surface, in: RoundedRectangle(cornerRadius: 22))
-        .padding(20)
-        .frame(maxWidth: 600)
+
+        return ZStack {
+            Color.black.opacity(0.7).ignoresSafeArea()
+            ModalExplanationView(
+                isPresented: $showingExplanation, selectedAnswerIndex: .constant(feedback.selected),
+                showAlert: .constant(false), audioManager: AudioManager.shared,
+                question: feedback.prompt,
+                userAnswer: choice(at: feedback.selected), correctAnswer: choice(at: feedback.correctAnswerIndex),
+                explanation: feedback.explanation,
+                currentQuizIndex: .constant(questionIndex), userFlag: $auth.userFlag,
+                pauseTimer: {}, startTimer: {},
+                continueTitle: battle.status == .active ? "次の問題へ" : "対戦結果を見る",
+                onContinue: clearFeedback,
+                onHideExplanation: { showingExplanationAlert = true },
+                isCorrect: feedback.correct
+            )
+        }
+        .fontWeight(.bold)
         .accessibilityAddTraits(.isModal)
+        .alert("解説を非表示にしました", isPresented: $showingExplanationAlert) {
+            Button("OK", action: clearFeedback)
+        } message: {
+            Text("設定画面で切り替えることができます。")
+        }
     }
 
     @MainActor
     private func resolveAnswer(_ current: LeagueBattle, choice: Int) async {
-        defer {
-            sendingAnswer = false
-            if battle.result != nil && feedback == nil { finish() }
-        }
-        guard let turn = await answer(current, choice) else {
+        guard let updated = await answer(current, choice), scenePhase == .active, updated.turn == current.turn + 1,
+              let turn = updated.lastTurn else {
             answerAttempt += 1
+            clearFeedback()
             return
         }
         feedback = turn
-        lungeID = UUID()
+        if !turn.correct { lungeID = UUID() }
         if turn.correct { AudioManager.shared.playCorrectSound() }
         else { AudioManager.shared.playUnCorrectSound() }
 
         if !reduceMotion { try? await Task.sleep(for: .seconds(QuizMonsterLungeTiming.impactDelay)) }
+        guard scenePhase == .active else {
+            clearFeedback()
+            return
+        }
         impact = QuizAttackImpact(damage: turn.correct ? turn.dealt : turn.received,
                                   isBoosted: false, sequence: current.turn)
-        if turn.correct { AudioManager.shared.playAttackSound() }
-        else { AudioManager.shared.playMonsterAttackSound() }
+        skillActivation = updated.skill?.activation
+        if turn.correct {
+            impact?.playHaptic()
+            AudioManager.shared.playAttackSound()
+        } else {
+            AudioManager.shared.playMonsterAttackSound()
+        }
 
-        if !reduceMotion { try? await Task.sleep(for: .milliseconds(700)) }
+        if !reduceMotion || skillActivation != nil {
+            let defeatedOpponent = updated.status == .won && skillActivation == nil
+            let impactDuration: Duration = defeatedOpponent ? .milliseconds(300)
+                : (skillActivation == nil ? .milliseconds(700) : .milliseconds(1000))
+            try? await Task.sleep(for: impactDuration)
+        }
         if auth.userFlag == 0 { showingExplanation = true }
         else { clearFeedback() }
+    }
+
+    private func activateSkill() {
+        guard canActivateSkill else { return }
+        let current = battle
+        actionStart = current
+        generateHapticFeedback()
+        Task {
+            defer { clearFeedback() }
+            guard let updated = await useSkill(current), scenePhase == .active,
+                  updated.lastSkillTurn == current.turn,
+                  let activation = updated.skill?.activation else { return }
+            skillActivation = activation
+            AudioManager.shared.playAttackSound()
+            try? await Task.sleep(for: .milliseconds(1000))
+        }
     }
 
     private func clearFeedback() {
@@ -591,8 +861,8 @@ private struct LeagueBattleExercise: View {
         feedback = nil
         lungeID = nil
         impact = nil
-        answerAttempt += 1
-        if battle.result != nil { finish() }
+        skillActivation = nil
+        actionStart = nil
     }
 }
 
@@ -652,16 +922,16 @@ private struct LeagueResultCard: View {
                 .leagueFont(23, weight: .heavy)
             LeagueOpponentLabel(profile: opponent)
             if let correct = result.correct, let opponentCorrect = result.opponentCorrect {
-                Text("あなた \(correct) 対 \(opponentCorrect) 相手")
+                Text("あなた \(correct) 対 \(opponentCorrect) \(opponent.name)")
                     .leagueFont(14)
                     .foregroundStyle(LeagueLobbyPalette.secondary)
             } else if let hp = result.remainingHP, let opponentHP = result.opponentRemainingHP {
-                Text("残りHP　あなた \(hp) ／ 相手 \(opponentHP)")
+                Text("残りHP　あなた \(hp) ／ \(opponent.name) \(opponentHP)")
                     .leagueFont(14)
                     .foregroundStyle(LeagueLobbyPalette.secondary)
             }
             if usesLearningScore {
-                Text(defense ? "あなたのスコアは学習時の正答率から換算" : "相手のスコアは学習時の正答率から換算")
+                Text(defense ? "あなたのスコアは学習時の正答率から換算" : "\(opponent.name)のスコアは学習時の正答率から換算")
                     .leagueFont(12)
                     .foregroundStyle(LeagueLobbyPalette.secondary)
             }
@@ -858,40 +1128,84 @@ private struct LeagueDetailHeader: View {
 }
 
 private struct LeagueLeaderboardScreen: View {
-    private enum LoadState {
-        case loading, loaded(LeagueLeaderboard), failed
-    }
-
-    @State private var state = LoadState.loading
     let load: () async throws -> LeagueLeaderboard
 
     var body: some View {
         VStack(spacing: 0) {
             LeagueDetailHeader(title: "LP順位表")
-            ScrollView {
-                VStack(spacing: 14) {
-                    switch state {
-                    case .loading:
-                        ProgressView("順位を読み込み中…").tint(LeagueLobbyPalette.gold)
-                    case .loaded(let leaderboard):
-                        LeagueLeaderboardContent(leaderboard: leaderboard)
-                    case .failed:
-                        Text("順位を読み込めませんでした").leagueFont(14)
-                        Button("再読み込み") { Task { await fetch() } }
-                            .buttonStyle(LeagueGoldButtonStyle())
-                    }
-                }
-                .frame(maxWidth: 610)
-                .padding(16)
-                .frame(maxWidth: .infinity)
-            }
-            .refreshable { await fetch() }
+            LeagueLeaderboardList(load: load)
         }
         .foregroundStyle(.white)
         .background(LeagueLobbyPalette.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        .task { if case .loading = state { await fetch() } }
+    }
+}
+
+struct LeagueLeaderboardList: View {
+    enum Style {
+        case league, ranking
+    }
+
+    private enum LoadState {
+        case loading, loaded(LeagueLeaderboard), failed
+    }
+
+    @State private var state = LoadState.loading
+    private let isActive: Bool
+    private let style: Style
+    private let load: () async throws -> LeagueLeaderboard
+
+    init(isActive: Bool = true, style: Style = .league,
+         load: @escaping () async throws -> LeagueLeaderboard = fetchLeagueLeaderboard) {
+        self.isActive = isActive
+        self.style = style
+        self.load = load
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: style == .ranking ? 10 : 14) {
+                switch state {
+                case .loading:
+                    if style == .ranking {
+                        SlimeSkeletonList(rows: 6, accessibilityMessage: "ランキングを読み込み中")
+                    } else {
+                        ProgressView("順位を読み込み中…").tint(LeagueLobbyPalette.gold)
+                    }
+                case .loaded(let leaderboard):
+                    if style == .ranking {
+                        LeagueRankingContent(leaderboard: leaderboard)
+                    } else {
+                        LeagueLeaderboardContent(leaderboard: leaderboard)
+                    }
+                case .failed:
+                    Text("順位を読み込めませんでした")
+                        .font(.system(size: 14, weight: .medium))
+                    if style == .ranking {
+                        Button("再読み込み") { Task { await fetch() } }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.blue)
+                    } else {
+                        Button("再読み込み") { Task { await fetch() } }
+                            .buttonStyle(LeagueGoldButtonStyle())
+                    }
+                }
+            }
+            .frame(maxWidth: style == .ranking ? .infinity : 610)
+            .padding(.horizontal, 16)
+            .padding(.vertical, style == .ranking ? 12 : 16)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable {
+            if case .loading = state { return }
+            await fetch()
+        }
+        .foregroundStyle(style == .ranking ? Color("fontGray") : .white)
+        .background(style == .ranking ? Color(red: 0.96, green: 0.96, blue: 0.98) : LeagueLobbyPalette.background)
+        .task(id: isActive) {
+            if isActive, case .loading = state { await fetch() }
+        }
     }
 
     private func fetch() async {
@@ -905,6 +1219,15 @@ private struct LeagueLeaderboardScreen: View {
             state = .failed
         }
     }
+}
+
+private func fetchLeagueLeaderboard() async throws -> LeagueLeaderboard {
+#if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-LeagueLeaderboardDevicePreview") {
+        return leagueLeaderboardPreview
+    }
+#endif
+    return try await RankedLeagueService().leaderboard()
 }
 
 private struct LeagueLeaderboardContent: View {
@@ -1048,7 +1371,9 @@ private struct LeagueHelpButton: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("実際のプレイヤーのおともがランダムに選ばれます。正解すると相手を攻撃し、誤答すると反撃を受けます。先にHPが0になった側が負けです。")
+                        Text("代表のおとものスキルを使えます。追撃が溜まったら、問題に答える前にHPバー右端の「発動」をタップしてください。")
                         Text("挑戦に勝つと相手の強さに応じて10〜30 LP増えます。敗北すると最大10 LP減ります。防衛に成功すると3 LP増えます。")
+                        Text("対戦中にアプリを閉じたり、別のアプリに切り替えたりすると途中離脱となり、敗北になります。対戦の続きからは再開できません。")
                         Text("リーグ戦に参加すると、アプリを閉じている間の対戦もLPに反映されます。防衛結果は対戦履歴で確認できます。")
                         Text("LP順位表では、上位20人と自分の順位を確認できます。同じLPのプレイヤーは同順位です。")
                     }
@@ -1415,7 +1740,8 @@ private struct LeagueMatchStage: View {
     @ViewBuilder
     private var opponentSide: some View {
         VStack(spacing: 6) {
-            sideChip(revealed ? "あいて" : "？？？", color: LeagueLobbyPalette.opponentHP, dimmed: !revealed)
+            sideChip(revealed ? opponent?.name ?? "？？？" : "？？？",
+                     color: LeagueLobbyPalette.opponentHP, dimmed: !revealed)
             ZStack {
                 if let opponent {
                     LeagueOtomoImage(name: opponent.avatarName)
@@ -1434,14 +1760,9 @@ private struct LeagueMatchStage: View {
 
             ZStack {
                 if let opponent, revealed {
-                    VStack(spacing: 6) {
-                        Text(opponent.name)
-                            .leagueFont(15, weight: .heavy)
-                        Text("\(opponent.avatarName)")
-                            .leagueFont(12, weight: .bold)
-                            .foregroundStyle(LeagueLobbyPalette.secondary)
-                    }
-                    .transition(.offset(y: 10).combined(with: .opacity))
+                    Text(opponent.avatarName)
+                        .leagueFont(15, weight: .heavy)
+                        .transition(.offset(y: 10).combined(with: .opacity))
                 } else {
                     VStack(spacing: 6) {
                         Text("さがし中…")
@@ -1490,6 +1811,8 @@ private struct LeagueMatchStage: View {
     private func sideChip(_ title: String, color: Color, dimmed: Bool) -> some View {
         Text(title)
             .leagueFont(11, weight: .heavy)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .foregroundStyle(dimmed ? LeagueLobbyPalette.secondary : LeagueLobbyPalette.background)
             .padding(.horizontal, 10)
             .padding(.vertical, 3)
@@ -1827,7 +2150,7 @@ private struct LeagueResultScreen: View {
     let celebrates: Bool
     let isWorking: Bool
     let searchAgain: () -> Void
-    let home: () -> Void
+    let backToLobby: () -> Void
 
     @State private var heroIn = false
     @State private var bannerIn = false
@@ -1909,7 +2232,7 @@ private struct LeagueResultScreen: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Button(action: home) {
+            Button(action: backToLobby) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .bold))
                     .frame(width: 44, height: 44)
@@ -1982,7 +2305,7 @@ private struct LeagueResultScreen: View {
         if won { return "\(battle.opponent.name)のおともを倒した！" }
         if battle.forfeited { return "途中離脱により敗北しました" }
         if battle.opponentHP * 10 <= battle.opponent.maxHP * 3 {
-            return "おしい！ 相手のHPは残り\(battle.opponentHP)でした"
+            return "おしい！ \(battle.opponent.name)のHPは残り\(battle.opponentHP)でした"
         }
         return "次の相手に挑もう"
     }
@@ -2033,23 +2356,23 @@ private struct LeagueResultScreen: View {
             }
             .buttonStyle(LeagueGoldButtonStyle())
             .disabled(isWorking)
+            .opacity(detailsIn ? 1 : 0)
+            .allowsHitTesting(detailsIn)
+            .accessibilityHidden(!detailsIn)
 
-            Button(action: home) {
-                Text("リーグ戦のホームへ")
+            Button(action: backToLobby) {
+                Text("ホームに戻る")
                     .leagueFont(14, weight: .bold)
                     .foregroundStyle(LeagueLobbyPalette.goldText)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(isWorking)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 12)
         .frame(maxWidth: 640)
-        .opacity(detailsIn ? 1 : 0)
-        .allowsHitTesting(detailsIn)
     }
 
     @MainActor

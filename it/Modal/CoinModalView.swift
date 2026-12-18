@@ -24,18 +24,18 @@ struct CoinModalView: View {
             if store.productList.isEmpty {
                 loadingView
             } else {
-                ForEach(store.productList.sorted {
-                    packageInfo(for: $0).sortOrder < packageInfo(for: $1).sortOrder
-                }, id: \.id) { product in
-                    CoinPackageCard(
-                        packageInfo: packageInfo(for: product),
-                        isSelected: purchasingProductID == product.id
-                    ) {
-                        generateHapticFeedback()
-                        audioManager.playSound()
-                        purchaseProduct(product)
+                ForEach(store.productList, id: \.id) { product in
+                    if let coins = CoinPurchaseCatalog.coinAmount(for: product.id) {
+                        CoinPackageCard(
+                            packageInfo: CoinPackageInfo(coins: coins, price: product.displayPrice),
+                            isSelected: purchasingProductID == product.id
+                        ) {
+                            generateHapticFeedback()
+                            audioManager.playSound()
+                            purchaseProduct(product)
+                        }
+                        .disabled(purchasingProductID != nil)
                     }
-                    .disabled(purchasingProductID != nil)
                 }
             }
         }
@@ -69,12 +69,6 @@ struct CoinModalView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
-    }
-
-    private func packageInfo(for product: Product) -> CoinPackageInfo {
-        let amount = CoinPurchaseCatalog.coinAmount(for: product.id)
-            ?? Int(product.displayName.filter("0123456789".contains)) ?? 0
-        return CoinPackageInfo(coins: amount, price: product.displayPrice)
     }
 
     private func dismissWithAnimation() {
@@ -224,18 +218,17 @@ struct CoinPackageInfo {
     let price: String
 
     var coinAmount: String { coins.formatted() }
-    var sortOrder: Int { -coins }
     var bonus: String? {
         switch coins {
-        case 7_500: return "3倍お得!"
-        case 2_000: return "2倍お得!"
+        case 15_000: return "3倍お得"
+        case 4_000: return "2倍お得"
         default: return nil
         }
     }
     var badge: String? {
         switch coins {
-        case 7_500: return "人気No.1"
-        case 2_000: return "おすすめ"
+        case 15_000: return "人気No.1"
+        case 4_000: return "おすすめ"
         default: return nil
         }
     }
@@ -253,7 +246,7 @@ struct CoinPackageCard: View {
                 price: packageInfo.price,
                 bonus: packageInfo.bonus,
                 badge: packageInfo.badge,
-                isHighlighted: packageInfo.coins == 7_500,
+                isHighlighted: packageInfo.coins == 15_000,
                 isSelected: isSelected
             )
         }
@@ -375,10 +368,10 @@ struct CoinShopDesignPreview: View {
         ZStack {
             GachaTheme.background.ignoresSafeArea()
             CoinShopPanel(onClose: {}) {
-                ForEach([7_500, 2_000, 500], id: \.self) { coins in
+                ForEach(CoinPurchaseCatalog.productIDs.compactMap { CoinPurchaseCatalog.coinAmount(for: $0) }, id: \.self) { coins in
                     CoinPackageCard(packageInfo: CoinPackageInfo(
                         coins: coins,
-                        price: coins == 7_500 ? "¥500" : coins == 2_000 ? "¥200" : "¥100"
+                        price: coins == 15_000 ? "¥500" : coins == 4_000 ? "¥200" : "¥100"
                     ), onTap: {})
                 }
             }

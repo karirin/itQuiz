@@ -18,13 +18,13 @@
       "internalID" : "90DCE7E8",
       "localizations" : [
         {
-          "description" : "500コイン",
-          "displayName" : "500コイン",
+          "description" : "1000コイン",
+          "displayName" : "1000コイン",
           "locale" : "ja"
         }
       ],
       "productID" : "it.coin1000",
-      "referenceName" : "500コイン",
+      "referenceName" : "1000コイン",
       "type" : "Consumable"
     },
     {
@@ -33,13 +33,13 @@
       "internalID" : "D4E4EA80",
       "localizations" : [
         {
-          "description" : "2000コイン",
-          "displayName" : "2000コイン",
+          "description" : "4000コイン",
+          "displayName" : "4000コイン",
           "locale" : "ja"
         }
       ],
       "productID" : "it.coin4000",
-      "referenceName" : "2000コイン",
+      "referenceName" : "4000コイン",
       "type" : "Consumable"
     },
     {
@@ -48,13 +48,13 @@
       "internalID" : "BC113321",
       "localizations" : [
         {
-          "description" : "7500コイン",
-          "displayName" : "7500コイン",
+          "description" : "15000コイン",
+          "displayName" : "15000コイン",
           "locale" : "ja"
         }
       ],
       "productID" : "it.coin15000",
-      "referenceName" : "7500コイン",
+      "referenceName" : "15000コイン",
       "type" : "Consumable"
     }
   ],

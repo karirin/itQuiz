@@ -273,10 +273,10 @@ class GuerrillaManager: ObservableObject {
 
     private func guerrillaQuizPool() -> [QuizQuestion] {
         let standardPools =
-            QuizITBasicList(isPresenting: .constant(false)).quizBeginnerList +
-            QuizITStrategyListView(isPresenting: .constant(false)).quizBeginnerList +
-            QuizITTechnologyListView(isPresenting: .constant(false)).quizBeginnerList +
-            QuizITManagementListView(isPresenting: .constant(false)).quizBeginnerList
+            ITPassportQuestionBank.basic +
+            ITPassportQuestionBank.strategy +
+            ITPassportQuestionBank.technology +
+            ITPassportQuestionBank.management
         var seenQuestions = Set<String>()
         return standardPools.filter { seenQuestions.insert($0.question).inserted }
     }

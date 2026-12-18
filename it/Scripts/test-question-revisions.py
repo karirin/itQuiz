@@ -5,18 +5,17 @@ import subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 source=(ROOT/'Quiz/QuizList/QuizIncorrectAnswerListView.swift').read_text()
 local=source[source.index('enum LocalReviewCategory'):source.index('enum ReviewAnalytics')]
-stubs='''import Foundation
-enum QuizLevel { case itBasic,itStrategy,itTechnology,itManagement,incorrectITAnswer,
- infoBasic,infoStrategy,infoTechnology,infoManagement,incorrectInfoAnswer,
- appliedBasic,appliedStrategy,appliedTechnology,appliedManagement,incorrectAppliedAnswer,
- computerSystem,softHard,netwarkTusin,ESsecurity,incorrectESAnswer,
- kikaku,sekkei,kaihatu,unyouhoshu,incorrectITStrategyAnswer,incorrectAnswer }
+level_source=(ROOT/'App/PentagonShape.swift').read_text()
+level_start=level_source.index('enum QuizLevel:')
+level_end=level_source.index('\n}',level_start)+2
+stubs='import Foundation\n'+level_source[level_start:level_end]+'\n'+'''
 @MainActor final class AppState { static let shared = AppState(); var isSubscribed = false }
 '''
 incorrect=(ROOT/'Quiz/QuizView.swift').read_text();stubs+=incorrect[incorrect.index('struct IncorrectAnswer {'):incorrect.index('\nstruct ViewPositionKey0')]
 files=['QuizQuestion','ReviewQuestionContent','ReviewQuestionContentPayload','DailyReviewStore','DailyQuickQuizStore','LearningEntryContext','HomeLearningActivity',
        'ReviewAccessPolicy','ITPassportQuestionBank','FundamentalQuestionBank','AppliedQuestionBank',
-       'QuestionBankHistoricalRevisions','QuestionBankReviewCatalog','WeaknessCourse','WeaknessCourseCatalog','CourseCloudCodec']
+       'QuestionBankHistoricalRevisions','AdditionalExamCatalog','AdditionalExamQuestionBankSG',
+       'AdditionalExamQuestionBankSC','AdditionalExamQuestionBankNW','AdditionalExamQuestionBankDB','AdditionalExamQuestionBankSGExpansion','AdditionalExamQuestionBankSCExpansion','AdditionalExamQuestionBankNWExpansion','AdditionalExamQuestionBankDBExpansion','QuestionBankReviewCatalog','WeaknessCourse','WeaknessCourseCatalog','CourseCloudCodec']
 files += [name+'QuestionBank'+section for name in ['ITPassport','Fundamental','Applied'] for section in ['Basic','Technology','Strategy','Management']]
 with tempfile.TemporaryDirectory(prefix='question-revision-tests-') as temp:
  path=Path(temp);(path/'LocalCache.swift').write_text(stubs+'\n'+local)

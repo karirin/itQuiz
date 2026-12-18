@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 問題文を「設問・補足・擬似コード」に分け、読み落としやすい語を強調して表示する。
 struct QuestionCardView: View {
@@ -6,40 +7,53 @@ struct QuestionCardView: View {
     let selectedAnswerIndex: Int?
     let correctAnswerIndex: Int?
     var maximumHeight: CGFloat = 270
+    var isInPracticePanel = false
+    var allowsTermLookup = false
+    var termLookupQuestion: QuizQuestion? = nil
+    var allowsTermIntroduction = false
+    var onDetailPresentationChanged: (Bool) -> Void = { _ in }
+    @Environment(\.isReturningAppLaunch) private var isReturningAppLaunch
+    @AppStorage(QuestionTermIntroduction.presentedKey) private var hasPresentedTermIntroduction = false
+    @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
+    @AppStorage("onboarding.needsNameRegistration") private var hasPendingNameRegistration = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appearAnimation = false
     @State private var contentHeight: CGFloat = 0
     @State private var viewportHeight: CGFloat = 0
-    @State private var scrollOffset: CGFloat = 0
-    @State private var showsFullQuestion = false
+    @State private var detail: QuestionDetail?
+    @State private var showsTermIntroduction = false
 
-    private var content: QuestionTextContent { QuestionTextContent(question) }
+    private var excludedTermIDs: Set<String> {
+        guard allowsTermLookup else { return [] }
+        guard let termLookupQuestion, termLookupQuestion.question == question else {
+            return Set(Glossary.all.map(\.id))
+        }
+        return QuestionTermLookup.excludedTermIDs(for: termLookupQuestion)
+    }
 
-    private var isOverflowing: Bool { contentHeight - viewportHeight > 4 }
+    private var isOverflowing: Bool { viewportHeight > 0 && contentHeight > viewportHeight + 1 }
 
-    /// 全文が収まらず、まだ末尾まで読んでいないときだけ続きのヒントを出す。
-    private var hasMoreBelow: Bool {
-        contentHeight - viewportHeight - scrollOffset > 4
+    private var shouldPresentTermIntroduction: Bool {
+        allowsTermLookup && allowsTermIntroduction && detail == nil && !showsTermIntroduction
+            && QuestionTermIntroduction.shouldPresent(
+                isReturningLaunch: isReturningAppLaunch, hasSeenTutorial: hasSeenTutorial,
+                hasPendingNameRegistration: hasPendingNameRegistration,
+                hasPresented: hasPresentedTermIntroduction)
     }
 
     var body: some View {
         questionContent
             .background {
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color.white)
-                    .shadow(color: Color.black.opacity(0.1), radius: 15, x: 0, y: 8)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 20)
-                    .strokeBorder(QuestionCardStyle.accent.opacity(0.18), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .bottom) {
-                if hasMoreBelow {
-                    scrollHint
-                        .transition(.opacity)
+                if !isInPracticePanel {
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(Color.white)
+                        .shadow(color: Color.black.opacity(0.1), radius: 15, x: 0, y: 8)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 20)
+                                .strokeBorder(QuestionCardStyle.accent.opacity(0.18), lineWidth: 1)
+                        }
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: hasMoreBelow)
             .overlay {
                 // Result marks do not change the card's height or intercept scrolling.
                 if let selected = selectedAnswerIndex {
@@ -59,81 +73,165 @@ struct QuestionCardView: View {
                     .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(appearAnimation ? 1.0 : 0.95)
-            .opacity(appearAnimation ? 1.0 : 0)
+            .scaleEffect(appearAnimation || reduceMotion || isInPracticePanel ? 1.0 : 0.95)
+            .opacity(appearAnimation || reduceMotion || isInPracticePanel ? 1.0 : 0)
             .onAppear {
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
                     appearAnimation = true
                 }
+                presentTermIntroductionIfNeeded()
             }
-            .sheet(isPresented: $showsFullQuestion) { fullQuestionSheet }
+            .sheet(item: $detail) { item in
+                switch item {
+                case .fullQuestion(let text):
+                    FullQuestionSheet(question: text, scalesText: isInPracticePanel, allowsTermLookup: allowsTermLookup, excludedTermIDs: excludedTermIDs)
+                case .meaning(let term):
+                    QuestionTermLookupDestination(term: term)
+                }
+            }
+            .alert("単語の意味を調べられます", isPresented: $showsTermIntroduction) {
+                Button("わかった", role: .cancel) {}
+            } message: {
+                Text("問題文の青い下線のある単語をタップすると、意味を確認できます。\n説明画面のしおりボタンで用語をブックマークできます。説明を読んでいる間はタイマーが止まります。")
+            }
+            .onChange(of: shouldPresentTermIntroduction) { if $0 { presentTermIntroductionIfNeeded() } }
+            .onChange(of: detail != nil || showsTermIntroduction) { onDetailPresentationChanged($0) }
+            .onChange(of: question) { _ in detail = nil }
+            .onDisappear { onDetailPresentationChanged(false) }
     }
 
     private var questionContent: some View {
-        QuizQuestionHeightLayout(maximumHeight: maximumHeight) {
+        let content = QuestionTextContent(question)
+        return QuizQuestionHeightLayout(maximumHeight: maximumHeight, hasTimerRow: isInPracticePanel) {
             // Measure the full text; ScrollView reports only its viewport height.
-            questionBody.hidden()
-            ScrollView(.vertical) {
-                questionBody
-                    .background(GeometryReader { geometry in
-                        let metrics = QuestionCardScrollMetrics(
-                            height: geometry.size.height,
-                            offset: -geometry.frame(in: .named(QuestionCardStyle.scrollSpace)).minY
-                        )
-                        Color.clear
-                            .onAppear { updateScrollMetrics(metrics) }
-                            .onChange(of: metrics) { updateScrollMetrics($0) }
-                    })
-                    // Center short questions within the card's minimum height.
-                    // Longer questions keep their natural height and scroll from the top.
-                    .frame(minHeight: viewportHeight, alignment: .center)
-                    // A tap opens the full text only when the card cannot show all of it.
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard isOverflowing else { return }
-                        showsFullQuestion = true
+            QuestionCardText(content: content, scalesText: isInPracticePanel, excludedTermIDs: excludedTermIDs,
+                             onLookup: allowsTermLookup ? { _ in } : nil)
+                .hidden()
+            VStack(spacing: 0) {
+                ScrollView(.vertical) {
+                    QuestionCardText(content: content, scalesText: isInPracticePanel,
+                                     excludedTermIDs: excludedTermIDs,
+                                     onLookup: allowsTermLookup ? { detail = .meaning($0) } : nil)
+                        .background(GeometryReader { geometry in
+                            Color.clear
+                                .onAppear { contentHeight = geometry.size.height }
+                                .onChange(of: geometry.size.height) { contentHeight = $0 }
+                        })
+                        .frame(minHeight: isOverflowing ? 0 : viewportHeight, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(TapGesture().onEnded {
+                            if isOverflowing && !allowsTermLookup { openFullQuestion() }
+                        })
+                }
+                .id(question)
+                .accessibilityElement(children: allowsTermLookup ? .contain : .ignore)
+                .accessibilityLabel("問題")
+                .accessibilityValue(question)
+                .overlay(alignment: .bottom) {
+                    if isInPracticePanel && isOverflowing {
+                        LinearGradient(colors: [.white.opacity(0), .white], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 10)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
+                }
+                if isOverflowing {
+                    Button(action: openFullQuestion) {
+                        Label("全文を表示", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(isInPracticePanel ? PracticePalette.accent : QuestionCardStyle.accent)
+                            .frame(maxWidth: .infinity, minHeight: isInPracticePanel ? 44 : 32)
+                            .background(QuestionCardStyle.codeBackground)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("quiz.question.showFullText")
+                }
             }
-            .coordinateSpace(name: QuestionCardStyle.scrollSpace)
             .background(GeometryReader { geometry in
                 Color.clear
                     .onAppear { viewportHeight = geometry.size.height }
                     .onChange(of: geometry.size.height) { viewportHeight = $0 }
             })
-            // Keep the first line visible when the battle layout gives the card
-            // less height than the full question needs.
-            .id(question)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("問題")
-        .accessibilityValue(question)
+        .clipShape(RoundedRectangle(cornerRadius: isInPracticePanel ? 0 : 20))
     }
 
-    private func updateScrollMetrics(_ metrics: QuestionCardScrollMetrics) {
-        contentHeight = metrics.height
-        scrollOffset = metrics.offset
+    private func openFullQuestion() {
+        detail = .fullQuestion(question)
     }
 
-    private var questionBody: some View {
+    private func presentTermIntroductionIfNeeded() {
+        guard shouldPresentTermIntroduction else { return }
+        // 閉じる前にアプリを終了しても、次回は同じ案内を繰り返さない。
+        hasPresentedTermIntroduction = true
+        showsTermIntroduction = true
+    }
+
+    private enum QuestionDetail: Identifiable {
+        case fullQuestion(String)
+        case meaning(GlossaryTerm)
+
+        var id: String {
+            switch self {
+            case .fullQuestion(let text): return "full-\(text)"
+            case .meaning(let term): return "term-\(term.id)"
+            }
+        }
+    }
+}
+
+private struct QuestionCardText: View {
+    let content: QuestionTextContent
+    var scalesText: Bool
+    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat = 17
+    private var emphasizesShortPrompt: Bool {
+        guard scalesText, content.blocks.count == 1, case .prose(let text) = content.blocks[0] else { return false }
+        return text.count <= 28 && scaledSize <= 20
+    }
+    private var textSize: CGFloat {
+        let base: CGFloat = isSmallDevice() ? 16 : 17
+        return scalesText ? (base + (emphasizesShortPrompt ? 2 : 0)) * scaledSize / 17 : base
+    }
+    var excludedTermIDs: Set<String> = []
+    var onLookup: ((GlossaryTerm) -> Void)? = nil
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(content.blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .prose(let text):
-                    Text(QuestionTextHighlighter.attributed(text))
-                        .font(.system(size: isSmallDevice() ? 16 : 17, weight: .medium))
-                        .foregroundColor(Color("fontGray"))
-                        .lineSpacing(6)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let onLookup {
+                        QuestionTermText(text: text, textSize: textSize, excludedTermIDs: excludedTermIDs,
+                                         isEmphasized: emphasizesShortPrompt, onLookup: onLookup)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(QuestionTextHighlighter.attributed(text, size: textSize))
+                            .font(.system(size: textSize, weight: emphasizesShortPrompt ? .semibold : .medium))
+                            .foregroundColor(emphasizesShortPrompt ? PracticePalette.ink : Color("fontGray"))
+                            .lineSpacing(6)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 case .code(let lines):
                     codeBlock(lines)
                 }
             }
+            if onLookup != nil, content.blocks.contains(where: { block in
+                if case .prose(let text) = block { return QuestionTermLookup.matches(in: text).contains { !excludedTermIDs.contains($0.term.id) } }
+                return false
+            }) {
+                Label("青い下線の単語をタップで確認", systemImage: "hand.point.up.left")
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 15)
+        // The 36pt row contributes 15.5pt below its 5pt bar. Match it below the text.
+        .padding(.top, scalesText ? 0 : 15)
+        .padding(.bottom, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -142,7 +240,7 @@ struct QuestionCardView: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line.isEmpty ? " " : line)
-                    .font(.system(size: isSmallDevice() ? 13 : 14, weight: .medium, design: .monospaced))
+                    .font(.system(size: textSize - 3, weight: .medium, design: .monospaced))
                     .foregroundColor(Color("fontGray"))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -158,44 +256,42 @@ struct QuestionCardView: View {
                 .padding(.vertical, 8)
         }
     }
+}
 
-    private var fullQuestionSheet: some View {
+private struct FullQuestionSheet: View {
+    let question: String
+    let scalesText: Bool
+    var allowsTermLookup = false
+    var excludedTermIDs: Set<String> = []
+    @State private var selectedTerm: GlossaryTerm?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
         VStack(spacing: 0) {
             HStack {
+                Text("問題文")
+                    .font(.headline)
+                    .foregroundStyle(Color("fontGray"))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("閉じる") { showsFullQuestion = false }
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(QuestionCardStyle.accent)
+                Button(action: { dismiss() }) {
+                    Text("閉じる").frame(minHeight: 44)
+                }
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(QuestionCardStyle.accent)
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
             ScrollView(.vertical) {
-                questionBody
+                QuestionCardText(content: QuestionTextContent(question), scalesText: scalesText,
+                                 excludedTermIDs: excludedTermIDs,
+                                 onLookup: allowsTermLookup ? { selectedTerm = $0 } : nil)
+                    .padding(.top, scalesText ? 10 : 0)
             }
         }
         .background(Color.white.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private var scrollHint: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [Color.white.opacity(0), Color.white],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 16)
-            HStack(spacing: 4) {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                Text("スクロール / タップで全文")
-            }
-            .font(.system(size: 11, weight: .bold))
-            .foregroundColor(QuestionCardStyle.accent)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 5)
-            .background(Color.white)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .sheet(item: $selectedTerm) { QuestionTermLookupDestination(term: $0) }
     }
 }
 
@@ -204,12 +300,6 @@ private enum QuestionCardStyle {
     static let keyword = Color(red: 0.07, green: 0.40, blue: 0.72)
     static let negative = Color(red: 0.86, green: 0.22, blue: 0.24)
     static let codeBackground = Color(red: 0.95, green: 0.97, blue: 0.99)
-    static let scrollSpace = "questionCard.scroll"
-}
-
-private struct QuestionCardScrollMetrics: Equatable {
-    var height: CGFloat = 0
-    var offset: CGFloat = 0
 }
 
 /// 改行区切りの問題文を、文章と擬似コードのブロックに分ける。
@@ -263,21 +353,47 @@ enum QuestionTextHighlighter {
         return negativePattern?.matches(in: text, range: range).map(\.range) ?? []
     }
 
-    static func attributed(_ text: String) -> AttributedString {
+    static func attributed(_ text: String, size: CGFloat) -> AttributedString {
         var result = AttributedString(text)
         let range = NSRange(text.startIndex..., in: text)
         for match in keywordPattern?.matches(in: text, range: range) ?? [] {
             guard let stringRange = Range(match.range, in: text),
                   let attributedRange = Range(stringRange, in: result) else { continue }
             result[attributedRange].foregroundColor = QuestionCardStyle.keyword
-            result[attributedRange].font = .system(size: isSmallDevice() ? 16 : 17, weight: .bold)
+            result[attributedRange].font = .system(size: size, weight: .bold)
         }
         for match in negativeRanges(in: text) {
             guard let stringRange = Range(match, in: text),
                   let attributedRange = Range(stringRange, in: result) else { continue }
             result[attributedRange].foregroundColor = QuestionCardStyle.negative
-            result[attributedRange].font = .system(size: isSmallDevice() ? 16 : 17, weight: .heavy)
+            result[attributedRange].font = .system(size: size, weight: .heavy)
             result[attributedRange].underlineStyle = .single
+        }
+        return result
+    }
+
+    static func lookupAttributed(_ text: String, size: CGFloat, isEmphasized: Bool = false) -> NSMutableAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 6
+        paragraph.alignment = .left
+        let result = NSMutableAttributedString(string: text, attributes: [
+            .font: UIFont.systemFont(ofSize: size, weight: isEmphasized ? .semibold : .medium),
+            .foregroundColor: isEmphasized ? UIColor(PracticePalette.ink) : (UIColor(named: "fontGray") ?? .darkGray),
+            .paragraphStyle: paragraph
+        ])
+        let range = NSRange(text.startIndex..., in: text)
+        for match in keywordPattern?.matches(in: text, range: range) ?? [] {
+            result.addAttributes([
+                .foregroundColor: UIColor(QuestionCardStyle.keyword),
+                .font: UIFont.systemFont(ofSize: size, weight: .bold)
+            ], range: match.range)
+        }
+        for range in negativeRanges(in: text) {
+            result.addAttributes([
+                .foregroundColor: UIColor(QuestionCardStyle.negative),
+                .font: UIFont.systemFont(ofSize: size, weight: .heavy),
+                .underlineStyle: NSUnderlineStyle.single.rawValue
+            ], range: range)
         }
         return result
     }
@@ -285,6 +401,19 @@ enum QuestionTextHighlighter {
 
 #if DEBUG
 struct QuestionCardPreview: View {
+    var previewsTermLookup = false
+    private var previewsIntroduction: Bool {
+        previewsTermLookup && ProcessInfo.processInfo.arguments.contains("-QuestionTermIntroductionPreview")
+    }
+
+    private static let introductionDefaults: UserDefaults = {
+        let defaults = UserDefaults(suiteName: "QuestionTermIntroductionPreview")!
+        defaults.set(true, forKey: "hasSeenTutorial")
+        if ProcessInfo.processInfo.arguments.contains("-QuestionTermIntroductionReset") {
+            defaults.removeObject(forKey: QuestionTermIntroduction.presentedKey)
+        }
+        return defaults
+    }()
     @State private var isPresenting = true
     @StateObject private var interstitial = Interstitial()
 
@@ -349,15 +478,23 @@ struct QuestionCardPreview: View {
     var body: some View {
         // `-QuestionCardPreviewIndex 1` starts from a later sample without signing in.
         QuizView(
-            quizzes: Array((isRecording ? recordingQuestions : questions)
+            quizzes: Array((previewsTermLookup ? ITPassportQuestionBank.basic : isRecording ? recordingQuestions : questions)
                 .dropFirst(UserDefaults.standard.integer(forKey: "QuestionCardPreviewIndex"))),
-            quizLevel: .incorrectAnswer,
-            isInfiniteMode: isRecording,
+            quizLevel: previewsTermLookup ? .itBasic : .incorrectAnswer,
+            isInfiniteMode: isRecording || (previewsTermLookup && !ProcessInfo.processInfo.arguments.contains("-QuestionTermLookupTimed")),
             authManager: AuthManager.shared,
             audioManager: AudioManager.shared,
             isPresenting: $isPresenting,
             interstitial: interstitial
         )
+        .defaultAppStorage(previewsIntroduction ? Self.introductionDefaults : .standard)
+        .environment(\.isReturningAppLaunch, previewsIntroduction
+                     && !ProcessInfo.processInfo.arguments.contains("-QuestionTermIntroductionFirstLaunch"))
+        .onAppear {
+            if previewsTermLookup {
+                AppState.shared.setDebugSubscriptionOverride(ProcessInfo.processInfo.arguments.contains("-QuestionTermLookupPremium"))
+            }
+        }
     }
 }
 #endif

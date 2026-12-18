@@ -28,10 +28,15 @@ struct InfoManagerListView: View {
     @ObservedObject var audioManager = AudioManager.shared
     @Environment(\.presentationMode) var presentationMode
     @Binding var isPresenting: Bool
+    private let onOpenWeakness: (() -> Void)?
+    private var isEmbedded: Bool { onOpenWeakness != nil }
+    @StateObject private var reviewCount = LearningModeReviewCountStore()
+    private var incorrectCount: Int { reviewCount.count ?? 0 }
+    private var isLoading: Bool { reviewCount.count == nil }
+    private var isIncorrectAnswersEmpty: Bool { incorrectCount == 0 }
     @State private var tutorialNum: Int = 0
     @State private var buttonRect: CGRect = .zero
     @State private var bubbleHeight: CGFloat = 0.0
-    @State private var isIncorrectAnswersEmpty: Bool = true
     @StateObject var reward = Reward()
     @State private var showLoginModal: Bool = false
     @State private var isButtonClickable: Bool = false
@@ -39,46 +44,57 @@ struct InfoManagerListView: View {
     @State private var preFlag: Bool = false
     @EnvironmentObject var appState: AppState
     @EnvironmentObject private var connectivity: ConnectivityMonitor
-    @State private var isLoading: Bool = true
     @State private var animateCards: Bool = false
-    @State private var incorrectCount: Int = 0
     @StateObject private var accuracyStore = LearningModeAccuracyStore()
 
-    init(isPresenting: Binding<Bool>) {
+    init(isPresenting: Binding<Bool>, onOpenWeakness: (() -> Void)? = nil) {
         _isPresenting = isPresenting
+        self.onOpenWeakness = onOpenWeakness
         _lastClickedDate = State(initialValue: Date())
     }
 
 
     var body: some View {
+        if isEmbedded {
+            listContent
+        } else {
+            listContent.navigationBarHidden(true)
+        }
+    }
+
+    private var listContent: some View {
         ZStack {
-            backgroundView
+            if !isEmbedded { backgroundView }
 
             VStack(spacing: 0) {
-                navigationBar
+                if !isEmbedded { navigationBar }
 
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 24) {
-                        reviewSection
+                    VStack(spacing: isEmbedded ? 16 : 24) {
+                        if let onOpenWeakness {
+                            LearningModeReviewActions(
+                                reviewSubtitle: compactReviewSubtitle,
+                                reviewEnabled: reviewEnabled,
+                                reviewIdentifier: "learning.info.review",
+                                onReview: openReview,
+                                onWeakness: onOpenWeakness
+                            )
+                        } else {
+                            reviewSection
+                        }
                         categorySection
                     }
-                    .padding(.top, 16)
+                    .padding(.top, isEmbedded ? 12 : 16)
                     .padding(.bottom, 120)
                 }
             }
 
-            floatingRewardButton
-
-            if tutorialNum == 2 {
-                tutorialOverlay
-            }
+            if !isEmbedded { floatingRewardButton }
+            if !isEmbedded && tutorialNum == 2 { tutorialOverlay }
         }
-        .onAppear {
-            setupView()
-            if !connectivity.isConnected {
-                isLoading = false
-                animateCards = true
-            }
+        .onAppear(perform: setupView)
+        .task(id: reviewCountRefreshID) {
+            if !isShowingQuiz { await refreshReviewCount() }
         }
         .task(id: accuracyRefreshID) {
             await accuracyStore.refresh(
@@ -87,16 +103,12 @@ struct InfoManagerListView: View {
                 isShowingQuiz: isShowingQuiz
             )
         }
-        .onChange(of: connectivity.isConnected) { isConnected in
-            if isConnected {
-                setupView()
-            } else {
-                isLoading = false
-                incorrectCount = 0
-                isIncorrectAnswersEmpty = true
+        .onChange(of: connectivity.isConnected) { _ in setupView() }
+        .background {
+            if !isEmbedded {
+                Color.clear.interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
             }
         }
-        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .fullScreenCover(isPresented: $preFlag) {
             PreView(
                 audioManager: audioManager,
@@ -140,7 +152,6 @@ struct InfoManagerListView: View {
                 }
             )
         }
-        .navigationBarHidden(true)
     }
 
     
@@ -260,29 +271,12 @@ struct InfoManagerListView: View {
     }
 
     private func setupView() {
-        guard connectivity.isConnected else { return }
+        animateCards = true
+        guard !isEmbedded, connectivity.isConnected else { return }
         reward.LoadReward()
 
-        if let uid = authManager.currentUserId {
-            fetchNumberOfIncorrectAnswers(userId: uid) { count in
-                DispatchQueue.main.async {
-                    self.incorrectCount = count
-                    self.isIncorrectAnswersEmpty = (count == 0)
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                    self.isLoading = false
-                }
-            }
-        }
-
-        authManager.fetchUserInfo { (_, _, _, _, _, tutorialNum) in
-            if let t = tutorialNum {
-                self.tutorialNum = t
-            }
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            animateCards = true
+        authManager.fetchUserInfo { _, _, _, _, _, tutorial in
+            if let tutorial { tutorialNum = tutorial }
         }
     }
 
@@ -290,6 +284,14 @@ struct InfoManagerListView: View {
     private var isShowingQuiz: Bool {
         isPresentingQuizIntermediate || isPresentingQuizAdvanced || isPresentingQuizNetwork
             || isPresentingQuizDatabase || isPresentingQuizGod || isPresentingQuizIncorrectAnswer || preFlag
+    }
+
+    private var reviewCountRefreshID: String { accuracyRefreshID }
+
+    private func refreshReviewCount() async {
+        await reviewCount.refresh(
+            path: "IncorrectInfoAnswers", userID: authManager.currentUserId, useRemote: connectivity.isConnected
+        )
     }
 
     private var accuracyRefreshID: String {
@@ -372,18 +374,28 @@ struct InfoManagerListView: View {
         }
     }
 
-    private var reviewButton: some View {
-        Button(action: {
-            generateHapticFeedback()
-            audioManager.playKetteiSound()
-            if appState.isBannerVisible {
-                preFlag = true
-            } else {
-                if !isIncorrectAnswersEmpty {
-                    isPresentingQuizIncorrectAnswer = true
-                }
+    private var compactReviewSubtitle: String {
+        if isLoading { return "読み込み中" }
+        if incorrectCount > 0 { return "\(incorrectCount)問" }
+        return appState.isBannerVisible ? "Premium" : "復習問題なし"
+    }
+
+    private var reviewEnabled: Bool { appState.isBannerVisible || !isIncorrectAnswersEmpty }
+
+    private func openReview() {
+        generateHapticFeedback()
+        audioManager.playKetteiSound()
+        if appState.isBannerVisible {
+            preFlag = true
+        } else {
+            if !isIncorrectAnswersEmpty {
+                isPresentingQuizIncorrectAnswer = true
             }
-        }) {
+        }
+    }
+
+    private var reviewButton: some View {
+        Button(action: openReview) {
             LearningModeGlassCard(
                 title: "復習問題",
                 subtitle: isLoading ? "復習問題を読み込み中" : (!isIncorrectAnswersEmpty ? "\(incorrectCount)問の復習問題" : "復習問題なし"),
@@ -398,7 +410,7 @@ struct InfoManagerListView: View {
             .opacity(isIncorrectAnswersEmpty && !appState.isBannerVisible && !isLoading ? 0.6 : 1)
         }
         .buttonStyle(.plain)
-        .disabled(isIncorrectAnswersEmpty && !appState.isBannerVisible)
+        .disabled(!reviewEnabled)
         .accessibilityIdentifier("learning.info.review")
     }
 
@@ -428,7 +440,7 @@ struct InfoManagerListView: View {
             VStack(spacing: 12) {
                 categoryButton(
                     title: "基礎理解",
-                    subtitle: "基礎理解",
+                    subtitle: "コンピュータの基礎・プログラミング",
                     icon: "book.fill",
                     quizLevel: .infoBasic,
                     gradient: LinearGradient(
@@ -444,7 +456,7 @@ struct InfoManagerListView: View {
 
                 categoryButton(
                     title: "ストラテジ",
-                    subtitle: "ストラテジ",
+                    subtitle: "企業活動・経営戦略",
                     icon: "chart.line.uptrend.xyaxis",
                     quizLevel: .infoStrategy,
                     gradient: LinearGradient(
@@ -457,7 +469,7 @@ struct InfoManagerListView: View {
 
                 categoryButton(
                     title: "テクノロジ",
-                    subtitle: "テクノロジ",
+                    subtitle: "アルゴリズム・データベース・ネットワーク",
                     icon: "cpu.fill",
                     quizLevel: .infoTechnology,
                     gradient: LinearGradient(
@@ -470,7 +482,7 @@ struct InfoManagerListView: View {
 
                 categoryButton(
                     title: "マネジメント",
-                    subtitle: "マネジメント",
+                    subtitle: "プロジェクト管理・サービス管理",
                     icon: "person.3.fill",
                     quizLevel: .infoManagement,
                     gradient: LinearGradient(
@@ -522,16 +534,6 @@ struct InfoManagerListView: View {
         return UIDevice.current.userInterfaceIdiom == .pad
     }
 
-    func fetchNumberOfIncorrectAnswers(userId: String, completion: @escaping (Int) -> Void) {
-    let ref = Database.database().reference().child("IncorrectInfoAnswers").child(userId)
-    ref.observeSingleEvent(of: .value) { snapshot in
-        
-    let count = snapshot.childrenCount // 子ノードの数を取得
-    completion(Int(count))
-        print("count:\(count)")
-        self.isIncorrectAnswersEmpty = (count == 0)
-    }
-    }
     func isSmallDevice() -> Bool {
         return UIScreen.main.bounds.width < 390
     }

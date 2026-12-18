@@ -57,6 +57,7 @@ struct HelpStoryModalView: View {
                             }
 
                             TextEditor(text: $text)
+                                .privateReplayInput()
                                 .focused($isFocused)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 10)

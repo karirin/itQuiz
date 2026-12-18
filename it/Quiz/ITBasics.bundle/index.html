@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src file: 'unsafe-inline'; script-src file:; base-uri 'none'; form-action 'none'">
+<title>基礎から学ぶ　全12エリア</title>
+<link rel="stylesheet" href="course.css">
+<link rel="stylesheet" href="hill-trail.css">
+</head>
+<body>
+<div id="lime-learn-preview" lang="ja">
+  <section id="lime-first-course" aria-label="基礎から学ぶ">
+    <div id="lime-screen" aria-live="polite"></div>
+    <template id="lime-bird"><img alt="ピョン吉" src="bird.png"></template>
+    <template id="lime-rabbit"><img alt="うっさん" src="rabbit.png"></template>
+    <template id="lime-cloud"><img alt="クラウドスライム" src="cloud.png"></template>
+    <template id="lime-dragon"><img alt="蒼盾の飛竜" src="dragon.png"></template>
+    <template id="lime-cloudHit"><img alt="" class="breaction" src="cloudHit.png"></template>
+    <template id="lime-dragonHit"><img alt="" class="breaction" src="dragonHit.png"></template>
+    <template id="lime-meadow"><img alt="" class="bstage" src="field.png"></template>
+    <template id="lime-terrace"><img alt="" class="bstage" src="terrace.png"></template>
+    <template id="lime-wave"><img alt="ライム" src="lime.png"></template>
+    <template id="lime-joy"><img alt="ライム" src="joy.png"></template>
+    <template id="hill-trail">
+      <svg class="hillRoad" viewBox="0 0 390 844" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="hill-sunlit" x1="0" x2="0" y1="0" y2="1">
+            <stop stop-color="#ffffdf"/><stop offset="1" stop-color="#ffeaa5"/>
+          </linearGradient>
+          <g id="hill-stone">
+            <ellipse cy="1.8" rx="7.8" ry="3.7" fill="#426222" opacity=".42"/>
+            <ellipse cy=".65" rx="6.96" ry="3.89" fill="#d1a954" stroke="#896c27" stroke-width=".62"/>
+            <ellipse cy="-.42" rx="6.8" ry="3.38" fill="url(#hill-sunlit)"/>
+          </g>
+        </defs>
+        <path class="distantBend" fill="#ffdf92"/>
+        <g class="pebbles"></g>
+      </svg>
+    </template>
+  </section>
+</div>
+
+<script src="meadow.js"></script>
+<script src="network-security.js"></script>
+<script src="systems-data.js"></script>
+<script src="technology-management.js"></script>
+<script src="business-strategy.js"></script>
+<script src="law.js"></script>
+<script src="area-stages.js"></script>
+<script src="hill-trail.js"></script>
+<script src="course.js"></script>
+</body></html>

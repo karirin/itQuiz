@@ -28,29 +28,14 @@ final class InterstitialOpportunityCoordinator {
     func logLearningSetStart(surface: String, quizLevel: QuizLevel) {}
 }
 final class AppState { var shouldShowAds = true }
+final class ResultAuth { var currentUserId: String? = "player" }
 final class Interstitial { func preloadIfNeeded() {} }
-final class Progress {
-    var hasDefeatShield: Bool { false }
-    func settleDungeonBattle(id: String, expectedPosition: Int, victory: Bool, isRival: Bool,
-                            useDefeatShield: Bool, completion: (Result<Void, Error>) -> Void) {
-        if victory { if isRival { incrementUserPosition() } else { incrementPosition() } }
-        else { decreaseStamina(by: 10) }
-        completion(.success(()))
-    }
-    var position = 2
-    var userPosition = 2
-    var stamina = 100
-    func incrementPosition() { position += 1; stamina -= 10 }
-    func incrementUserPosition() { userPosition += 1 }
-    func consumeDefeatShield() -> Bool { false }
-    func decreaseStamina(by amount: Int) { stamina -= amount }
-}
 """
 
 tests = []
 for name in ("StoryQuizView", "StoryUserQuizView"):
     source = (ROOT / f"Quiz/{name}.swift").read_text()
-    completion = block(source, ".onChange(of: showCompletionMessage)")
+    completion = block(source, "private func finishBattle()")
     delayed_result = block(completion, "DispatchQueue.main.asyncAfter(deadline: .now() + 2.0)")
     appearance = block(source, ".onAppear {\n            isBattleVisible = true")
     # Run the production guard before the asynchronous user-info initialization.
@@ -61,6 +46,8 @@ final class {name}Probe {{
     var isBattleVisible = false
     var isBattleReady = false
     var isPresenting = true
+    let userID = "player"
+    let authManager = ResultAuth()
     var showCompletionMessage = false
     var navigateToQuizResultView = false
     var hasLoggedLearningSetStart = false
@@ -146,48 +133,6 @@ do {{
     assert(defeat.navigateToQuizResultView && defeat.timerResumeCount == 0)
     print("PASS {name}: reappearance, completed ad return, delayed result after exit, defeat")
 }}
-""")
-
-result = (ROOT / "Quiz/StoryQuizResultView.swift").read_text()
-settlement = block(result, "private func settleBattleIfNeeded()")
-stand_ins += f"""
-final class ResultAuth {{ let currentUserId: String? = "player" }}
-final class Connectivity {{ var isConnected = true }}
-final class ResultProbe {{
-    var isSettlingBattle = false
-    var isHandlingResultExit = false
-    var isPresenting = true
-    var settlementError: String?
-    var settlementID = UUID().uuidString
-    var battleStartPosition = 2
-    let battleUserID: String? = "player"
-    let authManager = ResultAuth()
-    let connectivity = Connectivity()
-    var hasSettledBattle = false
-    var victoryFlag = true
-    var isUserStoryFlag = false
-    let viewModel = Progress()
-    func settleBattleIfNeeded() {{ {settlement} }}
-}}
-"""
-tests.append("""
-do {
-    let victory = ResultProbe()
-    victory.settleBattleIfNeeded()
-    victory.settleBattleIfNeeded()
-    assert(victory.viewModel.position == 3 && victory.viewModel.stamina == 90)
-    let defeat = ResultProbe()
-    defeat.victoryFlag = false
-    defeat.settleBattleIfNeeded()
-    defeat.settleBattleIfNeeded()
-    assert(defeat.viewModel.position == 2 && defeat.viewModel.stamina == 90)
-    let rival = ResultProbe()
-    rival.isUserStoryFlag = true
-    rival.settleBattleIfNeeded()
-    rival.settleBattleIfNeeded()
-    assert(rival.viewModel.userPosition == 3)
-    print("PASS result: victory, defeat and rival settle once")
-}
 """)
 
 with tempfile.TemporaryDirectory(prefix="dungeon-lifecycle-tests-") as directory:

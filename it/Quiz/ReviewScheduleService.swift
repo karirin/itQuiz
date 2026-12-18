@@ -327,7 +327,10 @@ enum ReviewScheduleService {
     }
 
     static func localSummary(userId: String, now: Date = Date()) -> ReviewScheduleSummary {
-        let records = LocalReviewScheduleStore.records(userID: userId)
+        localSummary(userId: userId, records: LocalReviewScheduleStore.records(userID: userId), now: now)
+    }
+
+    static func localSummary(userId: String, records: [LocalScheduledReview], now: Date) -> ReviewScheduleSummary {
         let pending = records.filter { $0.progress.masteredAt == nil }
         let due = pending.filter { ($0.progress.nextReviewAt ?? .distantFuture) <= now }
         let next = pending.compactMap(\.progress.nextReviewAt).filter { $0 > now }.min()

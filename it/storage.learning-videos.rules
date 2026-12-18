@@ -1,0 +1,9 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Public lessons use object-specific download URLs. Clients never list/write.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

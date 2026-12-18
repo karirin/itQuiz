@@ -13,6 +13,8 @@ import FirebaseMessaging
 import UserNotifications
 import GoogleMobileAds
 import AppTrackingTransparency
+import FBAudienceNetwork
+import UserMessagingPlatform
 import AVFoundation
 
 /// Only the explicit Debug fixture may disable external services for recording.
@@ -20,6 +22,15 @@ enum IsolatedReviewCapture {
     static var isEnabled: Bool {
 #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-ReviewCrashRegression") || ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA")
+            || ProcessInfo.processInfo.arguments.contains("-QuestionTermLookupPreview")
+            || ProcessInfo.processInfo.arguments.contains("-LeagueDefensePreview")
+            || ProcessInfo.processInfo.arguments.contains("-WelcomePreview")
+            || ProcessInfo.processInfo.arguments.contains("-LoginBonusPreview")
+            || ProcessInfo.processInfo.arguments.contains("-LearningModeUpdateNoticePreview")
+            || ProcessInfo.processInfo.arguments.contains("-LearningVideoPreview")
+            || ProcessInfo.processInfo.arguments.contains("-LearningVideoPracticePreview")
+            || ProcessInfo.processInfo.arguments.contains("-VideoFeatureNoticePreview")
+            || ProcessInfo.processInfo.arguments.contains("-LimeStreakPreview")
 #else
         false
 #endif
@@ -45,12 +56,13 @@ enum IsolatedReviewCapture {
 #endif
 }
 
-/// ATT の選択が確定するまで、広告 SDK の初期化と広告リクエストを保留する。
-final class AdvertisingPrivacyCoordinator {
+/// 広告への同意と ATT の選択が確定するまで、広告 SDK と広告リクエストを保留する。
+final class AdvertisingPrivacyCoordinator: ObservableObject {
     static let shared = AdvertisingPrivacyCoordinator()
 
     private enum State {
         case idle
+        case requestingConsent
         case requestingAuthorization
         case initializingAds
         case ready
@@ -58,11 +70,14 @@ final class AdvertisingPrivacyCoordinator {
 
     private var state: State = .idle
     private var pendingActions: [() -> Void] = []
+    @Published private(set) var isPrivacyOptionsRequired = false
+    @Published private(set) var isPresentingPrivacyOptions = false
     // 初回の3問と通知案内が終わるまで、ATTで学習を中断しない。
     var isInitialLearningActive = false
 
     var isReady: Bool {
         !IsolatedReviewCapture.isEnabled && state == .ready
+            && ConsentInformation.shared.canRequestAds && !isPresentingPrivacyOptions
     }
 
     private init() {}
@@ -79,6 +94,43 @@ final class AdvertisingPrivacyCoordinator {
             return
         }
 
+        state = .requestingConsent
+        ConsentInformation.shared.requestConsentInfoUpdate(with: RequestParameters()) { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.updatePrivacyOptionsRequirement()
+                if let error {
+                    self.finishConsentPreparation(error: error)
+                    return
+                }
+                ConsentForm.loadAndPresentIfRequired(from: nil) { [weak self] error in
+                    Task { @MainActor in
+                        self?.finishConsentPreparation(error: error)
+                    }
+                }
+            }
+        }
+    }
+
+    private func updatePrivacyOptionsRequirement() {
+        isPrivacyOptionsRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
+    }
+
+    private func finishConsentPreparation(error: Error?) {
+        updatePrivacyOptionsRequirement()
+        if let error {
+            print("Advertising consent preparation failed: \(error.localizedDescription)")
+        }
+        // 通信に失敗した場合も、UMP が過去の有効な選択を確認できる場合だけ進める。
+        guard ConsentInformation.shared.canRequestAds else {
+            state = .idle
+            return
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            state = .idle
+            return
+        }
+
         if ATTrackingManager.trackingAuthorizationStatus == .notDetermined {
             state = .requestingAuthorization
             ATTrackingManager.requestTrackingAuthorization { [weak self] status in
@@ -88,6 +140,20 @@ final class AdvertisingPrivacyCoordinator {
             }
         } else {
             startMobileAds(after: ATTrackingManager.trackingAuthorizationStatus)
+        }
+    }
+
+    func presentPrivacyOptions(completion: @escaping (Error?) -> Void) {
+        guard isPrivacyOptionsRequired, !isPresentingPrivacyOptions else { return }
+        isPresentingPrivacyOptions = true
+        ConsentForm.presentPrivacyOptionsForm(from: nil) { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isPresentingPrivacyOptions = false
+                self.updatePrivacyOptionsRequirement()
+                self.runPendingActionsIfReady()
+                completion(error)
+            }
         }
     }
 
@@ -110,6 +176,11 @@ final class AdvertisingPrivacyCoordinator {
         state = .initializingAds
         print("ATT authorization status: \(status.rawValue)")
 
+        // iOS 17 以降は Meta SDK 自身が ATT の状態を参照する。
+        if #unavailable(iOS 17) {
+            FBAdSettings.setAdvertiserTrackingEnabled(status == .authorized)
+        }
+
         MobileAds.shared.start { [weak self] _ in
             Task { @MainActor in
                 self?.finishPreparation()
@@ -121,6 +192,11 @@ final class AdvertisingPrivacyCoordinator {
         guard state != .ready else { return }
 
         state = .ready
+        runPendingActionsIfReady()
+    }
+
+    private func runPendingActionsIfReady() {
+        guard isReady else { return }
         let actions = pendingActions
         pendingActions.removeAll()
         actions.forEach { $0() }
@@ -180,6 +256,9 @@ private enum DebugReviewDataSeeder {
 #endif
 
 class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        LearningVideoOrientation.supported
+    }
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
@@ -223,6 +302,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         guard !IsolatedReviewCapture.isEnabled else { return }
         // デバイストークン自体はログへ出さず、Firebase Messagingへだけ渡す。
         Messaging.messaging().apnsToken = deviceToken
+        Task { @MainActor in
+            if LimeStreakService.shared.isEnabled { await LimeStreakService.shared.refresh() }
+        }
         print("Successfully registered an APNs device token")
     }
 }
@@ -233,6 +315,9 @@ extension AppDelegate: MessagingDelegate {
         guard !IsolatedReviewCapture.isEnabled else { return }
         guard let fcmToken else { return }
         PushNotificationService.shared.register(token: fcmToken)
+        Task { @MainActor in
+            if LimeStreakService.shared.isEnabled { await LimeStreakService.shared.refresh() }
+        }
     }
 }
 
@@ -262,20 +347,46 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 
 @main
 struct itApp: App {
-    @ObservedObject var authManager: AuthManager
+    @State private var initialTutorialFirstLaunch = InitialTutorialLaunchGate.isFirstLaunchSession
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(ScreenPresence.preferenceKey) private var sharesScreen = true
+    private let authManager: AuthManager
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @StateObject private var appState = AppState.shared
-    @StateObject private var connectivity = ConnectivityMonitor.shared
+    private let appState = AppState.shared
+    private let connectivity = ConnectivityMonitor.shared
     private let backupRestoreError: String?
     @State private var backupRecoveryMessage: String?
     
     init() {
         ReviewQuestionContent.install { QuestionBankReviewCatalog.makeIndex() }
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA") {
+        if ProcessInfo.processInfo.arguments.contains("-LearningVideoPreview") {
+            if let exam = UserDefaults.standard.string(forKey: "VideoQAExam"), LearningVideoExam(rawValue: exam) != nil {
+                UserDefaults.standard.set(exam, forKey: LearningVideoExam.selectionKey)
+            }
+            ReviewCrashRegressionPreview.configureFirebase(allowedArtworkHost: "firebasestorage.googleapis.com")
+        } else if ProcessInfo.processInfo.arguments.contains("-QuestionTermLookupPreview")
+            || ProcessInfo.processInfo.arguments.contains("-LeagueDefensePreview")
+            || ProcessInfo.processInfo.arguments.contains("-WelcomePreview")
+            || ProcessInfo.processInfo.arguments.contains("-LoginBonusPreview")
+            || ProcessInfo.processInfo.arguments.contains("-LearningModeUpdateNoticePreview")
+            || ProcessInfo.processInfo.arguments.contains("-VideoFeatureNoticePreview")
+            || ProcessInfo.processInfo.arguments.contains("-DungeonIntroductionPreview") {
+            ReviewCrashRegressionPreview.configureFirebase(isOffline: true)
+        } else if ProcessInfo.processInfo.arguments.contains(LearningVideoPracticePreview.argument) {
+            ReviewCrashRegressionPreview.configureFirebase(isOffline: true)
+        } else if ProcessInfo.processInfo.arguments.contains("-LimeStreakPreview") {
+            ReviewCrashRegressionPreview.configureFirebase(isOffline: true)
+        } else if ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA") {
+            if ProcessInfo.processInfo.arguments.contains("-R2QAClearCache") {
+                let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("ITQuestR2Artwork-v1")
+                try? FileManager.default.removeItem(at: cache)
+            }
             let isOffline = ProcessInfo.processInfo.arguments.contains("-ForceOfflineMode")
+            let stopsArtwork = ProcessInfo.processInfo.arguments.contains("-R2QAStopArtwork")
             ReviewCrashRegressionPreview.configureFirebase(
-                allowedArtworkHost: isOffline ? nil : "itquest-r2-prototype.karirin419.workers.dev",
+                allowedArtworkHost: isOffline || stopsArtwork ? nil : "itquest-r2-prototype.karirin419.workers.dev",
                 isOffline: isOffline
             )
         } else if ProcessInfo.processInfo.arguments.contains(ReviewCrashRegressionPreview.argument) {
@@ -286,17 +397,21 @@ struct itApp: App {
         }
 #else
         FirebaseApp.configure()
+        LaunchDiagnostics.start(firstLaunch: InitialTutorialLaunchGate.isFirstLaunchSession)
 #endif
         do {
             try LocalCloudBackupCoordinator.shared.prepareColdStart()
+            LearningVideoExam.migrateSelectionIfNeeded(from: LearningQualification.selectionPreferenceKey)
             backupRestoreError = nil
         } catch {
+            LaunchDiagnostics.failed(.restore, error: error)
             backupRestoreError = error.localizedDescription
         }
         ReviewRequestManager.shared.recordAppUse()
         _ = InterstitialOpportunityCoordinator.shared
         authManager = AuthManager.shared
         PushNotificationService.shared.start()
+        Task { @MainActor in LimeStreakService.shared.start() }
         if backupRestoreError == nil {
             LearningSyncCoordinator.shared.start()
             LocalCloudBackupCoordinator.shared.start()
@@ -311,6 +426,24 @@ struct itApp: App {
             launchContent
                 .environmentObject(appState)
                 .environmentObject(connectivity)
+                .onReceive(authManager.$user) { user in
+                    QuestReplay.shared.setAccount(user?.uid)
+                }
+                .onAppear {
+                    QuestReplay.shared.setForeground(scenePhase == .active)
+                    ScreenPresence.shared.setActive(sharesScreen && scenePhase == .active)
+                }
+                .onChange(of: scenePhase) { phase in
+                    QuestReplay.shared.setForeground(phase == .active)
+                }
+                .onChange(of: sharesScreen && scenePhase == .active) { active in
+                    ScreenPresence.shared.setActive(active)
+                }
+                .onOpenURL { url in
+                    guard url.scheme == "itquest", url.host == "streak" else { return }
+                    NotificationCenter.default.post(name: .openLimeStreak, object: nil)
+                    Task { @MainActor in await LimeStreakService.shared.refresh() }
+                }
         }
     }
 
@@ -332,7 +465,34 @@ struct itApp: App {
             }.padding()
         } else {
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains(ReviewCrashRegressionPreview.argument) {
+        if ProcessInfo.processInfo.arguments.contains("-LearningModeUpdateNoticePreview") {
+            LearningModeUpdateNoticePreview()
+        } else if ProcessInfo.processInfo.arguments.contains(LearningVideoPracticePreview.argument) {
+            LearningVideoPracticePreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-DungeonIntroductionPreview") {
+            DungeonIntroductionPreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-VideoFeatureNoticePreview") {
+            HomeVideoNoticeQAView()
+        } else if ProcessInfo.processInfo.arguments.contains("-LearningVideoPreview") {
+            if ProcessInfo.processInfo.arguments.contains("-VideoPracticePlayerPreview") {
+                LearningVideoPracticePlayerPreview()
+            } else {
+                LearningVideoLibraryView(accountID: UserDefaults.standard.string(forKey: "VideoQAAccount") ?? "video-preview")
+            }
+        } else if ProcessInfo.processInfo.arguments.contains("-LimeStreakPreview") {
+            NavigationView { LimeStreakSettingsView() }
+        } else if ProcessInfo.processInfo.arguments.contains("-LoginBonusPreview") {
+            LoginBonusPreviewHost()
+        } else if ProcessInfo.processInfo.arguments.contains("-WelcomePreview") {
+            InitialLearningPreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-LeagueDefensePreview") {
+            LeagueDefenseNoticePreview()
+        } else if ProcessInfo.processInfo.arguments.contains("-QuestionTermLookupPreview") {
+            QuestionCardPreview(previewsTermLookup: true)
+        } else if ProcessInfo.processInfo.arguments.contains("-R2ArtworkQA")
+            && ProcessInfo.processInfo.arguments.contains("-R2QAGallery") {
+            R2ArtworkQAPreview()
+        } else if ProcessInfo.processInfo.arguments.contains(ReviewCrashRegressionPreview.argument) {
             ReviewCrashRegressionPreview()
         } else if ProcessInfo.processInfo.arguments.contains("-InitialLearningPreview") {
             InitialLearningPreview(startsAtResult: ProcessInfo.processInfo.arguments.contains("-InitialLearningResult"))

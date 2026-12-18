@@ -1,10 +1,11 @@
 import Foundation
 
-/// 開催期間は毎年・毎月繰り返す。終了日時は含まない（翌日0:00で受付終了）。
+/// 開催期間は毎年繰り返す。終了日時は含まない（翌日0:00で受付終了）。
 enum LimitedGachaEvent: String, CaseIterable, Identifiable {
-    case setsubun, sakura, summerFestival, halloween, christmas, divineFestival
+    case setsubun, sakura, rainySeason, tanabata, summerFestival, halloween, christmas, divineFestival
 
     private static let divineFestivalMaximumDays = 14
+    private static let divineFestivalMonths: Set<Int> = [3, 5, 8, 9, 11]
 
     var id: String { rawValue }
 
@@ -29,6 +30,8 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
         switch self {
         case .setsubun: return "鬼ヶ島の福招き"
         case .sakura: return "桜舞う・おとも学園"
+        case .rainySeason: return "雨音のあじさい庭園"
+        case .tanabata: return "願いをつなぐ天の川"
         case .summerFestival: return "星明かりのおとも夏祭り"
         case .halloween: return "月夜の魔法城"
         case .christmas: return "消えたプレゼント配送網"
@@ -40,10 +43,12 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
         switch self {
         case .setsubun: return "鬼も福の使いも、みんな仲間に。"
         case .sakura: return "桜の学園で、新しいおともと出会おう。"
+        case .rainySeason: return "雨音とあじさいに包まれて、おともたちと虹を探そう。"
+        case .tanabata: return "笹に願いを結んで、おともたちと星の川を渡ろう。"
         case .summerFestival: return "星明かりの夜に、おともたちと夏祭り。"
         case .halloween: return "仮装したおともが、月夜の魔法城に集合！"
         case .christmas: return "聖夜の街へ、プレゼントと学びを届けよう。"
-        case .divineFestival: return "スーパーレア以上が必ず出現する、毎月最大\(Self.divineFestivalMaximumDays)日間の祭典！"
+        case .divineFestival: return "スーパーレア以上が必ず出現する、季節の合間の最大\(Self.divineFestivalMaximumDays)日間の祭典！"
         }
     }
 
@@ -52,12 +57,17 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
 
     var bannerImageName: String { "limited-banner-\(rawValue)" }
     var cardImageName: String { "limited-card-\(rawValue)" }
-    var cardImageNames: [String] { [cardImageName, "\(cardImageName)-2", "\(cardImageName)-3"] }
+    var cardImageNames: [String] {
+        let count = self == .divineFestival ? 6 : 3
+        return (1...count).map { $0 == 1 ? cardImageName : "\(cardImageName)-\($0)" }
+    }
 
     var symbol: String {
         switch self {
         case .setsubun: return "sparkles"
         case .sakura: return "leaf.fill"
+        case .rainySeason: return "cloud.rain.fill"
+        case .tanabata: return "star.fill"
         case .summerFestival: return "sparkles"
         case .halloween: return "moon.stars.fill"
         case .christmas: return "gift.fill"
@@ -69,6 +79,8 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
         switch self {
         case .setsubun: return "E86C55"
         case .sakura: return "F5A9C9"
+        case .rainySeason: return "8FADE0"
+        case .tanabata: return "A9A1F2"
         case .summerFestival: return "69C8EC"
         case .halloween: return "F4A340"
         case .christmas: return "76C5A0"
@@ -80,34 +92,28 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
         let calendar = Self.calendar
         if self == .divineFestival {
             let month = calendar.dateInterval(of: .month, for: date)!
+            let noFestival = DateInterval(start: month.start, duration: 0)
+            // 月初への振り替えはしない。梅雨・七夕を含む休止月は月全体を休止する。
+            guard Self.divineFestivalMonths.contains(calendar.component(.month, from: date)) else {
+                return noFestival
+            }
             let seasonalIntervals = Self.allCases.filter { $0 != .divineFestival }
                 .map { $0.interval(containingYearOrMonthOf: date) }
-            var end = month.end
-            let noFestival = DateInterval(start: month.start, duration: 0)
-            var longest = noFestival
-            // 月末から空きを調べ、最大14日間の最長枠を選ぶ。同じ長さなら月末に近い方を優先する。
-            while end > month.start {
-                let previousEvent = seasonalIntervals
-                    .filter { $0.start < end && month.start < $0.end }
-                    .max { $0.end < $1.end }
-                let earliestStart = min(previousEvent?.end ?? month.start, end)
-                let preferredStart = calendar.date(byAdding: .day, value: -Self.divineFestivalMaximumDays, to: end)!
-                let interval = DateInterval(start: max(earliestStart, preferredStart), end: end)
-                if interval.start == preferredStart { return interval }
-                if interval.duration > longest.duration {
-                    longest = interval
-                }
-                end = previousEvent?.start ?? month.start
-            }
-            // 将来の日程変更で連続7日間を確保できない月は休止する。
-            let minimumEnd = calendar.date(byAdding: .day, value: 7, to: longest.start)!
-            return longest.end >= minimumEnd ? longest : noFestival
+            let latestSeasonalEnd = seasonalIntervals
+                .filter { $0.start < month.end && month.start < $0.end }
+                .map(\.end).max() ?? month.start
+            let preferredStart = calendar.date(byAdding: .day, value: -Self.divineFestivalMaximumDays, to: month.end)!
+            let start = min(max(latestSeasonalEnd, preferredStart), month.end)
+            let minimumEnd = calendar.date(byAdding: .day, value: 7, to: start)!
+            return minimumEnd <= month.end ? DateInterval(start: start, end: month.end) : noFestival
         }
         let year = calendar.component(.year, from: date)
         let bounds: (Int, Int, Int, Int)
         switch self {
         case .setsubun: bounds = (1, 18, 2, 8)
         case .sakura: bounds = (4, 1, 4, 22)
+        case .rainySeason: bounds = (6, 8, 6, 29)
+        case .tanabata: bounds = (7, 7, 7, 28)
         case .summerFestival: bounds = (8, 3, 8, 24)
         case .halloween: bounds = (10, 11, 11, 1)
         case .christmas: bounds = (12, 8, 12, 29)
@@ -138,6 +144,7 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
 
     func periodText(at date: Date) -> String {
         let interval = interval(containingYearOrMonthOf: date)
+        guard interval.duration > 0 else { return "今月は開催しません" }
         let formatter = DateFormatter()
         formatter.calendar = Self.calendar
         formatter.timeZone = Self.calendar.timeZone
@@ -174,6 +181,26 @@ enum LimitedGachaEvent: String, CaseIterable, Identifiable {
                 ("桜灯のユラ", nil), ("花灯りメンダコ・メロ", "メンダコ メロ"),
                 ("桜舞う鳳凰", "鳳凰"), ("花守獣フロラ", nil),
                 ("千年桜の主・桜姫", nil)
+            ])
+        case .rainySeason:
+            return Self.seasonal([
+                ("レインコートライム", "ライム"), ("しずくるん", nil),
+                ("あじさいポポ", nil), ("雨がくれ忍太", "忍太"),
+                ("てるてるモコ", nil), ("雨傘ロボノコ", "ロボノコ"),
+                ("かたつむりコロネ", nil), ("あじさい天狗丸", "天狗丸"),
+                ("傘の妖精パララ", nil), ("雨灯のピカリ", "チョウチン魚 ピカリ"),
+                ("雨池の玄武", "玄武"), ("紫陽花守護獣ハイドラ", nil),
+                ("虹雨龍プルヴィア", nil)
+            ])
+        case .tanabata:
+            return Self.seasonal([
+                ("星飾りライム", "ライム"), ("短冊の精ササラ", nil),
+                ("笹舟うさぎルナ", nil), ("七夕ぴょこん", "ぴょこん"),
+                ("流れ星モモ", nil), ("星織りメカベアー", "メカベアー"),
+                ("天の川カワウソミオ", nil), ("星見の月読命", "月読命"),
+                ("織姫の妖精ベガ", nil), ("星飾りクリスタ", "宝石ガニ クリスタ"),
+                ("星笹の白虎", "白虎"), ("彦星獣アルタ", nil),
+                ("天河龍ミルキーラ", nil)
             ])
         case .summerFestival:
             return Self.seasonal([

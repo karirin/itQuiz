@@ -477,12 +477,14 @@ private struct InteractiveSwipeBackModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isEnabled) private var controlsEnabled
     let isEnabled: Bool
+    let edgeOnly: Bool
     let onBack: (() -> Void)?
 
     func body(content: Content) -> some View {
         content.background {
             InteractivePopGestureEnabler(
                 isEnabled: isEnabled && controlsEnabled,
+                edgeOnly: edgeOnly,
                 usesCustomAction: onBack != nil,
                 onBack: onBack ?? { dismiss() }
             )
@@ -495,6 +497,7 @@ private struct InteractiveSwipeBackModifier: ViewModifier {
 /// 保存・確認が必要な画面は左端スワイプで戻るボタンと同じ処理を呼ぶ。
 private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
     let isEnabled: Bool
+    let edgeOnly: Bool
     let usesCustomAction: Bool
     let onBack: () -> Void
 
@@ -507,6 +510,7 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: InteractivePopGestureViewController, context: Context) {
         controller.isSwipeEnabled = isEnabled
+        controller.edgeOnly = edgeOnly
         controller.usesCustomAction = usesCustomAction
         controller.onBack = onBack
         DispatchQueue.main.async { [weak controller] in
@@ -521,6 +525,7 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
 
 private final class InteractivePopGestureViewController: UIViewController, UIGestureRecognizerDelegate {
     var isSwipeEnabled = true
+    var edgeOnly = false
     var usesCustomAction = false
     var onBack: (() -> Void)?
     private var isVisible = false
@@ -655,7 +660,7 @@ private final class InteractivePopGestureViewController: UIViewController, UIGes
             return velocity.x > 0 && velocity.x > abs(velocity.y)
         }
         if gestureRecognizer === contentPopGesture {
-            guard !usesCustomAction else { return false }
+            guard !usesCustomAction, !edgeOnly else { return false }
             return contentPopOriginalDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? false
         }
         // 独自処理がある場合は標準 pop を抑止し、保存や確認を飛ばさない。
@@ -711,8 +716,8 @@ extension View {
     }
 
     /// 左端から右へスワイプして戻る。独自処理は戻るボタンと同じ action を渡す。
-    func interactiveSwipeBackEnabled(_ isEnabled: Bool = true, onBack: (() -> Void)? = nil) -> some View {
-        modifier(InteractiveSwipeBackModifier(isEnabled: isEnabled, onBack: onBack))
+    func interactiveSwipeBackEnabled(_ isEnabled: Bool = true, edgeOnly: Bool = false, onBack: (() -> Void)? = nil) -> some View {
+        modifier(InteractiveSwipeBackModifier(isEnabled: isEnabled, edgeOnly: edgeOnly, onBack: onBack))
     }
 }
 

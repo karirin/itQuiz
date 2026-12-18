@@ -72,6 +72,11 @@ extension QuizLevel {
         case .sekkei: return "システム設計"
         case .kaihatu: return "システム開発"
         case .unyouhoshu: return "システム運用・保守"
+        default:
+            guard let exam = additionalExam else { return description }
+            if self == exam.reviewLevel { return "\(exam.title)の復習" }
+            guard let category = exam.categories.first(where: { $0.level == self }) else { return exam.title }
+            return "\(exam.title)・\(category.title)"
         }
     }
 }
@@ -89,6 +94,8 @@ class RateManager {
         guard let event = LearningStatsEvent(id: sessionId, userID: userId, quizType: quizType.description,
                                              answers: totalAnswers, correct: correctAnswers, completedAt: completedAt),
               LearningStatsOutbox.enqueue(event) else { return false }
+        StudyDayProgress.record(user: userId, level: event.quizType, id: event.id,
+                                answers: event.answers, day: event.day)
         PushNotificationService.shared.recordLearningActivity(userId: userId)
         Task { @MainActor in LearningSyncCoordinator.shared.flush() }
         return true

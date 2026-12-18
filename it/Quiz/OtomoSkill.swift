@@ -180,8 +180,42 @@ enum OtomoSkill: String, CaseIterable, Codable {
 
     init?(companionName: String?) {
         guard let companionName else { return nil }
-        self.init(rawValue: companionName.trimmingCharacters(in: .whitespacesAndNewlines))
+        let name = companionName.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping
+        guard let skill = Self(rawValue: name) ?? Self.seasonalSkillTemplates[name] else { return nil }
+        self = skill
     }
+
+    /// 新しい季節衣装は元のおとものスキルを継承し、新規おともは既存の同系統スキルを使う。
+    /// リーグ戦側の seasonal-companion-skills.json と同じ対応を保つ。
+    static let seasonalSkillTemplates: [String: OtomoSkill] = [
+        "レインコートライム": .lime,
+        "しずくるん": .ussan,
+        "あじさいポポ": .momon,
+        "雨がくれ忍太": .ninta,
+        "てるてるモコ": .komori,
+        "雨傘ロボノコ": .robonoko,
+        "かたつむりコロネ": .youngGenbu,
+        "あじさい天狗丸": .tengumaru,
+        "傘の妖精パララ": .fujin,
+        "雨灯のピカリ": .pikari,
+        "雨池の玄武": .genbu,
+        "紫陽花守護獣ハイドラ": .granshell,
+        "虹雨龍プルヴィア": .auroria,
+        "星飾りライム": .lime,
+        "短冊の精ササラ": .miniBell,
+        "笹舟うさぎルナ": .pyonkichi,
+        "七夕ぴょこん": .pyokon,
+        "流れ星モモ": .luika,
+        "星織りメカベアー": .mechaBear,
+        "天の川カワウソミオ": .mero,
+        "星見の月読命": .tsukuyomi,
+        "織姫の妖精ベガ": .orihime,
+        "星飾りクリスタ": .crista,
+        "星笹の白虎": .byakko,
+        "彦星獣アルタ": .hoshigaruma,
+        "天河龍ミルキーラ": .auroria,
+    ]
 
     var preparesOnEnemy: Bool {
         switch self {

@@ -56,14 +56,12 @@ levels = local[local.index("enum LocalReviewCategory"):local.index("struct Local
 swift = r'''
 import Foundation
 @_silgen_name("validateFirebasePath") func validateFirebasePath(_ value: UnsafePointer<CChar>) -> Int32
-enum QuizLevel: String {
-    case itBasic,itStrategy,itTechnology,itManagement,incorrectITAnswer
-    case infoBasic,infoStrategy,infoTechnology,infoManagement,incorrectInfoAnswer
-    case appliedBasic,appliedStrategy,appliedTechnology,appliedManagement,incorrectAppliedAnswer
-    case computerSystem,softHard,netwarkTusin,ESsecurity,incorrectESAnswer
-    case kikaku,sekkei,kaihatu,unyouhoshu,incorrectITStrategyAnswer,incorrectAnswer
-    var description: String { rawValue }
-}
+'''
+level_source=(ROOT/'App/PentagonShape.swift').read_text()
+level_start=level_source.index('enum QuizLevel:')
+level_end=level_source.index('\n}',level_start)+2
+swift+=level_source[level_start:level_end]+r'''
+
 enum Spy {
     static var rejected: [String] = []
     static var operations: [String] = []
@@ -148,7 +146,11 @@ final class Audio {
     func playCorrectSound() {}; func playAttackSound() {}; func playDownSound() {}
     func playUnCorrectSound() {}; func playMonsterAttackSound() {}
 }
-final class Auth { var currentUserId: String? = "probe-user"; func recordAnswer(isCorrect: Bool) {} }
+final class Auth {
+    var currentUserId: String? = "probe-user"
+    func recordAnswer(isCorrect: Bool) {}
+    func recordLearningAnswer(isCorrect: Bool, quizLevel: QuizLevel, isReview: Bool) {}
+}
 final class Connectivity { var isConnected = true }
 final class AppState { var isSubscribed = true }
 final class Tour { enum Step { case question }; var step = Step.question }
@@ -181,6 +183,9 @@ final class Probe {
     var activeQuizzes: [QuizQuestion]
     var quizLevel: QuizLevel
     var currentQuizIndex = 0
+    var answerID: UUID?
+    var showIncorrectBackground = false
+    var isPresenting = true
     var currentQuiz: QuizQuestion { activeQuizzes[currentQuizIndex] }
     var isQuizReady = true, showCompletionMessage = false, isLearningTour = false
     var hasAnswered = false, showExplanationModal = false, isInfiniteMode = false
@@ -191,25 +196,35 @@ final class Probe {
     var timer: Timer?
     var onAnswered: ((QuizQuestion) -> Void)?
     var authManager = Auth(), audioManager = Audio(), connectivity = Connectivity(), appState = AppState()
+    var reviewSessionUserID: String? { authManager.currentUserId }
     var learningTour = Tour()
     var comboCount = 0, correctAnswerCount = 0, answerCount = 0, monsterHP = 3000, userAttack = 30, playerHP = 1000, monsterType = 0, monsterAttack = 30
     var attackImpact: QuizAttackImpact?
     var showMonsterDownImage = false, showAttackImage = false
+    var appliesOtomoSkills: Bool { false }
+    var otomoBattle: OtomoBattle?
+    var otomoSkillActivation: OtomoSkillActivation?
+    var otomoTurn: OtomoBattleTurn {
+        .init(hp: playerHP, maxHP: 1000, attack: userAttack, enemyHP: monsterHP, enemyMaxHP: 3000, enemyID: monsterType)
+    }
     var quizResults: [QuizResult] = []
     var isReviewQuiz: Bool { quizLevel == .incorrectAnswer || quizLevel.isLocalIncorrectReview }
     init(_ question: QuizQuestion, _ level: QuizLevel, online: Bool) {
         activeQuizzes = [question]; quizLevel = level; connectivity.isConnected = online
     }
+    var canInteractWithQuestion: Bool { !hasAnswered && !showExplanationModal && !showCompletionMessage && reviewUnansweredReason == nil && currentQuiz.hasValidAnswer }
+    func recordWeekAnswer(correct: Bool) {}
     func claimReviewAnswer() -> Bool { true }
     func recordLocalReview(correct: Bool) {}
     func comboAdjustedDamage() -> Int { 30 }
     func registerSuccessfulCombo() {}
     func moveToNextQuiz() {}
+    func applyMonsterDamage() { playerHP -= monsterAttack }
     func resetCombo(withTitle: String, subtitle: String, colors: [Color]) {}
     func applyTimeoutComboPenalty() {}
     func saveIncorrectAnswerIfNeeded(_ answer: IncorrectAnswer) {}
 '''
-for signature in ["    func answerSelectionAction(", "    private func recordUnansweredReview(",
+for signature in ["    func answerSelectionAction(", "    private func isCurrentAnswer(", "    private func canSelectAnswer(", "    private func recordUnansweredReview(",
                   "    private func recordReviewFailureIfNeeded(",
                   "    private func removeCorrectAnswer(at"]:
     # The probe is a reference type; make the original value-type closure's
@@ -261,6 +276,23 @@ swift += r'''
             }
             rows.append(["case": "result_retry_" + exam, "questions": bank.count,
                          "invalidPathExceptions": invalid])
+        }
+        for exam in AdditionalExam.allCases {
+            let questions = exam.categories.flatMap(\.questions)
+            for question in questions {
+                for online in [false, true] {
+                    for correct in [false, true] {
+                        Spy.reset()
+                        let probe = Probe(question, exam.reviewLevel, online: online)
+                        let index = correct ? question.correctAnswerIndex : (question.correctAnswerIndex + 1) % 4
+                        probe.answerSelectionAction(index: index)
+                        precondition(Spy.rejected.isEmpty && probe.quizResults.count == 1)
+                        precondition(probe.quizResults[0].isCorrect == correct)
+                    }
+                }
+            }
+            rows.append(["case": "new_exam_review_" + exam.rawValue, "questions": questions.count,
+                         "answerScenarios": questions.count * 4, "invalidPathExceptions": 0])
         }
         let valid = QuizQuestion(id: "-remote123", question: "probe", choices: ["A", "B", "C", "D"], correctAnswerIndex: 0, explanation: "probe")
         if CommandLine.arguments.contains("--invalid-answer-index") {
@@ -328,8 +360,11 @@ with tempfile.TemporaryDirectory(prefix="review-crash-probe-") as tmp:
              for exam in ["ITPassport", "Fundamental", "Applied"]
              for section in ["Basic", "Technology", "Strategy", "Management"]]
     subprocess.run(["xcrun", "swiftc", str(ROOT / "Quiz/QuizQuestion.swift"),
+                    str(ROOT / "Quiz/OtomoSkill.swift"), str(ROOT / "Quiz/OtomoBattle.swift"),
                     str(ROOT / "Quiz/ReviewQuestionContent.swift"), str(ROOT / "Quiz/ReviewQuestionContentPayload.swift"),
-                    *map(str, banks), str(ROOT / "Tests/LegacyIncorrectAnswerServiceTests.swift"), str(tmp / "Probe.swift"), str(tmp / "Validation.o"),
+                    *map(str, banks),
+                    str(ROOT / "Quiz/AdditionalExamCatalog.swift"),
+                    *[str(ROOT / f"Quiz/AdditionalExamQuestionBank{exam}{suffix}.swift") for exam in ["SG", "SC", "NW", "DB"] for suffix in ["", "Expansion"]], str(ROOT / "Tests/LegacyIncorrectAnswerServiceTests.swift"), str(tmp / "Probe.swift"), str(tmp / "Validation.o"),
                     "-Xlinker", "-framework", "-Xlinker", "Foundation", "-o", str(tmp / "probe")], check=True)
     result = subprocess.run([str(tmp / "probe")], capture_output=True, text=True, check=True)
     rows = json.loads(result.stdout)

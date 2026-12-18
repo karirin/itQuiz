@@ -10,6 +10,7 @@ enum AppNotificationDestination: Equatable {
     case review
     case dailyLearning
     case initialLearning(userID: String?)
+    case openingLesson
     case friendRequests
     case leagueLegacyReward
     case guild
@@ -27,6 +28,8 @@ final class AppNotificationRouter: ObservableObject {
         guard let rawType = userInfo["type"] as? String else { return }
 
         switch rawType {
+        case "opening_lesson":
+            pendingDestination = .openingLesson
         case "initial_learning":
             pendingDestination = .initialLearning(userID: userInfo["userID"] as? String)
         case "review_due":
@@ -292,7 +295,11 @@ final class PushNotificationService: ObservableObject {
             ? "最初の3問で間違えた問題を復習しましょう。ホームからすぐに始められます。"
             : "ITパスポートの新しい3問が待っています。ホームからすぐに始められます。"
         content.sound = .default
-        content.userInfo = ["type": "initial_learning",
+        if plan.isOpeningLesson == true {
+            content.title = "レッスン2に挑戦しよう"
+            content.body = "今日はコンピュータの基本機能を学ぼう。ホームから始められるよ。"
+        }
+        content.userInfo = ["type": plan.isOpeningLesson == true ? "opening_lesson" : "initial_learning",
                             "userID": userId ?? InitialLearningPlanStore.localGuestID, "independentHour": independentHour]
         let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         let request = UNNotificationRequest(identifier: Self.initialLearningReminderID, content: content,

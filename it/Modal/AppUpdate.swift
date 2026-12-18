@@ -14,6 +14,7 @@ struct AppUpdate: Identifiable {
     let title: String
     let introduction: String
     let features: [Feature]
+    var requiresReturningLaunch = false
 
     var categoryLabel: String {
         version.map { "バージョン \($0)" } ?? "期間限定イベント"
@@ -55,6 +56,19 @@ struct AppUpdate: Identifiable {
     // 公開済みのお知らせは残し、新しい更新を先頭に追加する。
     // 公開日が決まるまでは、案内に日付を表示しない。
     static let history: [AppUpdate] = [
+        AppUpdate(
+            id: "10.17-ranked-league",
+            version: "10.17",
+            title: "リーグ戦が追加されました",
+            introduction: "おともと一緒に、他のプレイヤーとのクイズ対戦に挑めるようになりました。",
+            features: [
+                Feature(
+                    id: "ranked-league", symbol: "trophy.fill", title: "ホームからリーグ戦に参加",
+                    message: "ホームの「リーグ戦」を開き、「対戦相手を探す」をタップして対戦を始めましょう。"
+                )
+            ],
+            requiresReturningLaunch: true
+        ),
         AppUpdate(
             id: "10.17-home-story-learning-library",
             version: "10.17",
@@ -124,9 +138,10 @@ enum AppUpdateReadState {
     static let automaticPresentationIDsKey = "appUpdates.automaticallyPresentedIDs.v1"
 
     static func nextAutomaticUpdate(at date: Date, readIDs: Data, presentedIDs: Data,
-                                    legacyPresentedID: String) -> AppUpdate? {
+                                    legacyPresentedID: String, allowsReturningLaunchUpdate: Bool) -> AppUpdate? {
         AppUpdate.homeUpdates(at: date).first {
-            $0.id != legacyPresentedID
+            (!$0.requiresReturningLaunch || allowsReturningLaunchUpdate)
+                && $0.id != legacyPresentedID
                 && !contains($0.id, in: readIDs)
                 && !contains($0.id, in: presentedIDs)
         }

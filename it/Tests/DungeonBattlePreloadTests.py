@@ -1,10 +1,11 @@
 """Exercise production dungeon preloading with deterministic Firebase stand-ins."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-auth = (ROOT / "Managers/AuthManager.swift").read_text()
+auth = Path(os.environ.get("ITQUIZ_AUTH_SOURCE", ROOT / "Managers/AuthManager.swift")).read_text()
 story = (ROOT / "Story/StoryView.swift").read_text()
 
 
@@ -20,7 +21,8 @@ def block(source, marker):
 # Returning to the map must preload even after the one-time map setup has run.
 appearance = block(story, ".onAppear {\n                    isDungeonVisible = true")
 assert appearance.index("startDungeonBattlePlayerPreload()") < appearance.index("guard !hasAppeared")
-assert story.count("onDismiss: resumeBattlePlayerPreload") == 2
+assert "onDismiss: resumeBattlePlayerPreload" in story
+assert "resumeBattlePlayerPreload()" in block(story, "private func finishMonsterBattlePresentation()")
 assert "stopDungeonBattlePlayerPreload()" in block(story, ".onChange(of: isPresented)")
 assert "stopDungeonBattlePlayerPreload()" in block(story, ".onChange(of: scenePhase)")
 assert "if !viewModel.showMonsterQuizList && !viewModel.showUserStoryQuiz" in story
@@ -49,6 +51,8 @@ final class DatabaseReference {
     let path: String
     var callbacks: [DatabaseHandle: (Snapshot) -> Void] = [:]
     var cancelled: ((Error) -> Void)?
+    var singleRead: ((Snapshot) -> Void)?
+    var singleReadCancelled: ((Error) -> Void)?
     var reads = 0
     init(_ path: String) { self.path = path }
     func child(_ name: String) -> DatabaseReference { Database.ref(path + "/" + name) }
@@ -58,6 +62,10 @@ final class DatabaseReference {
     }
     func removeObserver(withHandle handle: DatabaseHandle) { callbacks.removeValue(forKey: handle) }
     func send(_ value: Any?) { Array(callbacks.values).forEach { $0(Snapshot(value: value)) } }
+    func observeSingleEvent(of event: Event, with callback: @escaping (Snapshot) -> Void,
+                            withCancel cancel: @escaping (Error) -> Void) {
+        reads += 1; singleRead = callback; singleReadCancelled = cancel
+    }
 }
 final class Database {
     static var refs: [String: DatabaseReference] = [:]
@@ -74,6 +82,9 @@ source += "final class Probe {\n @Published var user: FirebaseAuth.User? {" + bl
 source += auth[auth.index("    private typealias BattlePlayerCompletion"):auth.index("    init() {", auth.index("    private typealias BattlePlayerCompletion"))]
 source += r'''
     var levelUpEvent: Int?
+    var recentQuizRewardChanges: [Int] = []
+    var avatarSelectionRevision = 0
+    var avatars: [Int] = []
     var currentUserId: String? { user?.uid }
     var fallbackReads = 0
     var fallbackCompletions: [(String?, [[String: Any]]?, Int?, Int?, Int?, Int?) -> Void] = []
@@ -85,6 +96,9 @@ for name in ("startDungeonBattlePlayerPreload", "stopDungeonBattlePlayerPreload"
     source += f"func {name}() {{" + block(auth, "func " + name + "()") + "}\n"
 source += "func fetchDungeonBattlePlayer(completion: @escaping (String?, [[String: Any]]?, Int?, Int?, Int?, Int?) -> Void) {"
 source += block(auth, "func fetchDungeonBattlePlayer(") + "}\n}\n"
+source += "final class ProfileReadProbe { var currentUserId: String? = \"Legacy\"\n"
+source += "func fetchUserInfo(completion: @escaping (String?, [[String: Any]]?, Int?, Int?, Int?, Int?) -> Void) {"
+source += block(auth, "func fetchUserInfo(") + "}\n}\n"
 source += r'''
 var checks = 0
 func check(_ value: Bool, _ description: String) { checks += 1; precondition(value, description) }
@@ -159,6 +173,54 @@ check(p.fallbackReads == 3, "invalid cached profile is never marked ready")
 p.fallbackCompletions.removeFirst()("Player", [], 100, 100, 20, 0)
 p.stopDungeonBattlePlayerPreload(); p.startDungeonBattlePlayerPreload(); d.send(data(hp: 160))
 p.fetchDungeonBattlePlayer { _, _, _, hp, _, _ in check(hp == 160, "returning to dungeon reloads the current profile") }
+
+// Legacy profiles may have no tutorial state even though their battle stats are complete.
+var legacy = data(hp: 130, attack: 26)
+legacy.removeValue(forKey: "tutorialNum")
+private let legacyInfo = DungeonBattlePlayerInfo(data: legacy)
+check(legacyInfo?.hp == 130 && legacyInfo?.attack == 26 && legacyInfo?.tutorial == 0,
+      "missing tutorial state must not reject valid battle stats")
+p.user = FirebaseAuth.User(uid: "Legacy"); p.startDungeonBattlePlayerPreload()
+let legacyRef = Database.ref("/users/Legacy")
+var legacyResponses = 0
+p.fetchDungeonBattlePlayer { name, avatars, money, hp, attack, tutorial in
+    legacyResponses += 1
+    check(name == "Player" && avatars?.count == 1 && money == 100 && hp == 130 && attack == 26 && tutorial == 0,
+          "preload completes a legacy battle without falling back or changing stats")
+}
+legacyRef.send(legacy)
+check(legacyResponses == 1 && p.fallbackReads == 3, "legacy preload succeeds exactly once without another read")
+
+let reader = ProfileReadProbe()
+var singleResponses = 0
+reader.fetchUserInfo { name, avatars, money, hp, attack, tutorial in
+    singleResponses += 1
+    check(name == "Player" && avatars?.count == 1 && money == 100 && hp == 130 && attack == 26 && tutorial == 0,
+          "ordinary profile read also accepts missing tutorial state")
+}
+legacyRef.singleRead?(Snapshot(value: legacy))
+check(singleResponses == 1, "legacy fallback completes exactly once")
+for step in [0, 4, 7, 8] {
+    var profile = legacy; profile["tutorialNum"] = step
+    check(DungeonBattlePlayerInfo(data: profile)?.tutorial == step, "preload preserves saved tutorial state")
+    reader.fetchUserInfo { _, _, _, hp, _, tutorial in
+        check(hp == 130 && tutorial == step, "ordinary read preserves saved tutorial state")
+    }
+    legacyRef.singleRead?(Snapshot(value: profile))
+}
+for field in ["avatars", "userMoney", "userHp", "userAttack"] {
+    var incomplete = legacy; incomplete.removeValue(forKey: field)
+    check(DungeonBattlePlayerInfo(data: incomplete) == nil, "preload must reject missing required stats")
+    reader.fetchUserInfo { _, avatars, money, hp, attack, tutorial in
+        check(avatars == nil && money == nil && hp == nil && attack == nil && tutorial == nil,
+              "ordinary read must reject missing required stats")
+    }
+    legacyRef.singleRead?(Snapshot(value: incomplete))
+}
+reader.fetchUserInfo { _, _, _, hp, _, _ in check(hp == nil, "permission denial still fails ordinary read") }
+legacyRef.singleReadCancelled?(Denied())
+reader.currentUserId = nil
+reader.fetchUserInfo { _, _, _, hp, _, _ in check(hp == nil, "signed-out ordinary read still fails") }
 print("Dungeon preload: \(checks) checks passed")
 '''
 

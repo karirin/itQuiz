@@ -1,0 +1,19 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "active": {
+      "$uid": {
+        "$session": {
+          ".write": "auth != null && auth.uid === $uid && $session.matches(/^[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{12}$/)",
+          ".validate": "newData.hasChildren(['screen', 'at']) && newData.child('at').val() === now && newData.getPriority() === null",
+          "screen": {
+            ".validate": "newData.isString() && newData.getPriority() === null && newData.val().matches(/^(home|menu|onboarding|loginBonus|learning|practice|diagnostic|review|results|plan|weakness|topics|topicPractice|bookmarks|glossary|term|videos|videoTopic|video|shorts|videoPractice|dungeon|dungeonBattle|dungeonResult|story|storyBattle|league|leagueBattle|leagueResult|ranking|guild|guildBoss|raid|friends|companions|catalog|inventory|gacha|titles|missions|analysis|settings|backup|account|notifications|privacy|premium|basicsAreas|basicsPath|basicsReview|basicsReviewAnswer|basicsReviewClear|basicsTreasure|basicsFlow|basicsFinish|basicsStamina|basicsMenu|(basicsGuide|basicsQuestion|basicsBoss|basicsRetry|basicsExplanation|basicsClear|basicsGameOver):([1-9]|1[0-6]))$/)"
+          },
+          "at": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

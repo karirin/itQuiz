@@ -1,0 +1,54 @@
+[
+  {
+    "exam": "st",
+    "topic": "st_governance",
+    "id": "st.kikaku.129",
+    "question": "ITガバナンスにおいて、情報システムのリスクを評価するために用いるフレームワークはどれですか？",
+    "choices": [
+      "ITIL",
+      "COBIT",
+      "PRINCE2",
+      "PMBOK"
+    ],
+    "correctAnswerIndex": 1
+  },
+  {
+    "exam": "st",
+    "topic": "st_ea",
+    "id": "st.sekkei.171",
+    "question": "エンタープライズアーキテクチャの利点は次のうちどれですか？",
+    "choices": [
+      "開発スピードが遅くなる",
+      "ユーザーインターフェースが複雑になる",
+      "システムのパフォーマンスが低下する",
+      "システムの一貫性と統合性を高める"
+    ],
+    "correctAnswerIndex": 3
+  },
+  {
+    "exam": "st",
+    "topic": "st_requirement",
+    "id": "st.kaihatu.14",
+    "question": "要求工学（リクワイアメントエンジニアリング）の主要な目的は次のうちどれですか？",
+    "choices": [
+      "コードの最適化を行う",
+      "ユーザのニーズを正確に把握する",
+      "システムの運用手順を定義する",
+      "プロジェクトのスケジュールを作成する"
+    ],
+    "correctAnswerIndex": 1
+  },
+  {
+    "exam": "st",
+    "topic": "st_sla",
+    "id": "st.unyouhoshu.16",
+    "question": "サービスレベルアグリーメント（SLA）の役割は何ですか？",
+    "choices": [
+      "ユーザーの満足度を向上させるため",
+      "システムのコストを削減するため",
+      "サービスの提供者と受益者間で合意されたサービスの品質基準を明確にするため",
+      "システムのパフォーマンスを向上させるため"
+    ],
+    "correctAnswerIndex": 2
+  }
+]

@@ -261,6 +261,7 @@ struct IllustratedView: View {
         .navigationBarBackButtonHidden(true)
         .navigationBarItems(leading: backButton)
         .interactiveSwipeBackEnabled(!showDetail, onBack: { presentationMode.wrappedValue.dismiss() })
+        .questScreen(.catalog)
         .onAppear {
             authManager.fetchAvatars {}
         }

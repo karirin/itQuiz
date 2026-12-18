@@ -1,0 +1,125 @@
+{
+  "exam": "ITストラテジスト試験",
+  "topics": [
+    {
+      "id": "st_governance",
+      "title": "ITガバナンスとCOBIT",
+      "category": "企画",
+      "main": {
+        "file": "st_governance.mp4",
+        "seconds": 89.1,
+        "access": "free"
+      },
+      "shorts": [
+        {
+          "file": "st_governance_short1.mp4",
+          "title": "ITガバナンスとは",
+          "seconds": 26,
+          "access": "free"
+        },
+        {
+          "file": "st_governance_short2.mp4",
+          "title": "COBITとITILの違い",
+          "seconds": 27.2,
+          "access": "free"
+        },
+        {
+          "file": "st_governance_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 33.6,
+          "access": "free"
+        }
+      ]
+    },
+    {
+      "id": "st_ea",
+      "title": "エンタープライズアーキテクチャ",
+      "category": "設計",
+      "main": {
+        "file": "st_ea.mp4",
+        "seconds": 87.4,
+        "access": "free"
+      },
+      "shorts": [
+        {
+          "file": "st_ea_short1.mp4",
+          "title": "EAの4つの体系",
+          "seconds": 26.8,
+          "access": "free"
+        },
+        {
+          "file": "st_ea_short2.mp4",
+          "title": "現状から理想へ",
+          "seconds": 25,
+          "access": "free"
+        },
+        {
+          "file": "st_ea_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 32,
+          "access": "free"
+        }
+      ]
+    },
+    {
+      "id": "st_requirement",
+      "title": "要求工学と要求の種類",
+      "category": "開発",
+      "main": {
+        "file": "st_requirement.mp4",
+        "seconds": 88.9,
+        "access": "free"
+      },
+      "shorts": [
+        {
+          "file": "st_requirement_short1.mp4",
+          "title": "要求工学の流れ",
+          "seconds": 26.6,
+          "access": "free"
+        },
+        {
+          "file": "st_requirement_short2.mp4",
+          "title": "機能要件と非機能要件",
+          "seconds": 25.2,
+          "access": "free"
+        },
+        {
+          "file": "st_requirement_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.1,
+          "access": "free"
+        }
+      ]
+    },
+    {
+      "id": "st_sla",
+      "title": "SLAとサービスレベル管理",
+      "category": "運用保守",
+      "main": {
+        "file": "st_sla.mp4",
+        "seconds": 88.5,
+        "access": "free"
+      },
+      "shorts": [
+        {
+          "file": "st_sla_short1.mp4",
+          "title": "SLAとは",
+          "seconds": 25.4,
+          "access": "free"
+        },
+        {
+          "file": "st_sla_short2.mp4",
+          "title": "サービスレベル管理",
+          "seconds": 22.8,
+          "access": "free"
+        },
+        {
+          "file": "st_sla_short3.mp4",
+          "title": "この問題わかる？",
+          "seconds": 35.6,
+          "access": "free"
+        }
+      ]
+    }
+  ]
+}

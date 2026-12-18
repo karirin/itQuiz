@@ -2,6 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>FirebaseCrashlyticsCollectionEnabled</key>
+	<string>$(QUEST_CRASHLYTICS_ENABLED)</string>
+	<key>ITQuestClarityProjectID</key>
+	<string>$(ITQUEST_CLARITY_PROJECT_ID)</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>ITQuestVideoManifestURL</key>
+	<string>https://firebasestorage.googleapis.com/v0/b/itquiz-9b027.firebasestorage.app/o/learning-videos%2Faccess-v1%2Fmanifest.json?alt=media&amp;token=5dce6319-8cd5-4dc7-858a-b066e63ef0ab</string>
+	<key>ITQuestArtworkBaseURL</key>
+	<string>https://itquest-r2-prototype.karirin419.workers.dev</string>
 	<key>LocalCloudBackupEnabled</key>
 	<false/>
 	<key>CFBundleLocalizations</key>
@@ -255,5 +269,20 @@
 		<key>UILaunchScreen</key>
 		<dict/>
 	</dict>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>itquest.streak</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>itquest</string>
+			</array>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+		</dict>
+	</array>
 </dict>
 </plist>

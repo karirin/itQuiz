@@ -167,6 +167,7 @@ struct GuildBossBattleView: View {
                 )
                 .navigationBarBackButtonHidden(true)
             }
+            .questScreen(.guildBoss)
             .onAppear(perform: setupBattle)
             .onChange(of: guildManager.raid?.bossHP) { newValue in
                 guard phase == .fighting, let hp = newValue, hp <= 0 else { return }
@@ -238,19 +239,24 @@ struct GuildBossBattleView: View {
 
             // ボス画像 + コンボバッジ
             ZStack {
-                if !bossImageName.isEmpty, UIImage(named: bossImageName) != nil {
-                    Image(bossImageName)
-                        .resizable()
-                        .scaledToFit()
-                        .shadow(radius: 10)
-                        .frame(width: isSmallDevice() ? 100 : 160)
-                } else {
-                    Image(systemName: "flame.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundColor(.red)
-                        .frame(width: isSmallDevice() ? 70 : 110)
+                Group {
+                    if !bossImageName.isEmpty, UIImage(named: bossImageName) != nil {
+                        Image(bossImageName)
+                            .resizable()
+                            .scaledToFit()
+                            .shadow(radius: 10)
+                            .frame(width: isSmallDevice() ? 100 : 160)
+                    } else {
+                        Image(systemName: "flame.fill")
+                            .resizable()
+                            .scaledToFit()
+                            .foregroundColor(.red)
+                            .frame(width: isSmallDevice() ? 70 : 110)
+                    }
                 }
+                .monsterDefeat(imageName: bossImageName, width: isSmallDevice() ? 100 : 160,
+                               isDefeated: showMonsterDownImage, attackStyle: attackImpact?.style.rawValue ?? 0,
+                               isEnabled: !showSettingsModal && !showExplanationModal)
 
                 if let selected = selectedAnswerIndex, selected == quiz.correctAnswerIndex, showAttackImage {
                     if let attackImpact {
@@ -264,12 +270,6 @@ struct GuildBossBattleView: View {
                     }
                 }
 
-                if showMonsterDownImage {
-                    Image("倒す")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 80)
-                }
 
                 if comboCount >= 2 {
                     MonsterComboBadgeView(
@@ -413,7 +413,10 @@ struct GuildBossBattleView: View {
     // MARK: - 撃破処理
 
     private func handleVictory() {
-        showMonsterDownImage = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15 + (attackImpact?.hitDelay ?? 0)) {
+            guard phase == .fighting else { return }
+            showMonsterDownImage = true
+        }
         audioManager.playGameClearSound()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             phase = .victory
@@ -439,6 +442,8 @@ struct GuildBossBattleView: View {
                 )
             )
         }
+        OtomoWeekExperiment.shared.recordAnswer(userID: authManager.currentUserId ?? InitialLearningPlanStore.localGuestID,
+                                                question: quiz, correct: isCorrect)
         authManager.recordAnswer(isCorrect: isCorrect)
 
         if isCorrect {

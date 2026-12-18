@@ -89,9 +89,7 @@ final class LearningSyncCoordinator {
             var rewardsReady = true
             for reward in ProgressionRewardOutbox.pending(userID: userID) {
                 guard self.isActive(userID: userID, generation: request) else { return }
-                let success: Bool = await withCheckedContinuation { continuation in
-                    AuthManager.shared.commitProgressionReward(reward) { continuation.resume(returning: $0) }
-                }
+                let success = await self.syncReward(reward, generation: request)
                 guard self.isActive(userID: userID, generation: request) else { return }
                 guard success else { rewardsReady = false; break }
                 ProgressionRewardOutbox.acknowledge(reward)
@@ -140,6 +138,36 @@ final class LearningSyncCoordinator {
                 break
             }
         }
+    }
+
+    private func syncReward(_ reward: ProgressionReward, generation: UUID) async -> Bool {
+        var dungeonReceipt: DungeonSettlementMutation.Receipt?
+        if reward.dungeon != nil {
+            dungeonReceipt = await withCheckedContinuation { continuation in
+                PositionViewModel.shared.commitDungeonSettlement(reward) { continuation.resume(returning: $0) }
+            }
+            guard let dungeonReceipt, isActive(userID: reward.userID, generation: generation) else { return false }
+            if dungeonReceipt == .superseded {
+                return PositionViewModel.shared.finishDungeonSettlement(reward, receipt: dungeonReceipt)
+            }
+        }
+
+        let committed: Bool = await withCheckedContinuation { continuation in
+            AuthManager.shared.commitProgressionReward(reward) { continuation.resume(returning: $0) }
+        }
+        guard committed, isActive(userID: reward.userID, generation: generation) else { return false }
+        guard let dungeonReceipt else { return true }
+
+        if let settlement = reward.dungeon, let rivalID = settlement.rivalID {
+            let applied: Bool = await withCheckedContinuation { continuation in
+                AuthManager.shared.recordDungeonRivalResult(
+                    battleID: reward.id, userID: reward.userID, rivalID: rivalID,
+                    victory: settlement.kind == .victory
+                ) { continuation.resume(returning: $0) }
+            }
+            guard applied, isActive(userID: reward.userID, generation: generation) else { return false }
+        }
+        return PositionViewModel.shared.finishDungeonSettlement(reward, receipt: dungeonReceipt)
     }
 
     private func scheduleRetry() {

@@ -64,8 +64,8 @@ struct ChapterMapEventSheet: View {
             hero(node, kicker: node.kind == .boss ? "BOSS BATTLE" : "STORY BATTLE")
             message(node.detail)
             HStack(spacing: 10) {
-                statPill("敵HP \(node.enemyHP)", symbol: "bolt.heart.fill")
-                statPill("攻撃 \(node.enemyAttack)", symbol: "flame.fill")
+                statPill("Lv.\(store.progress.enemyStats(for: node)?.level ?? 1)　敵HP \(store.progress.enemyStats(for: node)?.hp ?? node.enemyHP)", symbol: "bolt.heart.fill")
+                statPill("攻撃 \(store.progress.enemyStats(for: node)?.attack ?? node.enemyAttack)", symbol: "flame.fill")
             }
             HStack(spacing: 10) {
                 statPill("あなた \(store.progress.hp)/\(store.progress.maximumHP)", symbol: "heart.fill")
@@ -171,7 +171,9 @@ struct ChapterMapEventSheet: View {
     }
 
     private func rewardText(_ node: ChapterMapNode) -> String {
-        var lines = ["\(node.coins) コイン"]
+        let stats = store.progress.enemyStats(for: node)
+        var lines = ["\(stats?.coins ?? node.coins) コイン"]
+        if let experience = stats?.experience, experience > 0 { lines.append("\(experience) EXP") }
         if node.grantsPotion { lines.append("冒険用の回復薬 ×1") }
         return lines.joined(separator: "\n")
     }
@@ -181,7 +183,7 @@ struct ChapterMapEventSheet: View {
             eyebrow(node.kind == .boss ? "BOSS DEFEATED" : "VICTORY")
             hero(node, kicker: nil)
             Text("勝利！").font(.system(size: 30, weight: .bold, design: .serif))
-            rewardBox("\(node.coins) コイン")
+            rewardBox("\(store.progress.rewardCoins(for: node.id)) コイン · \(store.progress.rewardExperience(for: node.id)) EXP")
             if let award = store.otomoAward { rewardBox("\(award.name)  +\(award.experience) EXP") }
             if node.kind == .boss {
                 message("\(world.node(ChapterMapWorld.exitNodeID)?.name ?? "次の土地")への道がひらけた。")
@@ -533,7 +535,9 @@ struct ChapterMapBattleView: View {
                     withAnimation(.easeOut(duration: 0.16)) { showsDefeatMark = true }
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (isCorrect ? 1.0 + delay : 0.5)) {
+            let effectDuration = max(isCorrect ? 1.0 + delay : 0.5,
+                                     otomoSkillActivation == nil ? 0 : OtomoSkillPresentation.duration + 0.1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + effectDuration) {
                 explanationSelection = index
                 isExplanationPresented = true
                 isResolvingAnswer = false
@@ -553,7 +557,7 @@ struct ChapterMapBattleView: View {
         isResolvingAnswer = false
         DispatchQueue.main.async {
             guard ended else { store.nextQuestion(); return }
-            interstitial.presentAfterStoryBattle(
+            interstitial.presentAfterBattle(
                 isPreview: store.isPreview,
                 surface: "story_adventure_chapter\(String(format: "%02d", store.world.id))",
                 from: adPresenter.viewController
@@ -565,7 +569,7 @@ struct ChapterMapBattleView: View {
 
     private func preloadAd() {
         guard !isFinishingBattle, store.progress.battle != nil else { return }
-        interstitial.preloadStoryBattleAd(isPreview: store.isPreview)
+        interstitial.preloadBattleAd(isPreview: store.isPreview)
     }
 
     private func header(node: ChapterMapNode, battle: AdventureBattle) -> some View {
@@ -600,7 +604,8 @@ struct ChapterMapBattleView: View {
                 QuizMonsterImpactView(imageName: store.world.artwork(for: node) ?? "", width: small ? 116 : 150,
                                       impact: attackImpact, isIdleEnabled: battle.enemyHP > 0 && !isExplanationPresented,
                                       lungeID: monsterLungeID, isMotionEnabled: !isExplanationPresented,
-                                      showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0)
+                                      showsImpactArtwork: (otomoSkillActivation?.followup ?? 0) == 0,
+                                      isDefeated: showsDefeatMark)
                     .frame(width: small ? 124 : 165, height: small ? 116 : 150)
             }
             .overlay {
@@ -611,9 +616,6 @@ struct ChapterMapBattleView: View {
                                                  strength: attackImpact.comboStrength, width: small ? 100 : 160,
                                                  startDelay: attackImpact.hitDelay, isMotionEnabled: !isExplanationPresented)
                     }
-                    if showsDefeatMark {
-                        Image("倒す").resizable().scaledToFit().frame(height: 80).transition(.scale.combined(with: .opacity))
-                    }
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -623,7 +625,7 @@ struct ChapterMapBattleView: View {
             }
             VStack(spacing: 5) {
                 HStack(spacing: 8) {
-                    pill(node.name)
+                    pill("\(node.name) Lv.\(battle.levelStats?.level ?? 1)")
                     Spacer(minLength: 8)
                     pill("\(battle.enemyHP)/\(battle.maximumEnemyHP)", reserving: "\(battle.maximumEnemyHP)/\(battle.maximumEnemyHP)")
                 }

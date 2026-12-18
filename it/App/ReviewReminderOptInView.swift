@@ -25,6 +25,7 @@ struct ReviewReminderOptInView: View {
                     hour: $hour, isRequesting: isRequesting,
                     canEnableNotifications: service.authorizationStatus != .denied,
                     errorMessage: errorMessage,
+                    variant: InitialResultExperiment().variant ?? .plan,
                     onEnable: enableReminder,
                     onSkip: {
                         GrowthAnalytics.logNotificationSoftPrompt(action: "later")
@@ -36,8 +37,9 @@ struct ReviewReminderOptInView: View {
         }
         .onAppear {
             service.refreshAuthorizationStatus()
-            guard !hasLoggedImpression else { return }
+            guard plan.isOpeningLesson != true, !hasLoggedImpression else { return }
             hasLoggedImpression = true
+            GrowthAnalytics.logInitialResultExposure()
             GrowthAnalytics.logNotificationSoftPrompt(action: "view")
         }
     }
@@ -66,4 +68,5 @@ struct ReviewReminderOptInView: View {
     InitialPracticeCompletionView(correctCount: 2, questionCount: 3,
         plan: InitialLearningPlan(completedAt: Date(), incorrectCount: 1, incorrectTopics: ["情報セキュリティ"]),
         hour: .constant(20), onEnable: {}, onSkip: {})
+        .environmentObject(AppState.shared)
 }

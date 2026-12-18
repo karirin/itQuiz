@@ -29,7 +29,6 @@ extension OtherApp {
 struct SettingView: View {
     @ObservedObject var audioManager = AudioManager.shared
     @ObservedObject private var appState = AppState.shared
-    @Environment(\.presentationMode) var presentationMode
     @State private var isSoundOn: Bool = true
     @ObservedObject var authManager = AuthManager.shared
     @State private var showingDeleteAlert = false
@@ -57,51 +56,72 @@ struct SettingView: View {
                             soundToggleRow
                             Divider().padding(.leading, 56)
 
-                            NavigationLink(destination: NotificationSettingsView().appNavigationBackButton()) {
+                            NavigationLink(destination: LimeStreakSettingsView().appNavigationBackButton().toolbar(.visible, for: .navigationBar)) {
+                                settingRow(icon: "flame.fill", iconColor: .orange, title: "ライムのウィジェット")
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                            .accessibilityIdentifier("streak.settings.entry")
+                            Divider().padding(.leading, 56)
+
+                            NavigationLink(destination: NotificationSettingsView().questScreen(.notifications).appNavigationBackButton().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "bell.badge.fill", iconColor: .orange, title: "通知設定")
                             }
                             .buttonStyle(PlainButtonStyle())
                             Divider().padding(.leading, 56)
 
-                            NavigationLink(destination: AppUpdateHistoryView().appNavigationBackButton()) {
+                            NavigationLink(destination: AppUpdateHistoryView().appNavigationBackButton().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "megaphone.fill", iconColor: .brown, title: "アップデート情報")
                             }
                             .buttonStyle(PlainButtonStyle())
                             .accessibilityIdentifier("updates.settings.entry")
                             Divider().padding(.leading, 56)
 
-                            NavigationLink(destination: AccountLinkView().appNavigationBackButton()) {
+                            NavigationLink(destination: AccountLinkView().questScreen(.account).appNavigationBackButton().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "icloud.and.arrow.up.fill", iconColor: .indigo, title: "データの引き継ぎ（Apple ID）")
                             }
                             .buttonStyle(PlainButtonStyle())
                             Divider().padding(.leading, 56)
 
-                            NavigationLink(destination: LocalCloudBackupView().appNavigationBackButton()) {
+                            NavigationLink(destination: LocalCloudBackupView().questScreen(.backup).appNavigationBackButton().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "icloud.fill", iconColor: .blue, title: "クラウド保存・復元")
                             }
                             .buttonStyle(PlainButtonStyle())
                             .accessibilityIdentifier("backup.settings.entry")
                             Divider().padding(.leading, 56)
 
-                            NavigationLink(destination: InventoryView().appNavigationBackButton()) {
+                            NavigationLink(destination: InventoryView().appNavigationBackButton().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "shippingbox.fill", iconColor: .teal, title: "持ち物")
                             }
                             .buttonStyle(PlainButtonStyle())
                             Divider().padding(.leading, 56)
 
-                            NavigationLink(destination: TermsOfServiceView()) {
+                            NavigationLink(destination: TermsOfServiceView().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "doc.text", iconColor: .blue, title: "利用規約")
                             }
                             .buttonStyle(PlainButtonStyle())
                             Divider().padding(.leading, 56)
                             
-                            NavigationLink(destination: PrivacyView()) {
+                            if QuestReplay.shared.isConfigured {
+                                NavigationLink {
+                                    ScrollView { ReplayConsentView().padding() }
+                                        .navigationTitle("学習画面の操作記録")
+                                        .navigationBarTitleDisplayMode(.inline)
+                                        .appNavigationBackButton()
+                                        .toolbar(.visible, for: .navigationBar)
+                                } label: {
+                                    settingRow(icon: "hand.tap", iconColor: .blue, title: "学習画面の操作記録")
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                                Divider().padding(.leading, 56)
+                            }
+
+                            NavigationLink(destination: PrivacyView().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "lock.shield", iconColor: .orange, title: "プライバシーポリシー")
                             }
                             .buttonStyle(PlainButtonStyle())
                             Divider().padding(.leading, 56)
                             
-                            NavigationLink(destination: WebView(urlString: "https://docs.google.com/forms/d/e/1FAIpQLSfHxhubkEjUw_gexZtQGU8ujZROUgBkBcIhB3R6b8KZpKtOEQ/viewform?embedded=true").appNavigationBackButton()) {
+                            NavigationLink(destination: WebView(urlString: "https://docs.google.com/forms/d/e/1FAIpQLSeCTw-JCg3LT-mEt3yn7g5omGWZojdM2D3ubp4s7J1S905EGA/viewform?embedded=true").appNavigationBackButton().toolbar(.visible, for: .navigationBar)) {
                                 settingRow(icon: "envelope", iconColor: .green, title: "お問い合せ")
                             }
                             .buttonStyle(PlainButtonStyle())
@@ -159,8 +179,9 @@ struct SettingView: View {
             }
             .background(backgroundColor.ignoresSafeArea())
             .navigationBarTitle("", displayMode: .inline)
+            .navigationBarBackButtonHidden(true)
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .interactiveSwipeBackEnabled(onBack: { presentationMode.wrappedValue.dismiss() })
         .onAppear {
             AuthManager.shared.fetchCurrentUserAdminFlag()
             isSoundOn = !audioManager.isMuted
@@ -169,22 +190,6 @@ struct SettingView: View {
     }
     
     // MARK: - Components
-    
-    private var backButton: some View {
-        Button(action: {
-            generateHapticFeedback()
-            self.presentationMode.wrappedValue.dismiss()
-            audioManager.playCancelSound()
-        }) {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .medium))
-                Text("戻る")
-                    .font(.system(size: 17))
-            }
-            .foregroundColor(.blue)
-        }
-    }
     
     private var soundToggleRow: some View {
         HStack(spacing: 12) {
@@ -369,7 +374,13 @@ private struct DebugDungeonPositionSettings: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 32)
 
+            DebugBasicsSettings(userID: authManager.currentUserId)
+                .id(authManager.currentUserId)
+
             DebugInitialLearningSettings()
+
+            DebugLoginBonusPreviewSettings()
+            DebugVideoPracticePreviewSettings()
 
             DebugPremiumPlanSettings()
 
@@ -619,6 +630,7 @@ struct InventoryView: View {
                 }
             }
         )
+        .questScreen(.inventory)
         .navigationTitle(showsNavigationTitle ? "持ち物" : "")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

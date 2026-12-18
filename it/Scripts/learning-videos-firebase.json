@@ -1,0 +1,6 @@
+{
+  "storage": {
+    "bucket": "itquiz-9b027.firebasestorage.app",
+    "rules": "../storage.learning-videos.rules"
+  }
+}

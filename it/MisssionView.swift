@@ -25,6 +25,13 @@ struct MissionView: View {
         missionManager.missionsForCategory(selectedCategory)
     }
 
+    private var missionSections: [(section: MissionSection, missions: [Mission])] {
+        let grouped = Dictionary(grouping: currentMissions, by: MissionCatalog.section(for:))
+        return MissionSection.allCases.compactMap { section in
+            grouped[section].map { (section, $0) }
+        }
+    }
+
     var completedCount: Int {
         currentMissions.filter { $0.isCompleted && !$0.isClaimed }.count
     }
@@ -66,20 +73,30 @@ struct MissionView: View {
 
                     // ミッションリスト
                     ScrollView(showsIndicators: false) {
-                        VStack(spacing: 14) {
+                        LazyVStack(spacing: 14) {
                             // コンプリートボーナスカード
                             if selectedCategory == .daily || selectedCategory == .weekly {
                                 completionBonusCard
                             }
 
-                            ForEach(currentMissions) { mission in
-                                MissionCardModernView(mission: mission, claimAction: {
-                                    claimMissionReward(mission)
-                                }, detailAction: {
-                                    withAnimation(.spring(response: 0.3)) {
-                                        selectedMissionForDetail = mission
+                            ForEach(missionSections, id: \.section) { group in
+                                Section {
+                                    ForEach(group.missions) { mission in
+                                        MissionCardModernView(mission: mission, claimAction: {
+                                            claimMissionReward(mission)
+                                        }, detailAction: {
+                                            withAnimation(.spring(response: 0.3)) {
+                                                selectedMissionForDetail = mission
+                                            }
+                                        })
                                     }
-                                })
+                                } header: {
+                                    Text(group.section.rawValue)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white.opacity(0.8))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -89,6 +106,11 @@ struct MissionView: View {
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 40)
                             .onEnded { value in
+                                let horizontalDistance = abs(value.translation.width)
+                                let verticalDistance = abs(value.translation.height)
+                                guard horizontalDistance >= 40,
+                                      horizontalDistance > verticalDistance * 1.5 else { return }
+
                                 let categories = MissionCategory.allCases
                                 guard let currentIndex = categories.firstIndex(of: selectedCategory) else { return }
                                 if value.translation.width < 0, currentIndex < categories.count - 1 {
@@ -174,8 +196,9 @@ struct MissionView: View {
                                 Text("\(count)")
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(.white)
-                                    .frame(width: 18, height: 18)
-                                    .background(Circle().fill(Color.red))
+                                    .padding(.horizontal, 4)
+                                    .frame(minWidth: 18, minHeight: 18)
+                                    .background(Capsule().fill(Color.red))
                             }
                         }
                         .foregroundColor(selectedCategory == category ? .white : .white.opacity(0.5))
@@ -264,7 +287,8 @@ struct MissionView: View {
     // MARK: - Completion Bonus Card
 
     private var completionBonusCard: some View {
-        let allCleared = selectedCategory == .daily ? missionManager.isDailyAllCompleted : missionManager.isWeeklyAllCompleted
+        let progress = missionManager.bonusProgress(for: selectedCategory)
+        let allCleared = progress.total > 0 && progress.cleared == progress.total
         let bonusCoin = selectedCategory == .daily ? 100 : 500
         let bonusLabel = selectedCategory == .daily ? "デイリーコンプリートボーナス" : "ウィークリーコンプリートボーナス"
 
@@ -292,6 +316,9 @@ struct MissionView: View {
                 Text(bonusLabel)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(.white)
+                Text("上から\(progress.total)件をクリア")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.6))
                 HStack(spacing: 4) {
                     Image("コイン")
                         .resizable()
@@ -306,7 +333,7 @@ struct MissionView: View {
             Spacer()
 
             // 進捗
-            Text("\(clearedCount)/\(totalCount)")
+            Text("\(progress.cleared)/\(progress.total)")
                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                 .foregroundColor(allCleared ? .yellow : .white.opacity(0.5))
                 .padding(.horizontal, 12)

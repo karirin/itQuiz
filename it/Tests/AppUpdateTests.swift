@@ -11,10 +11,19 @@ struct AppUpdateTests {
         let releaseRead = AppUpdateReadState.markingRead(release.id, in: empty)
         let start = date("2026-10-11T00:00:00+09:00")
         let end = date("2026-11-01T00:00:00+09:00")
-        func next(_ date: Date, read: Data = Data(), presented: Data = Data(), legacy: String = "") -> AppUpdate? {
+        func next(_ date: Date, read: Data = Data(), presented: Data = Data(), legacy: String = "",
+                  allowsReturningLaunchUpdate: Bool = true) -> AppUpdate? {
             AppUpdateReadState.nextAutomaticUpdate(at: date, readIDs: read,
-                                                  presentedIDs: presented, legacyPresentedID: legacy)
+                                                   presentedIDs: presented, legacyPresentedID: legacy,
+                                                   allowsReturningLaunchUpdate: allowsReturningLaunchUpdate)
         }
+
+        // 初回起動ではリーグ戦のお知らせを自動表示せず、既存のお知らせの既読状態は引き継ぐ。
+        assert(release.title == "リーグ戦が追加されました")
+        assert(next(end, allowsReturningLaunchUpdate: false) == nil)
+        let previousRelease = AppUpdate.history[1]
+        let previousReleaseRead = AppUpdateReadState.markingRead(previousRelease.id, in: empty)
+        assert(next(end, read: previousReleaseRead, legacy: previousRelease.id)?.id == release.id)
 
         assert(AppUpdate.eventUpdates(at: start.addingTimeInterval(-1)).map(\.id)
             != AppUpdate.eventUpdates(at: start).map(\.id))
@@ -26,6 +35,7 @@ struct AppUpdateTests {
         assert(AppUpdate.eventUpdates(at: end.addingTimeInterval(-1)).first?.id == halloween.id)
         assert(AppUpdate.eventUpdates(at: end).isEmpty)
         assert(next(start, read: releaseRead)?.id == halloween.id)
+        assert(next(start, allowsReturningLaunchUpdate: false)?.id == halloween.id)
 
         // 表示直後の終了・再起動でも、詳細画面の既読処理に依存せず一度だけ表示する。
         let suite = "appUpdateTests.\(UUID().uuidString)"
@@ -54,7 +64,26 @@ struct AppUpdateTests {
         assert(festival.id == oldFestivalID)
         let festivalPresented = AppUpdateReadState.markingRead(festival.id, in: presented)
         assert(next(date("2026-11-30T23:59:59+09:00"), read: releaseRead, presented: festivalPresented) == nil)
-        assert(next(date("2026-12-01T00:00:00+09:00"), read: releaseRead, presented: festivalPresented)?.id != festival.id)
+        assert(next(date("2026-12-01T00:00:00+09:00"), read: releaseRead, presented: festivalPresented) == nil)
+        for pausedDate in ["2026-01-04", "2026-02-20", "2026-04-25", "2026-06-30", "2026-07-31", "2026-10-05", "2026-12-05"] {
+            assert(AppUpdate.eventUpdates(at: date(pausedDate + "T12:00:00+09:00")).isEmpty)
+        }
+        for (event, startText, endText, period) in [
+            (LimitedGachaEvent.rainySeason, "2026-06-08", "2026-06-29", "6月8日〜6月28日 23:59（日本時間）"),
+            (.tanabata, "2026-07-07", "2026-07-28", "7月7日〜7月27日 23:59（日本時間）")
+        ] {
+            let start = date(startText + "T00:00:00+09:00")
+            let end = date(endText + "T00:00:00+09:00")
+            assert(AppUpdate.eventUpdates(at: start.addingTimeInterval(-1)).isEmpty)
+            let update = next(start, read: releaseRead)!
+            assert(update.title.contains(event.title))
+            assert(update.features.contains { $0.message == period })
+            assert(update.features.contains { $0.message.contains("1000コイン") })
+            assert(AppUpdate.eventUpdates(at: end.addingTimeInterval(-1)).first?.id == update.id)
+            assert(AppUpdate.eventUpdates(at: end).isEmpty)
+            let shown = AppUpdateReadState.markingRead(update.id, in: empty)
+            assert(next(start, read: releaseRead, presented: shown) == nil)
+        }
 
         // イベント告知を閉じた後も未読の通常アップデートを案内し、旧版の表示済み状態も引き継ぐ。
         assert(next(start, presented: presented)?.id == release.id)

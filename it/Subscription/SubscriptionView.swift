@@ -7,6 +7,7 @@
 
 import SwiftUI
 import StoreKit
+import FirebaseAnalytics
 
 @MainActor
 final class AppState: ObservableObject {
@@ -59,15 +60,21 @@ final class AppState: ObservableObject {
     func refreshSubscriptionState() async {
         guard !IsolatedReviewCapture.isEnabled else { return }
         do {
-            let subscribed = try await isSubscribed()
-            purchasedSubscription = subscribed
-            hasResolvedPurchasedSubscription = true
-            applySubscriptionState()
+            _ = try await resolveSubscriptionState()
         } catch {
             // 確認に失敗したときに「未加入」と決めつけると、課金ユーザーに広告や課金画面が出てしまう。
             // 直前の状態を維持し、未確定のままなら広告を出さない。
             print("サブスクリプションの確認中にエラー: \(error)")
         }
+    }
+
+    /// Restoration needs an explicit failure instead of a stale cached result.
+    func resolveSubscriptionState() async throws -> Bool {
+        let subscribed = try await isSubscribed()
+        purchasedSubscription = subscribed
+        hasResolvedPurchasedSubscription = true
+        applySubscriptionState()
+        return subscribed
     }
 
     func checkCurrentSubscription() async {
@@ -452,6 +459,7 @@ func observeTransactionUpdates() -> Task<Void, Never> {
 
 struct SubscriptionView: View {
     @StateObject private var viewModel = SubscriptionViewModel()
+    @StateObject private var restoreController = SubscriptionRestoreController()
     @EnvironmentObject var appState: AppState
     @Environment(\.presentationMode) var presentationMode
     @ObservedObject var audioManager:AudioManager
@@ -534,18 +542,10 @@ struct SubscriptionView: View {
                     }
                 }
                 
-            Button(action: { 
-                        generateHapticFeedback()
-                Task {
-                    do {
-                        try await AppStore.sync()
-                        await appState.refreshSubscriptionState()
-                    } catch {
-                        print("購入処理中にエラーが発生しました: \(error)")
-                    }
-                }
+            Button(action: {
+                Task { await restoreController.restore(source: "legacy") }
             }) {
-                Text("購入を復元する")
+                Text(restoreController.isRestoring ? "復元中…" : "購入を復元する")
                     .fontWeight(.semibold)
                     .frame(height:40)
                     .padding(3)
@@ -556,6 +556,7 @@ struct SubscriptionView: View {
                     .shadow(radius: 3)
                     .padding(.top)
             }
+            .disabled(restoreController.isRestoring)
                 HStack{
                     Text("解約時は")
                     NavigationLink(destination: WebView(urlString: "https://support.apple.com/ja-jp/HT202039").appNavigationBackButton()) {
@@ -593,11 +594,126 @@ struct SubscriptionView: View {
         .foregroundColor(Color("fontGray"))
         .frame(maxHeight:.infinity)
         .background(Color("Color2"))
+        .alert(item: $restoreController.feedback) { feedback in
+            Alert(title: Text(feedback.title), message: Text(feedback.message), dismissButton: .default(Text("OK")))
+        }
     }
 }
 
 struct SubscriptionView_Previews: PreviewProvider {
     static var previews: some View {
         SubscriptionView(audioManager: AudioManager())
+    }
+}
+struct SubscriptionRestoreFailure {
+    enum Category: String { case cancelled, network, authentication, store, unknown }
+    let category: Category
+    let domain: String
+    let code: Int
+
+    init(_ error: Error) {
+        if error is CancellationError {
+            category = .cancelled; domain = "Task"; code = 0; return
+        }
+        if let storeError = error as? StoreKitError {
+            switch storeError {
+            case .userCancelled:
+                category = .cancelled; domain = "StoreKitError"; code = 0; return
+            case .networkError(let underlying):
+                self = Self(underlying); return
+            case .systemError(let underlying):
+                self = Self(underlying); return
+            default: break
+            }
+        }
+        let ns = error as NSError
+        code = ns.code
+        if ns.domain == NSURLErrorDomain {
+            domain = NSURLErrorDomain
+            switch ns.code {
+            case URLError.cancelled.rawValue, URLError.userCancelledAuthentication.rawValue:
+                category = .cancelled
+            case URLError.userAuthenticationRequired.rawValue:
+                category = .authentication
+            default: category = .network
+            }
+        } else if ns.domain == SKErrorDomain {
+            domain = SKErrorDomain
+            category = ns.code == SKError.paymentCancelled.rawValue ? .cancelled : .store
+        } else {
+            // Avoid sending arbitrary error descriptions/domains with account information.
+            domain = "other"; category = .unknown
+        }
+    }
+}
+
+struct SubscriptionRestoreFeedback: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
+@MainActor
+final class SubscriptionRestoreController: ObservableObject {
+    @Published private(set) var isRestoring = false
+    @Published var feedback: SubscriptionRestoreFeedback?
+    private static var inFlight = false
+    private let synchronize: @MainActor () async throws -> Void
+    private let resolve: @MainActor () async throws -> Bool
+    private let log: (String, [String: Any]) -> Void
+
+    init(
+        synchronize: @escaping @MainActor () async throws -> Void = { try await AppStore.sync() },
+        resolve: @escaping @MainActor () async throws -> Bool = { try await AppState.shared.resolveSubscriptionState() },
+        log: @escaping (String, [String: Any]) -> Void = { Analytics.logEvent($0, parameters: $1) }
+    ) {
+        self.synchronize = synchronize; self.resolve = resolve; self.log = log
+    }
+
+    func restore(source: String, displayID: String = "none") async {
+        guard !Self.inFlight else { return }
+        Self.inFlight = true
+        isRestoring = true
+        feedback = nil
+        defer { Self.inFlight = false; isRestoring = false }
+        var parameters: [String: Any] = [
+            "source": source, "entry_point": source, "paywall_display_id": displayID
+        ]
+        log("restore_start", parameters)
+        var outcome: String
+        do {
+            try await synchronize()
+            let restored = try await resolve()
+            outcome = restored ? "restored" : "not_found"
+            parameters["restored_subscription"] = restored ? 1 : 0
+            log(restored ? "restore_success" : "restore_not_found", parameters)
+            feedback = SubscriptionRestoreFeedback(
+                title: restored ? "購入を復元しました" : "有効な購入が見つかりませんでした",
+                message: restored ? "プレミアム機能を利用できます。" :
+                    "購入に使ったApple IDでサインインしているか、サブスクリプションの有効期限をご確認ください。"
+            )
+        } catch {
+            let failure = SubscriptionRestoreFailure(error)
+            outcome = failure.category.rawValue
+            parameters["error_category"] = outcome
+            parameters["error_domain"] = failure.domain
+            parameters["error_code"] = failure.code
+            log(failure.category == .cancelled ? "restore_cancel" : "restore_error", parameters)
+            let message: String
+            switch failure.category {
+            case .cancelled: message = "購入の復元をキャンセルしました。必要なときにもう一度お試しください。"
+            case .network: message = "通信状態を確認して、もう一度「購入を復元」をお試しください。"
+            case .authentication: message = "購入に使ったApple IDでApp Storeにサインインして、もう一度お試しください。"
+            case .store, .unknown: message = "App Storeの購入情報を確認できませんでした。時間をおいてもう一度お試しください。"
+            }
+            feedback = SubscriptionRestoreFeedback(
+                title: failure.category == .cancelled ? "復元をキャンセルしました" : "購入を復元できませんでした",
+                message: message
+            )
+        }
+        var telemetry: [String: Any] = ["outcome": outcome]
+        telemetry["errorDomain"] = parameters["error_domain"]
+        telemetry["errorCode"] = parameters["error_code"]
+        SubscriptionActivityTelemetry.record("restore_result", parameters: telemetry)
     }
 }

@@ -389,6 +389,10 @@ struct StorySutaminaModalView: View {
         selectedAnswerIndex = index
         let question = studyQuestions[currentQuestionIndex]
         let isAnswerCorrect = index == question.correctAnswerIndex
+        let item = QuizQuestion(question: question.question, choices: question.choices, correctAnswerIndex: question.correctAnswerIndex,
+                                explanation: "正解は「\(question.choices[question.correctAnswerIndex])」です。")
+        OtomoWeekExperiment.shared.recordAnswer(userID: authManager.currentUserId ?? InitialLearningPlanStore.localGuestID,
+                                                question: item, correct: isAnswerCorrect)
         authManager.recordAnswer(isCorrect: isAnswerCorrect)
 
         if isAnswerCorrect {

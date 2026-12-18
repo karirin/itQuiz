@@ -32,6 +32,7 @@ for marker in ['enum GachaRarity:', 'enum GachaMode {', 'class GachaManager {']:
     swift += declaration(source, marker) + '\n'
 swift += declaration((ROOT / 'Gacha/GachaFiveDrawView.swift').read_text(), 'struct GachaFiveReward:') + '\n'
 swift += '''
+enum R2ArtworkCatalog { static let isPrototype = true }
 struct Avatar { let name: String; let attack: Int; let health: Int; let usedFlag: Int; let count: Int }
 enum InventoryItemType { case ticket; var userFieldKey: String { "ticket" } }
 final class MutableData { var value: Any?; init(_ value: Any?) { self.value = value } }
@@ -74,6 +75,14 @@ final class AuthManager {
     var money = 0
     func intValue(from value: Any?) -> Int { value as? Int ?? 0 }
     func setInventoryCount(_ count: Int, for type: InventoryItemType) {}
+    func ownedAvatar(from data: [String: Any]) -> Avatar? {
+        guard let name = data["name"] as? String, let attack = data["attack"] as? Int,
+              let health = data["health"] as? Int else { return nil }
+        return Avatar(name: name, attack: attack, health: health,
+                      usedFlag: data["usedFlag"] as? Int ?? 0, count: data["count"] as? Int ?? 1)
+    }
+    func saveOfflineOwnedAvatars(_ avatars: [Avatar], userId: String) {}
+
 '''
 auth = (ROOT / 'Managers/AuthManager.swift').read_text()
 for marker in ['    func commitGachaResult(', '    func commitGachaResults(']:

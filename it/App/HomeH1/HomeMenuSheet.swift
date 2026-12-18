@@ -2,7 +2,10 @@ import SwiftUI
 
 /// メニューから開く画面。遷移はContentViewの既存の入口（openSocialFeatureなど）が担当する。
 enum HomeMenuDestination: String, Identifiable {
-    case mission, rankedLeague, gacha, ranking, companionDex, title, friend, guild, bookmarks, glossary
+#if DEBUG || BASICS_COURSE
+    case basics
+#endif
+    case story, mission, rankedLeague, gacha, ranking, companionDex, title, friend, guild, bookmarks, glossary
 
     var id: String { rawValue }
 }
@@ -31,14 +34,24 @@ struct HomeMenuSheet: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
-                // ガチャ・ミッションはホームにボタンがあるので、ここには置かない。
-                section("毎日やること") {
+#if DEBUG || BASICS_COURSE
+                wideCard(
+                    title: "基礎から学ぶ",
+                    subtitle: "ITパスポートの基礎を順番に学ぶ",
+                    icon: "leaf.fill",
+                    systemImage: true,
+                    badge: 0,
+                    destination: .basics
+                )
+#endif
+                section("冒険") {
                     wideCard(
-                        title: "リーグ戦",
-                        subtitle: "5問で腕試し",
-                        icon: "HomeWeeklyLeagueIcon",
+                        title: "ストーリーモード",
+                        subtitle: "物語の世界を冒険する",
+                        icon: "map.fill",
+                        systemImage: true,
                         badge: 0,
-                        destination: .rankedLeague
+                        destination: .story
                     )
                 }
 
@@ -94,6 +107,7 @@ struct HomeMenuSheet: View {
             .padding(.top, 22)
             .padding(.bottom, 16)
         }
+        .questScreen(.menu)
         .background(HomeH1Palette.subtleSurface.ignoresSafeArea())
     }
 

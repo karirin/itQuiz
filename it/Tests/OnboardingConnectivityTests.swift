@@ -1,12 +1,21 @@
 import Foundation
 
 private final class ProfileReader {
-    struct Avatar { let name: String; let usedFlag: Int }
+    struct Avatar {
+        let name: String
+        let usedFlag: Int
+        var effectiveAttack = 0
+        var effectiveHealth = 0
+        var attack: Int { effectiveAttack }
+        var health: Int { effectiveHealth }
+        var otomoProgress: OtomoProgress { OtomoProgress(experience: 0) }
+    }
     typealias Completion = (String?, [[String: Any]]?, Int?, Int?, Int?, Int?) -> Void
     var profileReads = 0
     var otherReads = 0
     var currentUserId: String? = "new-user"
     var userFlag = 0
+    var level = 1
     var completion: Completion?
     var cachedOwnedAvatars: [Avatar]?
 
@@ -69,6 +78,41 @@ private final class NameRegistrationProbe {
     // PRODUCTION_NAME_REGISTRATION
 }
 
+private final class InitialLearningTour {
+    static let shared = InitialLearningTour()
+    var skipped = false
+    func skipAutomaticPresentation() { skipped = true }
+}
+
+private struct PracticeQuestion { let question: String }
+private struct PracticeResult { let isCorrect: Bool; let question: String }
+private final class OtomoWeekExperiment {
+    static let shared = OtomoWeekExperiment()
+    func enroll(userID: String, completedAt: Date, initialMistake: PracticeQuestion?, initialHadMistakes: Bool) {}
+}
+private enum InitialPracticeContent {
+    static let questions = [PracticeQuestion(question: "one"), PracticeQuestion(question: "two"), PracticeQuestion(question: "three")]
+    static func saveMissingReviewQuestions(topics: [String], userID: String) {}
+}
+
+private enum GrowthAnalytics {
+    static func logLearningSetComplete(quizLevel: Int, answeredCount: Int, correctCount: Int,
+                                      isInitialDiagnostic: Bool, learningContext: Int?) {}
+}
+
+private final class InitialResultProbe {
+    var hasLoggedGrowthCompletion = false
+    var isInitialDiagnostic = true
+    let authManager = ProfileReader()
+    var initialIncorrectTopics = ["DNS"]
+    var results = [PracticeResult(isCorrect: true, question: "one"), PracticeResult(isCorrect: false, question: "two"), PracticeResult(isCorrect: true, question: "three")]
+    var correctAnswersCount: Int { results.filter { $0.isCorrect }.count }
+    var quizLevel = 0
+    var learningContext: Int? = nil
+    func complete() { logGrowthCompletionIfNeeded() }
+    // PRODUCTION_INITIAL_RESULT_COMPLETION
+}
+
 private final class QuizPlayerProbe {
     let authManager = ProfileReader()
     let connectivity = Connection()
@@ -76,8 +120,12 @@ private final class QuizPlayerProbe {
     var isLearningTour = false
     var isUntimedLearningSession: Bool { isInitialDiagnostic || isLearningTour }
     var isReviewQuiz = false
+    var appliesOtomoSkills: Bool { !isUntimedLearningSession && !isReviewQuiz }
     var isQuizReady = false
     var monsterType = 0
+    var monsterDifficulty: MonsterDifficulty?
+    var monsterLevel: Int?
+    func configureMonster(for type: Int) {}
     var userName = ""
     var avator: [[String: Any]] = []
     var otomoNameAtStart: String?
@@ -90,8 +138,12 @@ private final class QuizPlayerProbe {
     var userFlag = 0
     var startTime = Date.distantPast
     var timerStarts = 0
+    var quizSessionID = UUID()
+    var isPresenting = true
+    var showAlert = false
 
-    func startTimer() { timerStarts += 1 }
+    func startTimer() { if !isUntimedLearningSession { timerStarts += 1 } }
+    func resetOtomoBattle() {}
     func prepare() { prepareQuizPlayer() }
 
     // PRODUCTION_QUIZ_PREPARATION
@@ -105,6 +157,37 @@ struct OnboardingConnectivityTests {
             checks += 1
             precondition(condition(), message)
         }
+
+        // 実際の結果画面の完了処理を通しても、名前登録の予約を失わない。
+        let pendingNameKey = "onboarding.needsNameRegistration"
+        let previousPendingName = UserDefaults.standard.object(forKey: pendingNameKey)
+        let initialResult = InitialResultProbe()
+        let resultUserID = "onboarding-result-test-" + UUID().uuidString
+        initialResult.authManager.currentUserId = resultUserID
+        defer {
+            if let previousPendingName {
+                UserDefaults.standard.set(previousPendingName, forKey: pendingNameKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: pendingNameKey)
+            }
+            UserDefaults.standard.removeObject(forKey: "initialLearning.plan.v1." + resultUserID)
+        }
+        UserDefaults.standard.set(true, forKey: pendingNameKey)
+        var flow = InitialLearningFlow(hasSeenWelcome: false)
+        flow.startPractice()
+        initialResult.complete()
+        initialResult.complete() // 結果画面の再表示でも予約を解除しない。
+        check(UserDefaults.standard.bool(forKey: pendingNameKey), "3問の結果表示で名前登録を取り消さない")
+        flow.finishPractice(completed: true, canOfferReminder: false,
+                            canOfferNameRegistration: UserDefaults.standard.bool(forKey: pendingNameKey))
+        check(flow.phase == .nameRegistration, "3問終了後は名前登録へ進む")
+        check(InitialLearningTour.shared.skipped, "ホーム操作案内の自動表示は引き続き抑止する")
+        flow.finishNameRegistration()
+        check(flow.phase == .home, "名前登録を後回しにしてもホームへ進める")
+        UserDefaults.standard.set(false, forKey: pendingNameKey)
+        initialResult.hasLoggedGrowthCompletion = false
+        initialResult.complete()
+        check(!UserDefaults.standard.bool(forKey: pendingNameKey), "名前登録済みの利用者に登録を強制しない")
 
         // プロフィール応答を一切返さなくても、最初の3問は回答可能になる。
         let practice = QuizPlayerProbe()
@@ -124,12 +207,13 @@ struct OnboardingConnectivityTests {
               "3問後の操作案内も通信待ちで止めない")
 
         let offline = QuizPlayerProbe()
-        offline.authManager.cachedOwnedAvatars = [.init(name: "ネッキー", usedFlag: 1)]
+        offline.authManager.cachedOwnedAvatars = [.init(name: "ネッキー", usedFlag: 1, effectiveAttack: 10, effectiveHealth: 20)]
         offline.connectivity.isConnected = false
         offline.prepare()
         check(offline.isQuizReady && offline.authManager.profileReads == 0,
               "通常演習のオフライン開始を維持する")
         check(offline.otomoNameAtStart == "ネッキー", "オフライン開始時は保存済みの同行オトモを記録する")
+        check(offline.playerHP == 120 && offline.userAttack == 30, "オフラインでも同行オトモの能力を反映する")
 
         // 通常のオンライン演習は、従来どおりプロフィールの能力値を利用する。
         let normal = QuizPlayerProbe()

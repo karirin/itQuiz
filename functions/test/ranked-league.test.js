@@ -2,10 +2,11 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {buildRankedLeague, rankFor, makeQuiz, resultFor, pickOpponent} = require("../ranked-league");
+const {startSkill, skillView, resolveSkillTurn, useChargedSkill} = require("../ranked-league-skills");
 const bank = require("../ranked-league-questions.json");
 
 test("rank thresholds and all three outcomes preserve the LP floor", () => {
-  assert.deepEqual([0, 99, 100, 299, 300, 599, 600, 999, 1000].map(rankFor), [0, 0, 1, 1, 2, 2, 3, 3, 4]);
+  assert.deepEqual([0, 199, 200, 599, 600, 1199, 1200, 1999, 2000].map(rankFor), [0, 0, 1, 1, 2, 2, 3, 3, 4]);
   assert.deepEqual(resultFor(3, 2, 280), {outcome: "won", correct: 3, opponentCorrect: 2, lpBefore: 280, lpAfter: 300});
   assert.deepEqual(resultFor(2, 3, 4), {outcome: "lost", correct: 2, opponentCorrect: 3, lpBefore: 4, lpAfter: 0});
   assert.deepEqual(resultFor(5, 5, 310), {outcome: "draw", correct: 5, opponentCorrect: 5, lpBefore: 310, lpAfter: 310});
@@ -32,6 +33,58 @@ test("the next battle skips the previous opponent unless nobody else is availabl
 });
 
 const projectId = process.env.LEAGUE_TEST_PROJECT;
+
+test("league skills charge on answers, can be spent without answering, and preserve passive effects", () => {
+  const battle = {player: {maxHP: 100, attack: 40}, opponent: {maxHP: 200, attack: 50}, playerHP: 100, opponentHP: 200};
+  battle.skill = startSkill("ピョン吉", battle.player.maxHP);
+  assert.equal(useChargedSkill(battle), null);
+  Object.assign(battle, resolveSkillTurn(battle, true));
+  assert.equal(skillView(battle.skill).attackGaugeProgress, 1 / 3);
+  Object.assign(battle, resolveSkillTurn(battle, false));
+  assert.equal(skillView(battle.skill).attackGaugeProgress, 0);
+  for (let index = 0; index < 3; index++) Object.assign(battle, resolveSkillTurn(battle, true));
+  assert.equal(battle.opponentHP, 40);
+  assert.equal(skillView(battle.skill).canUseChargedAttack, true);
+  Object.assign(battle, useChargedSkill(battle));
+  assert.equal(battle.opponentHP, 22);
+  assert.equal(battle.skill.activation.followup, 18);
+  assert.equal(battle.skill.questionCount, 5);
+  assert.equal(useChargedSkill(battle), null);
+
+  battle.skill = startSkill("ネッキー", battle.player.maxHP);
+  const reduced = resolveSkillTurn(battle, false);
+  assert.equal(reduced.playerHP, 25);
+  assert.equal(reduced.received, 25);
+  assert.equal(reduced.skill.activation.prevented, 25);
+  assert.equal(resolveSkillTurn({...battle, ...reduced}, false).playerHP, 0);
+
+  battle.skill = startSkill("七福神 玉", battle.player.maxHP);
+  assert.equal(skillView(battle.skill).shield, 12);
+  assert.equal(resolveSkillTurn(battle, false).received, 38);
+
+  battle.skill = startSkill("時護神クロノア", battle.player.maxHP);
+  const survived = resolveSkillTurn(battle, false);
+  assert.equal(survived.playerHP, 1);
+  assert.equal(survived.skill.activation.survived, true);
+  assert.equal(resolveSkillTurn({...battle, ...survived}, true).playerHP, 21);
+});
+
+test("league keeps total-answer charge through a miss and a full gauge until it is spent", () => {
+  const battle = {player: {maxHP: 100, attack: 40}, opponent: {maxHP: 200, attack: 25}, playerHP: 100, opponentHP: 200};
+  battle.skill = startSkill("メカマウス", battle.player.maxHP);
+  Object.assign(battle, resolveSkillTurn(battle, true));
+  assert.equal(skillView(battle.skill).attackGaugeProgress, 0.5);
+  Object.assign(battle, resolveSkillTurn(battle, false));
+  assert.equal(skillView(battle.skill).attackGaugeProgress, 0.5);
+  Object.assign(battle, resolveSkillTurn(battle, true));
+  Object.assign(battle, resolveSkillTurn(battle, false));
+  assert.equal(skillView(battle.skill).attackGaugeProgress, 1);
+  assert.equal(battle.opponentHP, 120);
+  Object.assign(battle, useChargedSkill(battle));
+  assert.equal(battle.opponentHP, 112);
+  assert.equal(skillView(battle.skill).attackGaugeProgress, 0);
+});
+
 test("real accounts, offline defense, retries, cancellation, expiry, and private history", {skip: !projectId}, async () => {
   assert.match(projectId, /^demo-/);
   for (const name of ["FIREBASE_AUTH_EMULATOR_HOST", "FIREBASE_DATABASE_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST"]) {
@@ -71,12 +124,12 @@ test("real accounts, offline defense, retries, cancellation, expiry, and private
     });
   }
 
-  async function addUser(uid, avatar = "ネッキー") {
+  async function addUser(uid, avatar = "ネッキー", userName = "") {
     const email = `${uid}@league.test`;
     const password = "test-password-only";
     await getAuth(app).createUser({uid, email, password});
     await db.ref(`users/${uid}`).set({
-      userName: "Private player name", userMoney: 100,
+      userName, userMoney: 100,
       usedAvatarName: avatar, avatars: {equipped: {name: avatar, usedFlag: 1}},
     });
     const response = await fetch(
@@ -89,21 +142,23 @@ test("real accounts, offline defense, retries, cancellation, expiry, and private
   }
 
   try {
-    await Promise.all([addUser(defender), addUser(challenger, "private name"), addUser(third)]);
+    await Promise.all([
+      addUser(defender, "ネッキー", "守り手"), addUser(challenger, "private name", "挑戦者"), addUser(third),
+    ]);
     await call(null, "quizLobby", {}, 401);
     await call(null, "quizLeaderboard", {}, 401);
     assert.equal((await call(defender, "quizLobby", {}, 400)).message, "LEAGUE_NOT_OPEN");
     await store.doc("rankedLeagueRelease/current").set({active: true});
     await call(defender, "ranking", {}, 400);
-    await players.doc(defender).set({lp: 102, rank: 1});
-    await players.doc(challenger).set({lp: 90, rank: 0});
+    await players.doc(defender).set({lp: 202, rank: 1});
+    await players.doc(challenger).set({lp: 190, rank: 0});
 
     const first = await call(defender, "beginQuiz");
     assert.equal(first.status, "answering");
     assert.equal(first.opponent, null);
     assert.equal(first.questions.length, 5);
     assert.deepEqual(Object.keys(first.questions[0]), ["prompt", "choices"]);
-    assert.equal(first.profile.name.includes("Private player name"), false);
+    assert.equal(first.profile.name, "守り手");
     const firstChoices = answers(first, 2);
     await call(challenger, "submitQuiz", {matchID: first.id, choices: firstChoices}, 400);
     assert.equal((await call(defender, "submitQuiz", {matchID: first.id, choices: firstChoices})).status, "waiting");
@@ -111,11 +166,13 @@ test("real accounts, offline defense, retries, cancellation, expiry, and private
     const [second, retry] = await Promise.all([call(challenger, "beginQuiz"), call(challenger, "beginQuiz")]);
     assert.equal(second.id, retry.id);
     assert.equal(second.opponent.name, first.profile.name);
+    assert.equal(second.profile.name, "挑戦者");
     assert.equal(second.profile.avatarName, "ネッキー");
     assert.deepEqual(second.questions, first.questions);
     assert.equal((await call(defender, "cancelQuiz", {matchID: first.id})).status, "waiting");
     const thirdRun = await call(third, "beginQuiz");
     assert.equal(thirdRun.opponent, null);
+    assert.match(thirdRun.profile.name, /^対戦者 [0-9A-F]{6}$/);
     await call(third, "cancelQuiz", {matchID: thirdRun.id});
 
     const firestoreResponse = await fetch(
@@ -131,15 +188,16 @@ test("real accounts, offline defense, retries, cancellation, expiry, and private
       call(challenger, "submitQuiz", submission), call(challenger, "submitQuiz", submission),
     ]);
     assert.deepEqual(winner, repeated);
-    assert.deepEqual(winner.result, resultFor(3, 2, 90));
+    assert.deepEqual(winner.result, resultFor(3, 2, 190));
     assert.equal(winner.questions.length, 0);
     assert.deepEqual(winner.review.map((question) => question.selected), submission.choices);
     const saved = await call(defender, "quizLobby");
-    assert.equal(saved.standings.lp, 92);
-    assert.equal(saved.standings.rank, 0);
+    assert.deepEqual(saved.standings, {lp: 192, rank: 0, rankMinimum: 0, nextRankMinimum: 200});
+    assert.deepEqual((await call(challenger, "quizLobby")).standings,
+        {lp: 210, rank: 1, rankMinimum: 200, nextRankMinimum: 600});
     assert.equal(saved.run.status, "lost");
     assert.equal(saved.run.defense, true);
-    assert.deepEqual(saved.latest.result, resultFor(2, 3, 102));
+    assert.deepEqual(saved.latest.result, resultFor(2, 3, 202));
     assert.equal(saved.latest.defense, true);
     assert.equal(saved.latest.opponent.name, second.profile.name);
     assert.deepEqual(await call(defender, "quizHistory"), {rows: [saved.latest], nextCursor: null});
@@ -150,13 +208,12 @@ test("real accounts, offline defense, retries, cancellation, expiry, and private
     await call(third, "quizHistory", {cursor: first.id}, 404);
 
     const initialRanking = await call(defender, "quizLeaderboard");
-    assert.deepEqual(initialRanking.personal, {position: 2, lp: 92});
-    assert.deepEqual(initialRanking.rows.map(({position, lp, isCurrentUser}) => [position, lp, isCurrentUser]),
-        [[1, 110, false], [2, 92, true]]);
+    assert.deepEqual(initialRanking.personal, {position: 2, lp: 192});
+    assert.deepEqual(initialRanking.rows.map(({position, lp, isCurrentUser, name}) => [position, lp, isCurrentUser, name]),
+        [[1, 210, false, "挑戦者"], [2, 192, true, "守り手"]]);
     for (const row of initialRanking.rows) {
       assert.deepEqual(Object.keys(row).sort(), ["avatarName", "id", "isCurrentUser", "lp", "name", "position"]);
       assert.match(row.id, /^[0-9a-f]{16}$/);
-      assert.match(row.name, /^対戦者 [0-9A-F]{8}$/);
     }
     assert.equal((await call(third, "quizLeaderboard")).personal, null);
 
@@ -171,18 +228,27 @@ test("real accounts, offline defense, retries, cancellation, expiry, and private
     assert.equal((await callLocal(challenger, "submitQuiz", {matchID: expired.id, choices: answers(expired, 5)})).status, "expired");
     const draw = await callLocal(challenger, "beginQuiz");
     assert.equal((await callLocal(challenger, "submitQuiz", {matchID: draw.id, choices: answers(draw, 5)})).status, "draw");
-    assert.equal((await callLocal(defender, "quizLobby")).standings.lp, 92);
+    assert.equal((await callLocal(defender, "quizLobby")).standings.lp, 192);
     const afterRematch = await call(defender, "quizLeaderboard");
     assert.deepEqual(afterRematch, initialRanking);
+    const challengerName = db.ref(`users/${challenger}/userName`);
+    await challengerName.set("  新しい挑戦者  ");
+    const renamed = (await call(defender, "quizLeaderboard")).rows[0];
+    assert.deepEqual(renamed, {...initialRanking.rows[0], name: "新しい挑戦者"});
 
+    // A bronze player can match a silver defender still indexed under the old gold rank.
+    await players.doc(challenger).update({lp: 190, rank: 0});
+    await players.doc(third).update({lp: 350, rank: 2});
+    assert.equal((await callLocal(third, "quizLobby")).standings.rank, 1);
     const removedDefense = await callLocal(third, "beginQuiz");
-    await callLocal(third, "submitQuiz", {matchID: removedDefense.id, choices: answers(removedDefense, 1)});
+    const waiting = await callLocal(third, "submitQuiz", {matchID: removedDefense.id, choices: answers(removedDefense, 1)});
+    await players.doc(third).update({queueKey: 20_000_000_000_000 + waiting.expiresAtMillis});
     const reserved = await callLocal(challenger, "beginQuiz");
     assert.equal(reserved.opponent.name, removedDefense.profile.name);
     await getAuth(app).updateUser(third, {disabled: true});
     const unsettled = await callLocal(challenger, "submitQuiz", {matchID: reserved.id, choices: answers(reserved, 5)});
     assert.equal(unsettled.status, "expired");
-    assert.equal((await callLocal(challenger, "quizLobby")).standings.lp, 110);
+    assert.equal((await callLocal(challenger, "quizLobby")).standings.lp, 190);
 
     for (let index = 0; index < 29; index++) {
       await players.doc(defender).collection("quizHistory").doc(`older-${index}`).set({
@@ -197,13 +263,24 @@ test("real accounts, offline defense, retries, cancellation, expiry, and private
 
     const batch = store.batch();
     for (let index = 0; index < 22; index++) {
-      batch.set(players.doc(`ranking-test-${index}`), {lp: index < 20 ? 200 : 92});
+      batch.set(players.doc(`ranking-test-${index}`), {lp: index < 20 ? 400 : 192});
     }
     await batch.commit();
     const fullRanking = await call(defender, "quizLeaderboard");
-    assert.equal(fullRanking.rows.length, 20);
-    assert.ok(fullRanking.rows.every((row) => row.position === 1 && row.lp === 200));
-    assert.deepEqual(fullRanking.personal, {position: 22, lp: 92});
+    assert.equal(fullRanking.rows.length, 10);
+    assert.ok(fullRanking.rows.every((row) => row.position === 1 && row.lp === 400 && row.name === "対戦者"));
+    assert.deepEqual(fullRanking.personal, {position: 22, lp: 192});
+
+    // Keep the list bounded when scores differ, including a tie across the cutoff.
+    const distinctScores = store.batch();
+    for (let index = 0; index < 22; index++) {
+      distinctScores.update(players.doc(`ranking-test-${index}`), {lp: 1_000 - Math.min(index, 9) * 10});
+    }
+    await distinctScores.commit();
+    const topTen = await call(defender, "quizLeaderboard");
+    assert.deepEqual(topTen.rows.map(({lp}) => lp), [1_000, 990, 980, 970, 960, 950, 940, 930, 920, 910]);
+    assert.deepEqual(topTen.rows.map(({position}) => position), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(topTen.personal, {position: 24, lp: 192});
 
     await db.ref(`leagueResults/${defender}/2026-W45`).set({rewardCoins: 300, finalizedAt: 1});
     assert.deepEqual(await call(defender, "pendingRewards"), {rewards: [{season: "2026-W45", coins: 300}]});
@@ -231,7 +308,8 @@ test("random matches use real study scores and settle both sides for league part
   const db = getDatabase(app);
   const store = getFirestore(app);
   const auth = getAuth(app);
-  const api = buildRankedLeague({db, firestore: () => store, auth: () => auth});
+  let time = Date.now();
+  const api = buildRankedLeague({db, firestore: () => store, auth: () => auth, now: () => time});
   const call = (uid, action, data = {}) => api({auth: {uid}, data: {action, ...data}});
   const attacker = "random-attacker";
   const student = "random-student";
@@ -245,7 +323,8 @@ test("random matches use real study scores and settle both sides for league part
     await store.doc("rankedLeagueRelease/current").set({active: true});
     await Promise.all([attacker, student, "disabled-student"].map(async (uid) => {
       await auth.createUser({uid, disabled: uid === "disabled-student"});
-      await db.ref(`users/${uid}`).set({userName: "非公開", featuredAvatar: {name: "ネッキー"}});
+      const userName = uid === student ? " まなび隊 " : "クイズ隊";
+      await db.ref(`users/${uid}`).set({userName, featuredAvatar: {name: "ネッキー"}});
     }));
     await db.ref("rates/disabled-student").set({regular: {answer: 10, correct: 10}});
     await db.ref(`rates/${attacker}`).set({regular: {answer: 10, correct: 10}});
@@ -260,7 +339,7 @@ test("random matches use real study scores and settle both sides for league part
     assert.equal(retried.id, match.id);
     assert.notEqual(match.id, legacyDraft.id);
     assert.equal(match.usesLearningScore, true);
-    assert.match(match.opponent.name, /^対戦者 [0-9A-F]{6}$/);
+    assert.equal(match.opponent.name, "まなび隊");
     assert.equal(match.result, null);
     assert.deepEqual(Object.keys(match.questions[0]), ["prompt", "choices"]);
     const first = await call(attacker, "submitQuiz", {matchID: match.id, choices: allCorrect(match)});
@@ -292,8 +371,7 @@ test("random matches use real study scores and settle both sides for league part
     const open = {requestID: "hp-battle-request"};
     const [started, retry] = await Promise.all([call(attacker, "beginBattle", open), call(attacker, "beginBattle", open)]);
     assert.equal(started.battle.id, retry.battle.id);
-    assert.equal(started.battle.opponent.maxHP, 208);
-    assert.equal(started.battle.opponent.attack, 58);
+    assert.deepEqual(started.battle.opponent, {name: "まなび隊", avatarName: "ネッキー", maxHP: 208, attack: 58});
     assert.equal(started.battle.opponentHP, 208);
     assert.deepEqual(Object.keys(started.battle.question), ["prompt", "choices"]);
     assert.equal(started.battle.opponentID, undefined);
@@ -309,7 +387,6 @@ test("random matches use real study scores and settle both sides for league part
     assert.equal(battle.playerHP, started.battle.playerHP - started.battle.opponent.attack);
     assert.equal(battle.opponentHP, started.battle.opponentHP);
     assert.deepEqual((await play(started.battle, false)).battle, battle);
-    assert.deepEqual((await call(attacker, "quizLobby")).battle, battle);
 
     const prompts = new Set([started.battle.question.prompt]);
     for (let index = 0; index < 5; index++) {
@@ -331,10 +408,13 @@ test("random matches use real study scores and settle both sides for league part
     const afterDefense = await call(student, "quizLobby");
     assert.equal(afterDefense.standings.lp, 84);
     assert.equal(afterDefense.latest.defense, true);
+    assert.equal(afterDefense.latest.opponent.name, "クイズ隊");
     assert.equal(afterDefense.latest.result.outcome, "lost");
     assert.equal(afterDefense.latest.result.remainingHP, 0);
     assert.equal((await call(student, "quizHistory")).rows.filter((row) => row.id === battle.id).length, 1);
-    assert.equal((await call(attacker, "quizHistory")).rows.filter((row) => row.id === battle.id).length, 1);
+    const attackHistory = (await call(attacker, "quizHistory")).rows.filter((row) => row.id === battle.id);
+    assert.equal(attackHistory.length, 1);
+    assert.deepEqual(attackHistory[0].opponent, {name: "まなび隊", avatarName: "ネッキー"});
 
     let losingBattle = (await call(attacker, "beginBattle", {requestID: "hp-battle-loss"})).battle;
     while (losingBattle.status === "active") losingBattle = (await play(losingBattle, false)).battle;
@@ -342,6 +422,101 @@ test("random matches use real study scores and settle both sides for league part
     assert.equal(losingBattle.playerHP, 0);
     assert.equal(losingBattle.result.lpAfter - losingBattle.result.lpBefore, -10);
     assert.equal((await call(student, "quizLobby")).standings.lp, 87);
+
+    // Backgrounding while an answer is in flight can send a forfeit with a stale turn.
+    const lpBeforeLeaving = (await call(attacker, "quizLobby")).standings.lp;
+    const forfeitRequest = {requestID: "hp-battle-forfeit"};
+    const quit = (await call(attacker, "beginBattle", forfeitRequest)).battle;
+    const advanced = (await play(quit, true)).battle;
+    assert.equal(advanced.status, "active");
+    const leave = {matchID: quit.id, turn: quit.turn};
+    const [forfeited, duplicateForfeit] = await Promise.all([
+      call(attacker, "forfeitBattle", leave), call(attacker, "forfeitBattle", leave),
+    ]);
+    assert.deepEqual(duplicateForfeit, forfeited);
+    assert.equal(forfeited.battle.status, "lost");
+    assert.equal(forfeited.battle.forfeited, true);
+    assert.equal(forfeited.battle.question, null);
+    assert.equal(forfeited.battle.lastTurn, null);
+    assert.equal(forfeited.standings.lp, lpBeforeLeaving - 10);
+    assert.deepEqual(await play(advanced, true), forfeited);
+    assert.deepEqual(await call(attacker, "beginBattle", forfeitRequest), forfeited);
+    const storedForfeit = (await players.doc(attacker).get()).get("battle");
+    assert.equal(storedForfeit.usedQuestions, undefined);
+
+    // A new start request cannot resume an unfinished match or bypass its LP penalty.
+    const interrupted = (await call(attacker, "beginBattle", {requestID: "hp-battle-interrupted"})).battle;
+    const replaced = await call(attacker, "beginBattle", {requestID: "hp-battle-new-session"});
+    assert.equal(replaced.battle.id, interrupted.id);
+    assert.equal(replaced.battle.forfeited, true);
+    assert.equal(replaced.standings.lp, lpBeforeLeaving - 20);
+    const closed = (await call(attacker, "beginBattle", {requestID: "hp-battle-closed"})).battle;
+    assert.notEqual(closed.id, interrupted.id);
+    const returned = await call(attacker, "quizLobby");
+    assert.equal(returned.battle.id, closed.id);
+    assert.equal(returned.battle.forfeited, true);
+    assert.equal(returned.battle.question, null);
+    assert.equal(returned.standings.lp, lpBeforeLeaving - 30);
+
+    // Force-quit or no connection: lobby entry settles the match, even after the deadline.
+    const abandoned = (await call(attacker, "beginBattle", {requestID: "hp-battle-abandoned"})).battle;
+    time += 16 * 60 * 1000;
+    const [reopened, duplicateLobby] = await Promise.all([call(attacker, "quizLobby"), call(attacker, "quizLobby")]);
+    assert.deepEqual(duplicateLobby.battle, reopened.battle);
+    assert.equal(reopened.battle.id, abandoned.id);
+    assert.equal(reopened.battle.status, "lost");
+    assert.equal(reopened.battle.forfeited, true);
+    assert.equal(reopened.battle.question, null);
+    assert.equal(reopened.latest.id, abandoned.id);
+    assert.equal(reopened.latest.result.outcome, "lost");
+    assert.equal(reopened.standings.lp, returned.standings.lp - 10);
+    const {rows} = await call(attacker, "quizHistory");
+    for (const id of [quit.id, interrupted.id, closed.id, abandoned.id]) {
+      assert.equal(rows.filter((row) => row.id === id).length, 1);
+    }
+    assert.equal((await call(student, "quizLobby")).standings.lp, 87);
+
+    // Consecutive correct answers fill the visible gauge, even across a response retry.
+    await db.ref(`users/${attacker}/featuredAvatar/name`).set(" ピョン吉 ");
+    let gaugeBattle = (await call(attacker, "beginBattle", {requestID: "hp-battle-gauge", supportsSkills: true})).battle;
+    assert.equal(gaugeBattle.skill.skill, "ピョン吉");
+    assert.equal(gaugeBattle.skill.attackGaugeProgress, 0);
+    for (const progress of [1 / 3, 2 / 3, 1]) {
+      const previous = gaugeBattle;
+      gaugeBattle = (await play(previous, true)).battle;
+      assert.equal(gaugeBattle.skill.attackGaugeProgress, progress);
+      assert.equal(gaugeBattle.skill.canUseChargedAttack, progress === 1);
+      assert.deepEqual((await play(previous, true)).battle, gaugeBattle);
+    }
+    await call(attacker, "forfeitBattle", {matchID: gaugeBattle.id});
+
+    // A charged skill can finish a match on the same question and retries settle LP only once.
+    await db.ref(`users/${attacker}/featuredAvatar/name`).set("ルイーカ");
+    const skilled = (await call(attacker, "beginBattle", {requestID: "hp-battle-skill", supportsSkills: true})).battle;
+    const activate = (battle) => call(attacker, "useBattleSkill", {matchID: battle.id, turn: battle.turn});
+    await assert.rejects(activate(skilled), {message: "SKILL_NOT_READY"});
+    assert.equal(skilled.skill.skill, "ルイーカ");
+    assert.equal(skilled.skill.chargedAttack, undefined);
+    let charged = (await play(skilled, true)).battle;
+    const [strike, retryStrike] = await Promise.all([activate(charged), activate(charged)]);
+    assert.deepEqual(retryStrike, strike);
+    assert.equal(strike.battle.turn, charged.turn);
+    assert.deepEqual(strike.battle.question, charged.question);
+    assert.equal(strike.battle.expiresAtMillis, charged.expiresAtMillis);
+    assert.equal(strike.battle.opponentHP, charged.opponentHP - strike.battle.skill.activation.followup);
+    assert.equal(strike.battle.skill.canUseChargedAttack, false);
+    await call(attacker, "forfeitBattle", {matchID: skilled.id});
+
+    charged = (await call(attacker, "beginBattle", {requestID: "hp-battle-skill-win", supportsSkills: true})).battle;
+    charged = (await play(charged, true)).battle;
+    await players.doc(attacker).update({"battle.opponentHP": 1});
+    const [skillWin, repeatedWin] = await Promise.all([activate(charged), activate(charged)]);
+    assert.deepEqual(repeatedWin, skillWin);
+    assert.equal(skillWin.battle.status, "won");
+    assert.equal(skillWin.battle.turn, charged.turn);
+    assert.equal(skillWin.battle.opponentHP, 0);
+    assert.equal((await call(attacker, "quizHistory")).rows.filter((row) => row.id === charged.id).length, 1);
+    assert.equal((await call(student, "quizHistory")).rows.filter((row) => row.id === charged.id).length, 1);
 
   } finally {
     await deleteApp(app);

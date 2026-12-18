@@ -95,7 +95,8 @@ struct ChapterMapScreen: View {
         }
         return AdventurePlayerStats(level: authManager.level, companionName: selectedCompanion?.name,
                                     companionHP: selectedCompanion?.effectiveHealth ?? 0,
-                                    companionAttack: selectedCompanion?.effectiveAttack ?? 0)
+                                    companionAttack: selectedCompanion?.effectiveAttack ?? 0,
+                                    companionLevel: selectedCompanion?.otomoProgress.level ?? 1)
     }
     private var companionName: String { store.progress.playerStats?.companionName ?? avatarName }
     private var coinLabel: String {
@@ -120,6 +121,7 @@ struct ChapterMapScreen: View {
         .foregroundColor(AdventurePalette.ink)
         .background(AdventurePalette.paper.ignoresSafeArea())
         .navigationBarHidden(true)
+        .questScreen(.story)
         .interactiveSwipeBackEnabled(onBack: { store.cancelMovement(); dismiss() })
         .sheet(item: sheetBinding, onDismiss: sheetDidDismiss) { item in
             ChapterMapEventSheet(store: store, initialPresentation: item.presentation, style: style,
@@ -133,6 +135,7 @@ struct ChapterMapScreen: View {
         }
         .fullScreenCover(isPresented: $isBattlePresented, onDismiss: battleDidDismiss) {
             ChapterMapBattleView(store: store, avatarName: companionName)
+                .questScreen(.storyBattle)
                 .interactiveDismissDisabled(store.progress.battle != nil)
         }
         .fullScreenCover(item: $store.storyPlayback, onDismiss: store.storyDidDismiss) { playback in

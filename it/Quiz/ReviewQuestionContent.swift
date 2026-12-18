@@ -36,7 +36,8 @@ struct ReviewQuestionRevisionIndex {
             }
             byKey[entry.key] = entry
             bankIDs[entry.question.id!, default: []].insert(entry.key)
-            add(Self.digest(Self.rawKey(entry.question)), Self.snapshotDigest(entry.question), entry.key)
+            let key = Self.rawKey(entry.question)
+            add(Self.digest(key), Self.digest(key + "\u{1F}" + entry.question.explanation), entry.key)
         }
         for alias in aliases {
             precondition(byKey[alias.target] != nil, "Revision points to a missing bank question")
@@ -51,8 +52,17 @@ struct ReviewQuestionRevisionIndex {
     static func rawKey(_ question: QuizQuestion) -> String {
         ([question.question] + question.choices + [String(question.correctAnswerIndex)]).joined(separator: "\u{1F}")
     }
+    private static let hex = Array("0123456789abcdef".utf8)
+
     static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        let digest = SHA256.hash(data: Data(value.utf8))
+        var result: [UInt8] = []
+        result.reserveCapacity(SHA256.Digest.byteCount * 2)
+        for byte in digest {
+            result.append(hex[Int(byte >> 4)])
+            result.append(hex[Int(byte & 15)])
+        }
+        return String(decoding: result, as: UTF8.self)
     }
     static func snapshotDigest(_ question: QuizQuestion) -> String {
         digest(rawKey(question) + "\u{1F}" + question.explanation)
@@ -62,6 +72,10 @@ struct ReviewQuestionRevisionIndex {
         case "itBasic", "itTechnology", "itStrategy", "itManagement": return "it"
         case "infoBasic", "infoTechnology", "infoStrategy", "infoManagement": return "info"
         case "appliedBasic", "appliedTechnology", "appliedStrategy", "appliedManagement": return "applied"
+        case "sgBasic", "sgThreats", "sgManagement", "sgPractice": return "sg"
+        case "scTechnology", "scAttacks", "scManagement", "scRelated": return "sc"
+        case "nwBasic", "nwDesign", "nwOperations", "nwSecurity": return "nw"
+        case "dbBasic", "dbSQL", "dbDesign", "dbOperations": return "db"
         default: return nil
         }
     }

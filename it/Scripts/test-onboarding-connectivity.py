@@ -17,10 +17,19 @@ def declaration(path, marker):
 
 
 fixture = (ROOT / "Tests/OnboardingConnectivityTests.swift").read_text()
+preparation = declaration("Quiz/QuizView.swift", "private func prepareQuizPlayer()")
+# SwiftUI's value-type view becomes a class in this probe, which needs explicit closure captures.
+for seconds in (1, 8):
+    preparation = preparation.replace(
+        f"DispatchQueue.main.asyncAfter(deadline: .now() + {seconds}) {{",
+        f"DispatchQueue.main.asyncAfter(deadline: .now() + {seconds}) {{ [self] in")
 fixture = fixture.replace("// PRODUCTION_QUIZ_PREPARATION",
-    declaration("Quiz/QuizView.swift", "private func prepareQuizPlayer()"))
+    preparation + "\n" +
+    declaration("Quiz/QuizView.swift", "private func prepareLocalQuizPlayer()"))
 fixture = fixture.replace("// PRODUCTION_NAME_REGISTRATION",
     declaration("Managers/AuthManager.swift", "func registerUserName("))
+fixture = fixture.replace("// PRODUCTION_INITIAL_RESULT_COMPLETION",
+    declaration("Quiz/QuizResultView.swift", "private func logGrowthCompletionIfNeeded()"))
 
 with tempfile.TemporaryDirectory(prefix="onboarding-connectivity-") as directory:
     directory = Path(directory)

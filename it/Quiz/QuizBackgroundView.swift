@@ -4,13 +4,21 @@ import SwiftUI
 struct QuizBackgroundView: View {
     let imageName: String
     var isMotionEnabled = true
-    var scalesToFill = false
+    var sourceGroundPosition: CGFloat? = nil
+    var targetGroundY: CGFloat? = nil
 
     var body: some View {
-        artwork
-            .overlay {
-                QuizBackgroundAtmosphere(imageName: imageName, isMotionEnabled: isMotionEnabled)
-            }
+        GeometryReader { geometry in
+            let framing = PracticeBattleBackgroundFraming(size: geometry.size,
+                                                         sourceGroundPosition: sourceGroundPosition,
+                                                         targetGroundY: targetGroundY)
+            artwork
+                .overlay {
+                    QuizBackgroundAtmosphere(imageName: imageName, isMotionEnabled: isMotionEnabled)
+                }
+                .frame(width: framing.artwork.width, height: framing.artwork.height)
+                .offset(x: framing.artwork.minX, y: framing.artwork.minY)
+        }
             .clipped()
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -19,12 +27,39 @@ struct QuizBackgroundView: View {
 
     @ViewBuilder
     private var artwork: some View {
-        if scalesToFill {
-            Color.clear.overlay(alignment: .top) {
-                R2Artwork(imageName).scaledToFill()
+        if let arena = LeagueArenaAtmosphere(rawValue: imageName) {
+            Canvas { context, size in
+                let image = context.resolve(Image(imageName))
+                for slice in arena.slices(in: size) {
+                    var clipped = context
+                    clipped.clip(to: Path(slice.clip))
+                    clipped.draw(image, in: slice.artwork)
+                }
             }
         } else {
             R2Artwork(imageName)
+        }
+    }
+}
+
+struct PracticeBattleBackground: ViewModifier {
+    let imageName: String
+    let sourceGroundPosition: CGFloat?
+    var isMotionEnabled = true
+
+    func body(content: Content) -> some View {
+        content.backgroundPreferenceValue(PracticeBattleGroundAnchor.self) { anchor in
+            GeometryReader { background in
+                QuizBackgroundView(
+                    imageName: imageName, isMotionEnabled: isMotionEnabled,
+                    sourceGroundPosition: sourceGroundPosition,
+                    targetGroundY: anchor.map {
+                        background[$0].maxY - QuizBattleLayoutMetrics.groundedStageBottomInset
+                            - QuizBattleLayoutMetrics.spriteBottomInset
+                    }
+                )
+            }
+            .ignoresSafeArea()
         }
     }
 }
@@ -36,15 +71,20 @@ private enum QuizBackgroundMotionStyle {
         switch imageName {
         case "ReviewGardenNightBackground", "ReviewGardenDuskBackground": return .gardenNight
         case "ReviewGardenMorningBackground", "ReviewGardenDayBackground": return .gardenDay
-        case "intermediateBackground", "timeIntermediateBackground", "infoStrategyBackground": return .cave
+        case "intermediateBackground", "timeIntermediateBackground", "infoStrategyBackground",
+             "DungeonStorybookLavenderCaveBackground": return .cave
         case "advancedBackground", "appliedStrategyBackground", "appliedTechnologyBackground",
-             "appliedBasicBackground", "sekkeiBackground": return .sand
-        case "networkBackground", "securityBackground", "databaseBackground": return .digital
-        case "godBackground": return .sacred
-        case "timeAdvancedBackground", "itManagementBackground", "infoManagementBackground",
-             "appliedManagementBackground", "ESsecurityBackground": return .night
-        case "itTechnologyBackground", "infoBasicBackground", "kikakuBackground",
-             "kaihatuBackground", "unyouHoshuBackground": return .forest
+             "appliedBasicBackground", "sekkeiBackground", "DungeonStorybookTerracottaDepthBackground": return .sand
+        case "networkBackground", "securityBackground", "databaseBackground", "DungeonClockworkRuinsBackground": return .digital
+        case "godBackground", "DungeonSkyDefenseBackground": return .sacred
+        case "timeAdvancedBackground", "itManagementBattleBackground", "infoManagementBackground",
+             "appliedManagementBackground", "ESsecurityBackground", "DungeonSkyTrialBackground": return .night
+        case "itTechnologyBattleBackground", "infoBasicBackground", "kikakuBackground",
+             "kaihatuBackground", "unyouHoshuBackground", "DungeonStorybookForestBackground": return .forest
+        case "sgThreatsBackground", "sgManagementBackground", "dbBasicBackground": return .forest
+        case "scTechnologyBackground", "scAttacksBackground", "scManagementBackground": return .night
+        case "scRelatedBackground", "nwBasicBackground", "nwDesignBackground", "nwSecurityBackground": return .sacred
+        case "dbSQLBackground", "dbDesignBackground", "dbOperationsBackground": return .indoor
         case "incorrectAnswerBackground": return .indoor
         default: return .meadow
         }

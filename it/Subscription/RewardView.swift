@@ -143,7 +143,8 @@ private final class SharedRewardAdStore: NSObject, FullScreenContentDelegate, Ob
         onReward: @escaping () -> Void,
         onDismiss: (() -> Void)? = nil
     ) -> Bool {
-        guard !isPresenting, hasValidAd, let rewardedAd else {
+        guard AdvertisingPrivacyCoordinator.shared.isReady,
+              !isPresenting, hasValidAd, let rewardedAd else {
             loadIfNeeded()
             return false
         }
@@ -154,6 +155,7 @@ private final class SharedRewardAdStore: NSObject, FullScreenContentDelegate, Ob
         rewardHandler = onReward
         dismissHandler = onDismiss
 
+        QuestReplay.advertising(self, visible: true)
         rewardedAd.present(from: viewController) { [weak self] in
             guard let self, !self.didEarnCurrentReward else { return }
             self.didEarnCurrentReward = true
@@ -164,12 +166,16 @@ private final class SharedRewardAdStore: NSObject, FullScreenContentDelegate, Ob
     }
 
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        QuestReplay.advertising(self, visible: false)
         print("\(placementLabel) 😭: 表示に失敗しました: \(error.localizedDescription)")
+        let onDismiss = dismissHandler
         finishPresentation()
+        onDismiss?()
         loadIfNeeded()
     }
 
     func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        QuestReplay.advertising(self, visible: false)
         print("リワード広告が閉じられました")
         let onDismiss = dismissHandler
         finishPresentation()
@@ -249,6 +255,20 @@ final class Reward: NSObject, ObservableObject {
                 self?.store.loadIfNeeded()
             }
         )
+    }
+
+    // Only the SDK reward callback grants stamina. A dismissal or a failed
+    // presentation must also resolve the WebKit request, without a reward.
+    func showCourseReward(completion: @escaping (Bool) -> Void) {
+        guard let presenter = topViewController() else { completion(false); return }
+        var granted = false
+        let started = store.present(from: presenter, onReward: {
+            granted = true
+            completion(true)
+        }, onDismiss: {
+            if !granted { completion(false) }
+        })
+        if !started { completion(false) }
     }
 
     func ShowSutaminaReward() {
@@ -486,6 +506,7 @@ final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, PreloadDele
         let presentationID = UUID()
         self.presentationID = presentationID
 
+        QuestReplay.advertising(self, visible: true)
         rewardedAd.present(from: presenter) { [weak self] in
             guard let self, self.presentationID == presentationID,
                   !self.didEarnCurrentReward else { return }
@@ -498,6 +519,7 @@ final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, PreloadDele
     }
 
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        QuestReplay.advertising(self, visible: false)
         guard let rewardedAd, ad === rewardedAd else { return }
         print("QuizResultRewardAd 😭: 表示に失敗しました: \(error.localizedDescription)")
         presentationID = nil
@@ -508,6 +530,7 @@ final class QuizResultRewardAd: NSObject, FullScreenContentDelegate, PreloadDele
     }
 
     func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        QuestReplay.advertising(self, visible: false)
         guard let rewardedAd, ad === rewardedAd else { return }
         isPresenting = false
         isLoaded = false

@@ -36,6 +36,15 @@ private final class ReviewCaptureLocalOnlyProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        if ProcessInfo.processInfo.arguments.contains("-R2QAStopArtwork"),
+           request.url?.host == "itquest-r2-prototype.karirin419.workers.dev" {
+            NSLog("R2_QA_SIMULATED_HTTP_429")
+            let response = HTTPURLResponse(url: request.url!, statusCode: 429,
+                                           httpVersion: "HTTP/1.1", headerFields: ["Retry-After": "60"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         NSLog("REVIEW_CAPTURE_BLOCKED_REMOTE_HTTP")
         client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
     }

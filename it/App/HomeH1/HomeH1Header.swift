@@ -4,22 +4,15 @@ import SwiftUI
 struct HomeH1Status: Equatable {
     var userName: String
     var level: Int
-    var experience: Int
-    var maxExperience: Int
     var coins: Int
     var otomoName: String
     var hp: Int
     var attack: Int
     var canRegisterName = false
     var otomoLevel: Int? = nil
-
-    var experienceProgress: Double {
-        guard maxExperience > 0 else { return 0 }
-        return min(max(Double(experience) / Double(maxExperience), 0), 1)
-    }
 }
 
-/// 1行のヘッダー：Lv・名前・経験値のカプセル、コイン、お知らせベル。
+/// 1行のヘッダー：Lv・名前のカプセル、コイン、お知らせベル。
 struct HomeH1Header: View {
     let status: HomeH1Status
     let registerName: () -> Void
@@ -58,19 +51,7 @@ struct HomeH1Header: View {
                 .frame(minHeight: 26)
                 .background(HomeH1Palette.experienceFill, in: Capsule())
 
-            VStack(alignment: .leading, spacing: 3) {
-                nameView
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(HomeH1Palette.experienceTrack)
-                        Capsule()
-                            .fill(HomeH1Palette.experienceFill)
-                            .frame(width: proxy.size.width * status.experienceProgress)
-                    }
-                }
-                .frame(height: 5)
-                .accessibilityHidden(true)
-            }
+            nameView
         }
         .padding(.leading, 6)
         .padding(.trailing, 12)
@@ -78,7 +59,7 @@ struct HomeH1Header: View {
         .background(HomeH1Palette.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(HomeH1Palette.ink, lineWidth: 2))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("レベル\(status.level)、経験値\(status.experience)／\(status.maxExperience)")
+        .accessibilityLabel("レベル\(status.level)")
     }
 
     @ViewBuilder
@@ -145,7 +126,7 @@ struct HomeH1OtomoStatusRow: View {
             .background(HomeH1Palette.ink, in: Capsule())
 
             statChip(symbol: "heart.fill", value: status.hp, color: HomeH1Palette.hp)
-            statChip(symbol: "bolt.fill", value: status.attack, color: HomeH1Palette.attack)
+            statChip(symbol: "sword", value: status.attack, color: HomeH1Palette.attack)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name)\(status.otomoLevel.map { "、レベル\($0)" } ?? "")、HP\(status.hp)、攻撃\(status.attack)")
@@ -153,9 +134,29 @@ struct HomeH1OtomoStatusRow: View {
 
     private func statChip(symbol: String, value: Int, color: Color) -> some View {
         HStack(spacing: 3) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(color)
+            if symbol == "sword" {
+                // Custom blade keeps attack distinct from the lesson stamina bolt.
+                Color.clear
+                    .frame(width: 14, height: 14)
+                    .overlay {
+                        Path { path in
+                            path.move(to: CGPoint(x: 2, y: 12))
+                            path.addLine(to: CGPoint(x: 11, y: 3))
+                            path.move(to: CGPoint(x: 3, y: 7))
+                            path.addLine(to: CGPoint(x: 7, y: 11))
+                            path.move(to: CGPoint(x: 6, y: 7))
+                            path.addLine(to: CGPoint(x: 9, y: 3))
+                            path.addLine(to: CGPoint(x: 12, y: 2))
+                            path.addLine(to: CGPoint(x: 11, y: 5))
+                            path.addLine(to: CGPoint(x: 7, y: 8))
+                        }
+                        .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    }
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(color)
+            }
             Text("\(value)")
                 .font(.system(size: 12, weight: .heavy, design: .rounded))
                 .foregroundStyle(HomeH1Palette.ink)

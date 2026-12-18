@@ -17,6 +17,7 @@ enum LocalReviewCategory: String, Codable {
     case embeddedSystems
     case itStrategist
     case general
+    case securityManagement, securitySpecialist, networkSpecialist, databaseSpecialist
 }
 
 extension LocalReviewCategory {
@@ -25,6 +26,10 @@ extension LocalReviewCategory {
         case .itPassport: return "it"
         case .fundamentalInformation: return "info"
         case .appliedInformation: return "applied"
+        case .securityManagement: return "sg"
+        case .securitySpecialist: return "sc"
+        case .networkSpecialist: return "nw"
+        case .databaseSpecialist: return "db"
         case .general: return nil
         default: return "unsupported"
         }
@@ -44,6 +49,14 @@ extension QuizLevel {
             return .embeddedSystems
         case .kikaku, .sekkei, .kaihatu, .unyouhoshu, .incorrectITStrategyAnswer:
             return .itStrategist
+        case .sgBasic, .sgThreats, .sgManagement, .sgPractice, .incorrectSGAnswer:
+            return .securityManagement
+        case .scTechnology, .scAttacks, .scManagement, .scRelated, .incorrectSCAnswer:
+            return .securitySpecialist
+        case .nwBasic, .nwDesign, .nwOperations, .nwSecurity, .incorrectNWAnswer:
+            return .networkSpecialist
+        case .dbBasic, .dbSQL, .dbDesign, .dbOperations, .incorrectDBAnswer:
+            return .databaseSpecialist
         default:
             return .general
         }
@@ -52,7 +65,8 @@ extension QuizLevel {
     var isLocalIncorrectReview: Bool {
         switch self {
         case .incorrectITAnswer, .incorrectInfoAnswer, .incorrectAppliedAnswer,
-             .incorrectESAnswer, .incorrectITStrategyAnswer:
+             .incorrectESAnswer, .incorrectITStrategyAnswer,
+             .incorrectSGAnswer, .incorrectSCAnswer, .incorrectNWAnswer, .incorrectDBAnswer:
             return true
         default:
             return false
@@ -191,18 +205,26 @@ enum LocalIncorrectAnswerStore {
         }
     }
 
-    static func merged(local: [QuizQuestion], remote: [QuizQuestion]) -> [QuizQuestion] {
-        var result = remote.map { ReviewQuestionContent.updated($0) }
-        for question in local.map({ ReviewQuestionContent.updated($0) }) where !result.contains(where: { sameQuestion($0, question) }) {
-            result.append(question)
+    private struct QuestionIdentity: Hashable {
+        let prompt: String
+        let choices: [String]
+        let correctIndex: Int
+
+        init(_ question: QuizQuestion) {
+            prompt = question.question
+            choices = question.choices
+            correctIndex = question.correctAnswerIndex
         }
-        return result
     }
 
-    private static func sameQuestion(_ lhs: QuizQuestion, _ rhs: QuizQuestion) -> Bool {
-        lhs.question == rhs.question
-            && lhs.choices == rhs.choices
-            && lhs.correctAnswerIndex == rhs.correctAnswerIndex
+    static func merged(local: [QuizQuestion], remote: [QuizQuestion]) -> [QuizQuestion] {
+        var result = remote.map { ReviewQuestionContent.updated($0) }
+        var seen = Set(result.map(QuestionIdentity.init))
+        for saved in local {
+            let question = ReviewQuestionContent.updated(saved)
+            if seen.insert(QuestionIdentity(question)).inserted { result.append(question) }
+        }
+        return result
     }
 
     private static func withLock<T>(_ work: () -> T) -> T {
@@ -307,6 +329,8 @@ struct QuizIncorrectAnswerListView: View {
     @State private var isFocusedReview = false
     @State private var freeRemaining = ReviewAccessPolicy.dailyFreeLimit
     @State private var presentedSheet: ReviewHomeSheet?
+    @State private var isPresentingLearningVideos = false
+    @State private var premiumReviewContinuation: ReviewContinuationPlan?
     @State private var selectedTopic: WeaknessCourseTopic?
     @State private var pendingTopic: WeaknessCourseTopic?
     @State private var now = Date()
@@ -364,6 +388,7 @@ struct QuizIncorrectAnswerListView: View {
                 }
             }
         }
+        .questScreen(.weakness)
         .interactiveSwipeBackEnabled(!isTabRoot && !isRunningQuiz && navigationPath.isEmpty, onBack: { isPresenting = false })
         .task(id: authManager.currentUserId) { prepareRecovery() }
 #if DEBUG
@@ -392,15 +417,23 @@ struct QuizIncorrectAnswerListView: View {
                 }
             }
         }
-        .sheet(item: $presentedSheet, onDismiss: loadReviews) { sheet in
+        .sheet(item: $presentedSheet, onDismiss: handleSheetDismiss) { sheet in
             switch sheet {
             case .mastered:
                 MasteredAnswersView(store: courseStore, previewQuestions: previewSnapshot?.mastered)
+            case .focusedTraining:
+                PreView(audioManager: audioManager, source: .focusedTraining)
+            case .allCourses:
+                PreView(audioManager: audioManager, source: .allCourses)
             case .premium:
-                PreView(audioManager: audioManager, source: .review(incorrectCount: summary.dueCount))
+                PreView(audioManager: audioManager, source: .review(incorrectCount: summary.dueCount),
+                        reviewContinuation: premiumReviewContinuation)
             case .guide:
                 WeaknessRecoveryGuideSheet()
             }
+        }
+        .fullScreenCover(isPresented: $isPresentingLearningVideos) {
+            LearningVideoLibraryView(accountID: authManager.currentUserId ?? "guest", entrySource: "weakness_review")
         }
         .fullScreenCover(item: $selectedTopic, onDismiss: {
             now = Date()
@@ -451,6 +484,10 @@ struct QuizIncorrectAnswerListView: View {
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                         } else {
+                            if previewSnapshot == nil, let owner = authManager.currentUserId {
+                                ResultLessonReview(questions: lessonQuestions, accountID: owner)
+                                    .id(owner)
+                            }
                             WeaknessReviewHomeContent(plan: homePlan, context: homeContext, onAction: handle, now: now)
                         }
                         if let message = courseStore.syncMessage {
@@ -524,11 +561,13 @@ struct QuizIncorrectAnswerListView: View {
         case .topics:
             WeaknessTopicListView(store: courseStore, now: now,
                                   onSelect: { selectedTopic = $0 },
-                                  onPremium: { presentedSheet = .premium })
+                                  onPremium: { presentedSheet = .allCourses })
+                .questScreen(.topics)
         case .focusedTraining:
             FocusedTrainingView(weakAreas: weakAreas, subscribed: appState.isSubscribed,
                                 onStart: startFocusedReview,
-                                onPremium: { presentedSheet = .premium })
+                                onPremium: { presentedSheet = .focusedTraining })
+                .questScreen(.topics)
         case .bookmarks:
             BookmarkedQuestionsView()
         case .glossary:
@@ -537,6 +576,14 @@ struct QuizIncorrectAnswerListView: View {
     }
 
     // MARK: Recommendation input
+
+    /// 動画の確認問題は復習予定と独立しているため、翌日を待たずに見直せる。
+    private var lessonQuestions: [QuizQuestion] {
+        if questionIdPrefix != nil { return shuffledQuizList }
+        return scheduleRecords.filter { $0.progress.masteredAt == nil }
+            .sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
+            .map(\.question)
+    }
 
     private var homePlan: ReviewHomePlan { ReviewHomeResolver.resolve(homeInput) }
 
@@ -623,7 +670,8 @@ struct QuizIncorrectAnswerListView: View {
         switch action {
         case .startReview: startAllReviews()
         case .openTopic(let id): selectedTopic = WeaknessCourseCatalog.topic(id)
-        case .openPremium: presentedSheet = .premium
+        case .openVideos: isPresentingLearningVideos = true
+        case .openPremium: openReviewPremium()
         case .openMastered: presentedSheet = .mastered
         case .openGuide: presentedSheet = .guide
         case .close: isPresenting = false
@@ -631,6 +679,24 @@ struct QuizIncorrectAnswerListView: View {
     }
 
     // MARK: Loading
+
+    private func openReviewPremium() {
+        premiumReviewContinuation = authManager.currentUserId.flatMap {
+            ReviewContinuationPlan(questions: shuffledQuizList, userID: $0)
+        }
+        presentedSheet = .premium
+    }
+
+    private func handleSheetDismiss() {
+        let plan = premiumReviewContinuation
+        premiumReviewContinuation = nil
+        loadReviews()
+        guard let plan, appState.isSubscribed, plan.userID == authManager.currentUserId else { return }
+        activeQuizList = plan.prioritizingNextQuestion(in: availableReviews)
+        guard !activeQuizList.isEmpty else { return }
+        isFocusedReview = false
+        beginReviewSession()
+    }
 
     private func prepareRecovery() {
         now = Date()
@@ -696,9 +762,11 @@ struct QuizIncorrectAnswerListView: View {
     }
 
     private func applyLocalReviews(userID: String) {
-        summary = ReviewScheduleService.localSummary(userId: userID)
-        scheduleRecords = LocalReviewScheduleStore.records(userID: userID)
-        shuffledQuizList = LocalReviewScheduleStore.dueQuestions(userID: userID)
+        let records = LocalReviewScheduleStore.records(userID: userID)
+        let date = Date()
+        summary = ReviewScheduleService.localSummary(userId: userID, records: records, now: date)
+        scheduleRecords = records
+        shuffledQuizList = LocalReviewScheduleStore.dueQuestions(in: records, now: date)
         courseStore.importQuestions(shuffledQuizList)
         loadErrorMessage = nil
         isDataLoaded = true
@@ -710,12 +778,12 @@ struct QuizIncorrectAnswerListView: View {
         guard previewSnapshot == nil, !shuffledQuizList.isEmpty else { return }
         isFocusedReview = false
         activeQuizList = availableReviews
-        guard !activeQuizList.isEmpty else { presentedSheet = .premium; return }
+        guard !activeQuizList.isEmpty else { openReviewPremium(); return }
         beginReviewSession()
     }
 
     private func startFocusedReview(_ area: ReviewWeakArea) {
-        guard appState.isSubscribed else { presentedSheet = .premium; return }
+        guard appState.isSubscribed else { presentedSheet = .focusedTraining; return }
         let focusedQuestions = shuffledQuizList.filter { $0.sourceQuizLevel == area.quizLevel.description }
         guard !focusedQuestions.isEmpty else {
             focusAlertMessage = "今日の復習には\(area.displayName)の問題がありません。通常の問題演習で分野別に学習できます。"
@@ -753,11 +821,12 @@ struct QuizIncorrectAnswerListView: View {
     private func loadReviewResult() -> ReviewSessionResult? {
         guard let outcome = finishReviewSession(), let userId = authManager.currentUserId else { return nil }
         let records = LocalReviewScheduleStore.records(userID: userId)
-        let summary = ReviewScheduleService.localSummary(userId: userId)
+        let date = Date()
+        let summary = ReviewScheduleService.localSummary(userId: userId, records: records, now: date)
         let input = makeHomeInput(summary: summary,
-                                  dueQuestions: LocalReviewScheduleStore.dueQuestions(userID: userId),
+                                  dueQuestions: LocalReviewScheduleStore.dueQuestions(in: records, now: date),
                                   records: records, freeRemaining: ReviewAccessPolicy.remaining(userID: userId),
-                                  activities: ReviewDailyActivityLog.today(userID: userId), now: Date())
+                                  activities: ReviewDailyActivityLog.today(userID: userId), now: date)
         return ReviewSessionResult(outcome: outcome,
                                    next: ReviewHomeResolver.resolve(input).cards.first(where: \.isActionable),
                                    masteredTotal: summary.masteredCount,
@@ -803,7 +872,7 @@ private struct ReviewSessionBaseline {
 }
 
 private enum ReviewHomeSheet: String, Identifiable {
-    case mastered, premium, guide
+    case mastered, premium, focusedTraining, allCourses, guide
     var id: String { rawValue }
 }
 

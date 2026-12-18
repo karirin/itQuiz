@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// よく使う入口。1行目にダンジョン・学習モード、2行目にストーリー、3行目にガチャ・ミッション・メニュー。
+/// よく使う入口。1行目にダンジョン・学習モード、2行目に動画・リーグ戦、3行目にガチャ・ミッション・メニュー。
 /// 画像の入口はすべて同じ絵のボタン（HomeModeTile）を使う。
 struct HomeActionRow: View {
     let missionBadgeCount: Int
     let menuBadgeCount: Int
     let openDungeon: () -> Void
     let openLearningMode: () -> Void
-    let openStory: () -> Void
+    let openLearningVideos: () -> Void
+    let openRankedLeague: () -> Void
     let openGacha: () -> Void
     let openMission: () -> Void
     let openMenu: () -> Void
@@ -39,15 +40,7 @@ struct HomeActionRow: View {
                 .accessibilityIdentifier("learningTour.openLearningMode")
             }
 
-            HomeModeTile(
-                title: "ストーリーモード",
-                artworkName: "HomeStoryButtonLandscapeV2",
-                aspectRatio: 4.3,
-                artworkVerticalPadding: 1,
-                artworkContentBounds: CGRect(x: 5.0 / 1923, y: 187.0 / 818,
-                                             width: 1913.0 / 1923, height: 439.0 / 818),
-                action: openStory
-            )
+            HomeVideoAndLeagueRow(spacing: Self.spacing, openLearningVideos: openLearningVideos, openRankedLeague: openRankedLeague)
 
             HStack(spacing: Self.spacing) {
                 artworkButton(title: "ガチャ", artworkName: "HomeGachaButtonIllustrated",
@@ -111,9 +104,49 @@ struct HomeActionRow: View {
     }
 }
 
+struct HomeVideoAndLeagueRow: View {
+    let spacing: CGFloat
+    let openLearningVideos: () -> Void
+    let openRankedLeague: () -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let buttonWidth = max(0, geometry.size.width - spacing) / 2
+            let buttonAspectRatio = max(1, buttonWidth) / max(1, geometry.size.height)
+
+            HStack(spacing: spacing) {
+                HomeModeTile(
+                    title: "動画で学ぶ",
+                    artworkName: "HomeLearningVideoClassroomTeal",
+                    aspectRatio: buttonAspectRatio,
+                    artworkVerticalPadding: 2,
+                    artworkContentBounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                    stretchesArtworkToFrame: true,
+                    action: openLearningVideos
+                )
+                .frame(width: buttonWidth)
+                .videoFeatureNoticeTarget()
+
+                HomeModeTile(
+                    title: "リーグ戦",
+                    artworkName: "HomeRankedLeagueCitrineFestival",
+                    aspectRatio: buttonAspectRatio,
+                    artworkVerticalPadding: 2,
+                    artworkContentBounds: CGRect(x: 7.0 / 1302, y: 10.0 / 605,
+                                                 width: 1288.0 / 1302, height: 589.0 / 605),
+                    stretchesArtworkToFrame: true,
+                    action: openRankedLeague
+                )
+                .frame(width: buttonWidth)
+            }
+        }
+        .aspectRatio(4.6, contentMode: .fit)
+    }
+}
+
 #Preview("通常ボタン") {
     HomeActionRow(missionBadgeCount: 2, menuBadgeCount: 3, openDungeon: {}, openLearningMode: {},
-                  openStory: {}, openGacha: {}, openMission: {}, openMenu: {})
+                  openLearningVideos: {}, openRankedLeague: {}, openGacha: {}, openMission: {}, openMenu: {})
         .padding(12)
         .background(Color(hex: "BFE6FF"))
 }

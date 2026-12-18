@@ -1,12 +1,13 @@
 import Foundation
 
-/// オトモのセリフを選ぶときの状況。セリフは日付で決め、同じ日のうちは開き直しても変わらない。
+/// オトモのセリフを選ぶときの状況。ホームへの訪問ごとに選び、表示中は固定する。
 struct HomeOtomoLineContext: Equatable {
     var date: Date
     var otomoName: String
     var loginStreak: Int
     var calendar: Calendar = .current
     var chatterOffset: Int = 0
+    var lineIndex: Int? = nil
 
     var speechStyle: HomeOtomoSpeechStyle { .forOtomo(named: otomoName) }
 
@@ -43,13 +44,25 @@ enum HomeOtomoLines {
 
     static func line(for suggestion: HomeOtomoSuggestion, isSubscribed: Bool, context: HomeOtomoLineContext) -> String {
         let offset = suggestion == .studyTip(.chatter) ? context.chatterOffset : 0
-        return pick(from: candidates(for: suggestion, isSubscribed: isSubscribed, context: context),
+        let lines = candidates(for: suggestion, isSubscribed: isSubscribed, context: context)
+        if let index = context.lineIndex, !lines.isEmpty {
+            return lines[(index + offset) % lines.count]
+        }
+        return pick(from: lines,
                     key: suggestion.id, day: context.dayNumber, offset: offset)
+    }
+
+    static func randomLineIndex(for suggestion: HomeOtomoSuggestion, isSubscribed: Bool,
+                                context: HomeOtomoLineContext, excluding previous: String?) -> Int {
+        let lines = candidates(for: suggestion, isSubscribed: isSubscribed, context: context)
+        let different = lines.indices.filter { lines[$0] != previous }
+        return different.randomElement() ?? lines.indices.first ?? 0
     }
 
     /// 提案ごとのセリフの候補。件数を伝える提案は、言い回しが変わっても件数が分かるようにする。
     static func candidates(for suggestion: HomeOtomoSuggestion, isSubscribed: Bool, context: HomeOtomoLineContext) -> [String] {
         switch suggestion {
+        case .studyPlan, .weeklyReport, .firstWeek: return [suggestion.message(isSubscribed: isSubscribed)]
         case .initialPractice:
             return context.speechStyle.lines(for: .initialPractice, fallback: [
                 "はじめまして！まずは3問、一緒にやってみよう",

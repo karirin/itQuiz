@@ -12,8 +12,13 @@ private final class TestArtworkProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        if request.url?.host == "offline.example" {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         let matches = request.url?.absoluteString == "https://assets.example/itquest-art-v1/" + Self.object.key
-        let response = HTTPURLResponse(url: request.url!, statusCode: matches ? 200 : 404,
+        let status = request.url?.host == "limited.example" ? 429 : matches ? 200 : 404
+        let response = HTTPURLResponse(url: request.url!, statusCode: status,
                                        httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if matches { client?.urlProtocol(self, didLoad: Self.payload) }
@@ -23,10 +28,10 @@ private final class TestArtworkProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-private func png(red: UInt8) -> Data {
-    let pixels = Data([red, 40, 240, 255])
+private func png(red: UInt8, width: Int = 1, height: Int = 1) -> Data {
+    let pixels = Data(repeating: red, count: width * height * 4)
     let provider = CGDataProvider(data: pixels as CFData)!
-    let image = CGImage(width: 1, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4,
+    let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
                         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     let output = NSMutableData()
@@ -85,6 +90,34 @@ struct R2ArtworkCacheTests {
         let missing = await loader.imageData(for: objectForPNG(png(red: 250)), allowsDownload: true)
         precondition(missing == nil)
 
-        print("PASS: HTTPS path, offline disk reuse, HTTP failure, digest validation, and least-recently-used eviction under the cache limit")
+        let portrait = png(red: 240, width: 200, height: 300)
+        let portraitObject = objectForPNG(portrait)
+        let portraitDirectory = directory.appendingPathComponent("portraits")
+        let portraitCache = R2ArtworkCache(directory: portraitDirectory)
+        let portraitLoader = R2ArtworkLoader(baseURL: nil, cache: portraitCache, session: .shared)
+        try await portraitCache.store(portrait, for: portraitObject)
+        let small = await portraitLoader.image(for: portraitObject, maxPixelSize: 90, allowsDownload: false)
+        let full = await portraitLoader.image(for: portraitObject, maxPixelSize: nil, allowsDownload: false)
+        precondition(small?.width == 60 && small?.height == 90)
+        precondition(full?.width == 200 && full?.height == 300)
+        try FileManager.default.removeItem(at: portraitDirectory)
+        let reused = await portraitLoader.image(for: portraitObject, maxPixelSize: 90, allowsDownload: false)
+        precondition(reused === small, "A warm render must reuse decoded pixels without reading disk")
+
+        for host in ["limited.example", "offline.example"] {
+            let emptyCache = R2ArtworkCache(directory: directory.appendingPathComponent(host))
+            let unavailableLoader = R2ArtworkLoader(baseURL: URL(string: "https://\(host)/itquest-art-v1"),
+                                                    cache: emptyCache, session: URLSession(configuration: config))
+            let unavailable = await unavailableLoader.imageData(for: TestArtworkProtocol.object, allowsDownload: true)
+            precondition(unavailable == nil)
+            let saved = try await emptyCache.read(TestArtworkProtocol.object)
+            precondition(saved == nil)
+            // A known-good cached image remains usable while delivery is unavailable.
+            try await emptyCache.store(TestArtworkProtocol.payload, for: TestArtworkProtocol.object)
+            let reused = await unavailableLoader.imageData(for: TestArtworkProtocol.object, allowsDownload: true)
+            precondition(reused == TestArtworkProtocol.payload)
+        }
+
+        print("PASS: HTTPS path, empty offline cache, HTTP 429, transport outage, cached reuse during outage, digest validation, and cache limit")
     }
 }

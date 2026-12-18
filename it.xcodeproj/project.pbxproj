@@ -7,7 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D3F311240000000000000001 /* RiveRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = D3F311240000000000000003 /* RiveRuntime */; };
+		A02311230000000000000001 /* MetaAdapterTarget in Frameworks */ = {isa = PBXBuildFile; productRef = A02311230000000000000011 /* MetaAdapterTarget */; };
+		A02311230000000000000002 /* FBAudienceNetwork in Frameworks */ = {isa = PBXBuildFile; productRef = A02311230000000000000012 /* FBAudienceNetwork */; };
+		A02311230000000000000003 /* GoogleUserMessagingPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = A02311230000000000000013 /* GoogleUserMessagingPlatform */; };
 		105CA59D27FCBA23385E94E9 /* GuildBossBattleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2738E2826904014A3BD33F6 /* GuildBossBattleView.swift */; };
+		7AF090A00000000000000001 /* sound.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 7AF090A00000000000000003 /* sound.mp3 */; };
+		7AF090A00000000000000002 /* soundKettei.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 7AF090A00000000000000004 /* soundKettei.mp3 */; };
 		1801FFD52D4482F6007625A2 /* レベルアップ.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 1801FFC82D4482F5007625A2 /* レベルアップ.mp3 */; };
 		1801FFD62D4482F6007625A2 /* 倒れる.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 1801FFC92D4482F5007625A2 /* 倒れる.mp3 */; };
 		1801FFD72D4482F6007625A2 /* キャンセル.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 1801FFCA2D4482F5007625A2 /* キャンセル.mp3 */; };
@@ -29,6 +35,7 @@
 		181E68322F548A36007ECEC9 /* GodGachaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 181E68312F548A2D007ECEC9 /* GodGachaView.swift */; };
 		18209D592F5C889400BFD12A /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 18209D582F5C889400BFD12A /* FirebaseMessaging */; };
 		18209EEB2F6044BA00BFD12A /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 18209EEA2F6044BA00BFD12A /* FirebaseAnalytics */; };
+		CEE73F378A178879629D26B1 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 1E5C17086F6F83A9D8D25A6F /* FirebaseCrashlytics */; };
 		18209EED2F6044BA00BFD12A /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 18209EEC2F6044BA00BFD12A /* FirebaseAuth */; };
 		18209EEF2F6044BA00BFD12A /* FirebaseDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = 18209EEE2F6044BA00BFD12A /* FirebaseDatabase */; };
 		18209EF12F6044BA00BFD12A /* FirebaseInAppMessaging-Beta in Frameworks */ = {isa = PBXBuildFile; productRef = 18209EF02F6044BA00BFD12A /* FirebaseInAppMessaging-Beta */; };
@@ -46,6 +53,7 @@
 		182FF4C72ED18CA0001DE74F /* SettingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4AA2ED18CA0001DE74F /* SettingView.swift */; };
 		182FF4C82ED18CA0001DE74F /* AnswerSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4702ED18CA0001DE74F /* AnswerSelectionView.swift */; };
 		182FF4C92ED18CA0001DE74F /* AvatarList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4B72ED18CA0001DE74F /* AvatarList.swift */; };
+		9EC0EA81342748AABBB96D75 /* MonthlyCompanionBenefits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EC0EA81342748AABBB96D74 /* MonthlyCompanionBenefits.swift */; };
 		182FF4CA2ED18CA0001DE74F /* PentagonItShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4802ED18CA0001DE74F /* PentagonItShape.swift */; };
 		182FF4CB2ED18CA0001DE74F /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4852ED18CA0001DE74F /* ReviewView.swift */; };
 		182FF4CC2ED18CA0001DE74F /* itApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4782ED18CA0001DE74F /* itApp.swift */; };
@@ -63,6 +71,7 @@
 		182FF4DE2ED18CA0001DE74F /* SignUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4872ED18CA0001DE74F /* SignUp.swift */; };
 		182FF4DF2ED18CA0001DE74F /* TimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF48C2ED18CA0001DE74F /* TimerView.swift */; };
 		182FF4E12ED18CA0001DE74F /* AuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF49B2ED18CA0001DE74F /* AuthManager.swift */; };
+		99D57B280B96FEDE91CA8A23 /* LaunchDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F258E59C8F5BE861C00A548 /* LaunchDiagnostics.swift */; };
 		182FF4E22ED18CA0001DE74F /* RewardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4B42ED18CA0001DE74F /* RewardView.swift */; };
 		182FF4E32ED18CA0001DE74F /* PrivacyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4A82ED18CA0001DE74F /* PrivacyView.swift */; };
 		182FF4E42ED18CA0001DE74F /* StoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182FF4B22ED18CA0001DE74F /* StoryView.swift */; };
@@ -150,9 +159,12 @@
 		EA2026101900000000000012 /* LimitedGachaEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026101900000000000011 /* LimitedGachaEvent.swift */; };
 		EA2026101900000000000022 /* LimitedGachaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026101900000000000021 /* LimitedGachaView.swift */; };
 		EAD54131F23C54AC73498636 /* AdventureEventSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7AE7BE511CAE7E1E28B679 /* AdventureEventSheet.swift */; };
+		D481F7D611CD41BCA7D056D3 /* Clarity in Frameworks */ = {isa = PBXBuildFile; productRef = D481F7D611CD41BCA7D056D2 /* Clarity */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		7AF090A00000000000000003 /* sound.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = sound.mp3; sourceTree = "<group>"; };
+		7AF090A00000000000000004 /* soundKettei.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = soundKettei.mp3; sourceTree = "<group>"; };
 		1801FFC82D4482F5007625A2 /* レベルアップ.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "レベルアップ.mp3"; sourceTree = "<group>"; };
 		1801FFC92D4482F5007625A2 /* 倒れる.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "倒れる.mp3"; sourceTree = "<group>"; };
 		1801FFCA2D4482F5007625A2 /* キャンセル.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "キャンセル.mp3"; sourceTree = "<group>"; };
@@ -204,6 +216,7 @@
 		182FF4982ED18CA0001DE74F /* RareGachaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RareGachaView.swift; sourceTree = "<group>"; };
 		182FF49A2ED18CA0001DE74F /* AudioManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioManager.swift; sourceTree = "<group>"; };
 		182FF49B2ED18CA0001DE74F /* AuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthManager.swift; sourceTree = "<group>"; };
+		4F258E59C8F5BE861C00A548 /* LaunchDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchDiagnostics.swift; sourceTree = "<group>"; };
 		182FF49C2ED18CA0001DE74F /* ManagerListTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagerListTabView.swift; sourceTree = "<group>"; };
 		182FF49F2ED18CA0001DE74F /* PentagonManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PentagonManagerView.swift; sourceTree = "<group>"; };
 		182FF4A02ED18CA0001DE74F /* RateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RateManager.swift; sourceTree = "<group>"; };
@@ -222,6 +235,7 @@
 		182FF4B42ED18CA0001DE74F /* RewardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewardView.swift; sourceTree = "<group>"; };
 		182FF4B52ED18CA0001DE74F /* SubscriptionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionView.swift; sourceTree = "<group>"; };
 		182FF4B72ED18CA0001DE74F /* AvatarList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarList.swift; sourceTree = "<group>"; };
+		9EC0EA81342748AABBB96D74 /* MonthlyCompanionBenefits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthlyCompanionBenefits.swift; sourceTree = "<group>"; };
 		182FF4B82ED18CA0001DE74F /* CheckUsersListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckUsersListView.swift; sourceTree = "<group>"; };
 		182FF4B92ED18CA0001DE74F /* UsersListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsersListView.swift; sourceTree = "<group>"; };
 		186C39A82B70B3B7007F625E /* StoreKit.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = StoreKit.storekit; sourceTree = "<group>"; };
@@ -251,7 +265,7 @@
 		18F6F2302EF1834C00488BCA /* MissionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionManager.swift; sourceTree = "<group>"; };
 		18F6F2322EF1836700488BCA /* MisssionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MisssionView.swift; sourceTree = "<group>"; };
 		260E440F2AB572DC00FBB487 /* it.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = it.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		260E44162AB572DE00FBB487 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		260E44162AB572DE00FBB487 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = RuntimeAssets.xcassets; sourceTree = "<group>"; };
 		260E44192AB572DE00FBB487 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		260E44202AB5958300FBB487 /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		26266B302B4A5428007B5964 /* Charts.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Charts.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -306,15 +320,21 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D3F311240000000000000001 /* RiveRuntime in Frameworks */,
+				A02311230000000000000001 /* MetaAdapterTarget in Frameworks */,
+				A02311230000000000000002 /* FBAudienceNetwork in Frameworks */,
+				A02311230000000000000003 /* GoogleUserMessagingPlatform in Frameworks */,
 				18209EF92F6045B800BFD12A /* AppVersionMonitorSwiftUI in Frameworks */,
 				18209EF62F60451B00BFD12A /* GoogleMobileAds in Frameworks */,
 				18209EEB2F6044BA00BFD12A /* FirebaseAnalytics in Frameworks */,
+				CEE73F378A178879629D26B1 /* FirebaseCrashlytics in Frameworks */,
 				18209D592F5C889400BFD12A /* FirebaseMessaging in Frameworks */,
 				262F0FF42B1ADB85004C0C47 /* StoreKit.framework in Frameworks */,
 				26A25D4C2AB9613A006B368F /* AVKit.framework in Frameworks */,
 				26266B352B4A5802007B5964 /* Charts.framework in Frameworks */,
 				18B9E2072E0FE1F8000F4B57 /* FirebaseAuth in Frameworks */,
 				18209EEF2F6044BA00BFD12A /* FirebaseDatabase in Frameworks */,
+				D481F7D611CD41BCA7D056D3 /* Clarity in Frameworks */,
 				18B9E1FA2E0FC355000F4B57 /* FirebaseFirestore in Frameworks */,
 				18209EED2F6044BA00BFD12A /* FirebaseAuth in Frameworks */,
 				18209EF32F6044BA00BFD12A /* FirebaseMessaging in Frameworks */,
@@ -364,6 +384,8 @@
 				182FF48F2ED18CA0001DE74F /* TopView.swift */,
 				5B1E0C0A2F80000100000010 /* Loading */,
 				5B1E0D0A2F80000100000010 /* HomeH1 */,
+				59A3ED52B7EC4F34B544F771 /* LimeStreakService.swift */,
+				5CC96FFEF7D34C3EA5392B43 /* LimeStreakSettingsView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -392,6 +414,7 @@
 				18C0D0012F9A000100000013 /* GrowthAnalytics.swift */,
 				182FF49A2ED18CA0001DE74F /* AudioManager.swift */,
 				182FF49B2ED18CA0001DE74F /* AuthManager.swift */,
+				4F258E59C8F5BE861C00A548 /* LaunchDiagnostics.swift */,
 				18C0D0012F6A000100000007 /* FriendManager.swift */,
 				18C0D0012F6A00010000000B /* BattleQuestionPool.swift */,
 				18C0D0012F6A00010000000F /* GuildManager.swift */,
@@ -475,6 +498,7 @@
 			isa = PBXGroup;
 			children = (
 				182FF4B72ED18CA0001DE74F /* AvatarList.swift */,
+				9EC0EA81342748AABBB96D74 /* MonthlyCompanionBenefits.swift */,
 				182FF4B82ED18CA0001DE74F /* CheckUsersListView.swift */,
 				18C0D0012F6A000100000008 /* FriendListView.swift */,
 				18C0D0012F6A000100000014 /* SocialDesignSystem.swift */,
@@ -512,6 +536,7 @@
 			isa = PBXGroup;
 			children = (
 				260E440F2AB572DC00FBB487 /* it.app */,
+				C33B577DC08D4447B7A0930F /* LimeStreakWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -536,6 +561,8 @@
 				180BE92F2E0FF92200F92223 /* ManagerList */,
 				180BE92C2E0FF72B00F92223 /* Quiz */,
 				180BE92E2E0FF82100F92223 /* Modal */,
+				7AF090A00000000000000003 /* sound.mp3 */,
+				7AF090A00000000000000004 /* soundKettei.mp3 */,
 				1801FFD42D4482F6007625A2 /* おとも切り替え.mp3 */,
 				1801FFCE2D4482F5007625A2 /* カウントダウン.mp3 */,
 				1801FFCA2D4482F5007625A2 /* キャンセル.mp3 */,
@@ -555,6 +582,9 @@
 				18F6F2322EF1836700488BCA /* MisssionView.swift */,
 				260E44202AB5958300FBB487 /* GoogleService-Info.plist */,
 				260E44182AB572DE00FBB487 /* Preview Content */,
+				F2411185D646451FB1A5AFE5 /* LimeStreakShared */,
+				01350B15326E40729047D952 /* LimeStreakWidgets */,
+				35808B9EA39648A7802C777A /* PrivacyInfo.xcprivacy */,
 			);
 			path = it;
 			sourceTree = "<group>";
@@ -604,11 +634,14 @@
 				260E440B2AB572DC00FBB487 /* Sources */,
 				260E440C2AB572DC00FBB487 /* Frameworks */,
 				260E440D2AB572DC00FBB487 /* Resources */,
+				123DBD84538D44A585538852 /* Embed App Extensions */,
 				189F82C22BA44F9D00C0247A /* ShellScript */,
+				3D07F5CD0F2A4F8DBB2F2968 /* Upload Crashlytics Symbols */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DA5C9987AD1A4E45992B4D36 /* LimeStreakWidgets dependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				180BE92C2E0FF72B00F92223 /* Quiz */,
@@ -619,10 +652,16 @@
 			);
 			name = it;
 			packageProductDependencies = (
+				D3F311240000000000000003 /* RiveRuntime */,
+				A02311230000000000000011 /* MetaAdapterTarget */,
+				A02311230000000000000012 /* FBAudienceNetwork */,
+				A02311230000000000000013 /* GoogleUserMessagingPlatform */,
+				D481F7D611CD41BCA7D056D2 /* Clarity */,
 				18B9E1F92E0FC355000F4B57 /* FirebaseFirestore */,
 				18B9E2062E0FE1F8000F4B57 /* FirebaseAuth */,
 				18209D582F5C889400BFD12A /* FirebaseMessaging */,
 				18209EEA2F6044BA00BFD12A /* FirebaseAnalytics */,
+				1E5C17086F6F83A9D8D25A6F /* FirebaseCrashlytics */,
 				18209EEC2F6044BA00BFD12A /* FirebaseAuth */,
 				18209EEE2F6044BA00BFD12A /* FirebaseDatabase */,
 				18209EF02F6044BA00BFD12A /* FirebaseInAppMessaging-Beta */,
@@ -647,6 +686,7 @@
 					260E440E2AB572DC00FBB487 = {
 						CreatedOnToolsVersion = 14.3;
 						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {enabled = 1;};
 							com.apple.Push = {
 								enabled = 1;
 							};
@@ -664,6 +704,11 @@
 			);
 			mainGroup = 260E44062AB572DC00FBB487;
 			packageReferences = (
+				D3F311240000000000000002 /* XCRemoteSwiftPackageReference "rive-ios" */,
+				A02311230000000000000021 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-meta" */,
+				A02311230000000000000022 /* XCRemoteSwiftPackageReference "FBAudienceNetwork" */,
+				A02311230000000000000023 /* XCRemoteSwiftPackageReference "swift-package-manager-google-user-messaging-platform" */,
+				D481F7D611CD41BCA7D056D1 /* XCRemoteSwiftPackageReference "clarity-apps" */,
 				18209EE92F6044BA00BFD12A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				18209EF42F60451B00BFD12A /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
 				18209EF72F6045B800BFD12A /* XCRemoteSwiftPackageReference "AppVersionMonitorSwiftUI" */,
@@ -673,6 +718,7 @@
 			projectRoot = "";
 			targets = (
 				260E440E2AB572DC00FBB487 /* it */,
+				469C461B911F46B2832CD0DD /* LimeStreakWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -684,6 +730,8 @@
 			files = (
 				7A1C0D010000000000000004 /* DelaGothicOne-Regular.ttf in Resources */,
 				7A1C0D010000000000000006 /* Cinzel-Bold.ttf in Resources */,
+				7AF090A00000000000000001 /* sound.mp3 in Resources */,
+				7AF090A00000000000000002 /* soundKettei.mp3 in Resources */,
 				1801FFDE2D4482F6007625A2 /* 称号.mp3 in Resources */,
 				1801FFDD2D4482F6007625A2 /* 不正解.mp3 in Resources */,
 				260E441A2AB572DE00FBB487 /* Preview Assets.xcassets in Resources */,
@@ -700,6 +748,8 @@
 				1801FFDC2D4482F6007625A2 /* ゲームオーバー.mp3 in Resources */,
 				1801FFD82D4482F6007625A2 /* ゲームクリア.mp3 in Resources */,
 				1801FFD62D4482F6007625A2 /* 倒れる.mp3 in Resources */,
+				A55BD2EC3BB34CD686C93036,
+				4AAB7DA0697D4744987113FD /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -723,8 +773,26 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "
-";
+			shellScript = "if [ \"$CONFIGURATION\" = \"Release\" ]; then\n  /usr/bin/env python3 \"$SRCROOT/it/Scripts/verify-production-artwork.py\"\nfi\n";
+		};
+		3D07F5CD0F2A4F8DBB2F2968 /* Upload Crashlytics Symbols */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			alwaysOutOfDate = 1;
+			inputPaths = (
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist",
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			name = "Upload Crashlytics Symbols";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\n[ \"${QUEST_CRASHLYTICS_ENABLED}\" = \"YES\" ] || exit 0\nsdk=\"${QUEST_FIREBASE_SDK_ROOT:-${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk}\"\nif [ ! -x \"$sdk/Crashlytics/run\" ] && [ -x \"${BUILD_DIR%/build/Build/*}/packages/checkouts/firebase-ios-sdk/Crashlytics/run\" ]; then\n  sdk=\"${BUILD_DIR%/build/Build/*}/packages/checkouts/firebase-ios-sdk\"\nfi\nif [ ! -x \"$sdk/Crashlytics/run\" ]; then\n  echo \"error: Set QUEST_FIREBASE_SDK_ROOT to the firebase-ios-sdk checkout\"\n  exit 1\nfi\nexec \"$sdk/Crashlytics/run\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -789,6 +857,7 @@
 				181E65562F375F65007ECEC9 /* LoginBonusConfig.swift in Sources */,
 				182FF4C82ED18CA0001DE74F /* AnswerSelectionView.swift in Sources */,
 				182FF4C92ED18CA0001DE74F /* AvatarList.swift in Sources */,
+				9EC0EA81342748AABBB96D75 /* MonthlyCompanionBenefits.swift in Sources */,
 				182FF4CA2ED18CA0001DE74F /* PentagonItShape.swift in Sources */,
 				182FF4CB2ED18CA0001DE74F /* ReviewView.swift in Sources */,
 				182FF4CC2ED18CA0001DE74F /* itApp.swift in Sources */,
@@ -809,6 +878,7 @@
 				182FF4DE2ED18CA0001DE74F /* SignUp.swift in Sources */,
 				182FF4DF2ED18CA0001DE74F /* TimerView.swift in Sources */,
 				182FF4E12ED18CA0001DE74F /* AuthManager.swift in Sources */,
+				99D57B280B96FEDE91CA8A23 /* LaunchDiagnostics.swift in Sources */,
 				182FF4E22ED18CA0001DE74F /* RewardView.swift in Sources */,
 				182FF4E32ED18CA0001DE74F /* PrivacyView.swift in Sources */,
 				182FF4E42ED18CA0001DE74F /* StoryView.swift in Sources */,
@@ -845,6 +915,11 @@
 				182FF4FC2ED18CA0001DE74F /* InterstitialStory.swift in Sources */,
 				182FF4FD2ED18CA0001DE74F /* MekaGachaView.swift in Sources */,
 				182FF4FF2ED18CA0001DE74F /* RootView.swift in Sources */,
+				E13C3A6D9AEB48FEA5150997,
+				9B9836CF30934CA883413B65,
+				EE40E28876FB4123B6445A22,
+				2A12F3DF2880429D9FF15786,
+				41469CBB955C475AA6E9EB5A,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -973,26 +1048,28 @@
 				CODE_SIGN_ENTITLEMENTS = it/it.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10.29;
+				CURRENT_PROJECT_VERSION = 10.41;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_ASSET_PATHS = "\"it/Preview Content\"";
 				DEVELOPMENT_TEAM = F3XS565TSX;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = it/Info.plist;
+				QUEST_CRASHLYTICS_ENABLED = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "ITクエスト";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = "";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 10.17;
+				MARKETING_VERSION = 10.22;
+				OTHER_LDFLAGS = ("$(inherited)", "-ObjC");
 				PRODUCT_BUNDLE_IDENTIFIER = "Swift-Beginners-app.it";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1010,26 +1087,31 @@
 				CODE_SIGN_ENTITLEMENTS = it/it.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10.29;
+				CURRENT_PROJECT_VERSION = 10.41;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_ASSET_PATHS = "\"it/Preview Content\"";
 				DEVELOPMENT_TEAM = F3XS565TSX;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BASICS_COURSE";
+				ITQUEST_CLARITY_PROJECT_ID = ztgq2lq0cc;
 				INFOPLIST_FILE = it/Info.plist;
+				QUEST_CRASHLYTICS_ENABLED = NO;
+				"QUEST_CRASHLYTICS_ENABLED[sdk=iphoneos*]" = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "ITクエスト";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = "";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 10.17;
+				MARKETING_VERSION = 10.22;
+				OTHER_LDFLAGS = ("$(inherited)", "-ObjC");
 				PRODUCT_BUNDLE_IDENTIFIER = "Swift-Beginners-app.it";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1063,6 +1145,22 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		D3F311240000000000000002 /* XCRemoteSwiftPackageReference "rive-ios" */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/rive-app/rive-ios"; requirement = {kind = exactVersion; version = 6.30.1; }; };
+		A02311230000000000000021 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-meta" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/googleads-mobile-ios-mediation-meta.git";
+			requirement = {kind = exactVersion; version = 6.22.100; };
+		};
+		A02311230000000000000022 /* XCRemoteSwiftPackageReference "FBAudienceNetwork" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/facebook/FBAudienceNetwork.git";
+			requirement = {kind = exactVersion; version = 6.22.1; };
+		};
+		A02311230000000000000023 /* XCRemoteSwiftPackageReference "swift-package-manager-google-user-messaging-platform" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-user-messaging-platform.git";
+			requirement = {kind = exactVersion; version = 3.1.0; };
+		};
 		18209EE92F6044BA00BFD12A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
@@ -1087,12 +1185,41 @@
 				minimumVersion = 0.1.1;
 			};
 		};
+		D481F7D611CD41BCA7D056D1 /* XCRemoteSwiftPackageReference "clarity-apps" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/microsoft/clarity-apps.git";
+			requirement = {
+				kind = exactVersion;
+				version = 4.1.2;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		D3F311240000000000000003 /* RiveRuntime */ = {isa = XCSwiftPackageProductDependency; package = D3F311240000000000000002 /* XCRemoteSwiftPackageReference "rive-ios" */; productName = RiveRuntime; };
+		A02311230000000000000011 /* MetaAdapterTarget */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A02311230000000000000021 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-meta" */;
+			productName = MetaAdapterTarget;
+		};
+		A02311230000000000000012 /* FBAudienceNetwork */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A02311230000000000000022 /* XCRemoteSwiftPackageReference "FBAudienceNetwork" */;
+			productName = FBAudienceNetwork;
+		};
+		A02311230000000000000013 /* GoogleUserMessagingPlatform */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A02311230000000000000023 /* XCRemoteSwiftPackageReference "swift-package-manager-google-user-messaging-platform" */;
+			productName = GoogleUserMessagingPlatform;
+		};
 		18209D582F5C889400BFD12A /* FirebaseMessaging */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FirebaseMessaging;
+		};
+		1E5C17086F6F83A9D8D25A6F /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 18209EE92F6044BA00BFD12A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
 		};
 		18209EEA2F6044BA00BFD12A /* FirebaseAnalytics */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1137,7 +1264,57 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = FirebaseAuth;
 		};
+		D481F7D611CD41BCA7D056D2 /* Clarity */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D481F7D611CD41BCA7D056D1 /* XCRemoteSwiftPackageReference "clarity-apps" */;
+			productName = Clarity;
+		};
 /* End XCSwiftPackageProductDependency section */
+/* Lime Streak integration */
+		07593FE0A88441B59FC52B3D /* LimeStreakModel.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LimeStreakModel.swift"; sourceTree = "<group>"; };
+		E13C3A6D9AEB48FEA5150997 /* LimeStreakModel.swift in Sources */ = { isa = PBXBuildFile; fileRef = 07593FE0A88441B59FC52B3D;  };
+		CCDE714115A9495092669A0F /* LimeStreakModel.swift in Sources */ = { isa = PBXBuildFile; fileRef = 07593FE0A88441B59FC52B3D;  };
+		428FE9390A2F408CA49CFC46 /* LimeStreakAttributes.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LimeStreakAttributes.swift"; sourceTree = "<group>"; };
+		9B9836CF30934CA883413B65 /* LimeStreakAttributes.swift in Sources */ = { isa = PBXBuildFile; fileRef = 428FE9390A2F408CA49CFC46;  };
+		F06F2C9CED8D42B4AA9017D5 /* LimeStreakAttributes.swift in Sources */ = { isa = PBXBuildFile; fileRef = 428FE9390A2F408CA49CFC46;  };
+		8CBE4B16B9304A1C97F8C676 /* LimeStreakViews.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LimeStreakViews.swift"; sourceTree = "<group>"; };
+		EE40E28876FB4123B6445A22 /* LimeStreakViews.swift in Sources */ = { isa = PBXBuildFile; fileRef = 8CBE4B16B9304A1C97F8C676;  };
+		A78D6602E9DA4D9E8F0FE056 /* LimeStreakViews.swift in Sources */ = { isa = PBXBuildFile; fileRef = 8CBE4B16B9304A1C97F8C676;  };
+		2029E693FD86488EA8DD26DC /* LimeStreakAssets.xcassets */ = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "LimeStreakAssets.xcassets"; sourceTree = "<group>"; };
+		A55BD2EC3BB34CD686C93036 /* LimeStreakAssets.xcassets in Resources */ = { isa = PBXBuildFile; fileRef = 2029E693FD86488EA8DD26DC;  };
+		80154B0A7AA94856976D8034 /* LimeStreakAssets.xcassets in Resources */ = { isa = PBXBuildFile; fileRef = 2029E693FD86488EA8DD26DC;  };
+		F2411185D646451FB1A5AFE5 /* LimeStreakShared */ = { isa = PBXGroup; children = (07593FE0A88441B59FC52B3D, 428FE9390A2F408CA49CFC46, 8CBE4B16B9304A1C97F8C676, 2029E693FD86488EA8DD26DC,); path = LimeStreakShared; sourceTree = "<group>"; };
+		59A3ED52B7EC4F34B544F771 /* LimeStreakService.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LimeStreakService.swift"; sourceTree = "<group>"; };
+		2A12F3DF2880429D9FF15786 /* LimeStreakService.swift in Sources */ = { isa = PBXBuildFile; fileRef = 59A3ED52B7EC4F34B544F771;  };
+		5CC96FFEF7D34C3EA5392B43 /* LimeStreakSettingsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LimeStreakSettingsView.swift"; sourceTree = "<group>"; };
+		41469CBB955C475AA6E9EB5A /* LimeStreakSettingsView.swift in Sources */ = { isa = PBXBuildFile; fileRef = 5CC96FFEF7D34C3EA5392B43;  };
+		1A99A7D572AF4A1682CBB2AC /* LimeStreakWidgets.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LimeStreakWidgets.swift"; sourceTree = "<group>"; };
+		D35EE00731464426BD1919D0 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
+		5884D4256FA7486690EF9DD6 /* LimeStreakWidgets.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "LimeStreakWidgets.entitlements"; sourceTree = "<group>"; };
+		14FD8063412948588309A10F /* LimeStreakWidgets.swift in Sources */ = { isa = PBXBuildFile; fileRef = 1A99A7D572AF4A1682CBB2AC;  };
+		01350B15326E40729047D952 /* LimeStreakWidgets */ = { isa = PBXGroup; children = (1A99A7D572AF4A1682CBB2AC, D35EE00731464426BD1919D0, 5884D4256FA7486690EF9DD6,
+				A14D84A351624306886A5D40 /* PrivacyInfo.xcprivacy */,
+			); path = LimeStreakWidgets; sourceTree = "<group>"; };
+		7C557F85D81048FDBAE93882 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CCDE714115A9495092669A0F, F06F2C9CED8D42B4AA9017D5, A78D6602E9DA4D9E8F0FE056, 14FD8063412948588309A10F,); runOnlyForDeploymentPostprocessing = 0; };
+		21FE5897F1DC445ABD1CAA4E /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (80154B0A7AA94856976D8034,
+				163E1BC2DF14408BA920C3E5 /* PrivacyInfo.xcprivacy in Resources */,
+			); runOnlyForDeploymentPostprocessing = 0; };
+		EF2B9AEA11DB415CA2625251 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E666F4FC52D34A06838840D6 /* Debug */ = { isa = XCBuildConfiguration; buildSettings = { APPLICATION_EXTENSION_API_ONLY = "YES"; CODE_SIGN_ENTITLEMENTS = "it/LimeStreakWidgets/LimeStreakWidgets.entitlements"; CODE_SIGN_STYLE = "Automatic"; CURRENT_PROJECT_VERSION = "10.41"; DEVELOPMENT_TEAM = "F3XS565TSX"; GENERATE_INFOPLIST_FILE = "YES"; INFOPLIST_FILE = "it/LimeStreakWidgets/Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = "ライムの連続記録"; IPHONEOS_DEPLOYMENT_TARGET = "16.1"; MARKETING_VERSION = "10.22"; PRODUCT_BUNDLE_IDENTIFIER = "Swift-Beginners-app.it.LimeStreakWidgets"; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = "YES"; SWIFT_VERSION = "5.0"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_EMIT_LOC_STRINGS = "YES"; SUPPORTS_MACCATALYST = "NO"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG"; }; name = Debug; };
+		27FC0097A2694818ACB9B7D2 /* Release */ = { isa = XCBuildConfiguration; buildSettings = { APPLICATION_EXTENSION_API_ONLY = "YES"; CODE_SIGN_ENTITLEMENTS = "it/LimeStreakWidgets/LimeStreakWidgets.entitlements"; CODE_SIGN_STYLE = "Automatic"; CURRENT_PROJECT_VERSION = "10.41"; DEVELOPMENT_TEAM = "F3XS565TSX"; GENERATE_INFOPLIST_FILE = "YES"; INFOPLIST_FILE = "it/LimeStreakWidgets/Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = "ライムの連続記録"; IPHONEOS_DEPLOYMENT_TARGET = "16.1"; MARKETING_VERSION = "10.22"; PRODUCT_BUNDLE_IDENTIFIER = "Swift-Beginners-app.it.LimeStreakWidgets"; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = "YES"; SWIFT_VERSION = "5.0"; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_EMIT_LOC_STRINGS = "YES"; SUPPORTS_MACCATALYST = "NO"; }; name = Release; };
+		C2456B3F1FE048DCA9E50CFA /* LimeStreakWidgets configuration list */ = { isa = XCConfigurationList; buildConfigurations = (E666F4FC52D34A06838840D6, 27FC0097A2694818ACB9B7D2,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C33B577DC08D4447B7A0930F /* LimeStreakWidgets.appex */ = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LimeStreakWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		469C461B911F46B2832CD0DD /* LimeStreakWidgets */ = { isa = PBXNativeTarget; buildConfigurationList = C2456B3F1FE048DCA9E50CFA; buildPhases = (7C557F85D81048FDBAE93882, EF2B9AEA11DB415CA2625251, 21FE5897F1DC445ABD1CAA4E,); buildRules = (); dependencies = (); name = LimeStreakWidgets; productName = LimeStreakWidgets; productReference = C33B577DC08D4447B7A0930F; productType = "com.apple.product-type.app-extension"; };
+		43D73442B7A340158BB1F2F0 /* LimeStreakWidgets.appex in Embed App Extensions */ = { isa = PBXBuildFile; fileRef = C33B577DC08D4447B7A0930F; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,);}; };
+		123DBD84538D44A585538852 /* Embed App Extensions */ = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (43D73442B7A340158BB1F2F0,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		0241E5EE9CAE430E9A72394D /* LimeStreakWidgets proxy */ = { isa = PBXContainerItemProxy; containerPortal = 260E44072AB572DC00FBB487; proxyType = 1; remoteGlobalIDString = 469C461B911F46B2832CD0DD; remoteInfo = LimeStreakWidgets; };
+		DA5C9987AD1A4E45992B4D36 /* LimeStreakWidgets dependency */ = { isa = PBXTargetDependency; target = 469C461B911F46B2832CD0DD; targetProxy = 0241E5EE9CAE430E9A72394D; };
+
+		35808B9EA39648A7802C777A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		4AAB7DA0697D4744987113FD /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 35808B9EA39648A7802C777A; };
+		A14D84A351624306886A5D40 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		163E1BC2DF14408BA920C3E5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A14D84A351624306886A5D40; };
+
 	};
 	rootObject = 260E44072AB572DC00FBB487 /* Project object */;
 }

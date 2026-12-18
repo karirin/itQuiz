@@ -120,15 +120,19 @@ struct HomeBackgroundMotionView: View {
     private func drawDriftingLights(in context: GraphicsContext, size: CGSize, time: Double) {
         // ヘッダーに隠れる空だけでなく、オトモの左右にも動きが見えるようにする。
         // 光は岸辺からゆっくり上昇し、両端で消えてから次の周期へ戻る。
-        for index in 0..<12 {
+        let isSummer = theme == .summer
+        let count = isSummer ? 10 : 12
+        let sway = isSummer ? 0.038 : 0.026
+        let bob = isSummer ? 0.009 : 0.004
+        for index in 0..<count {
             let seed = Double(index)
             let duration = 6.0 + Double(index % 4) * 0.7
             let travel = (time / duration + seed * 0.381).truncatingRemainder(dividingBy: 1)
             let leftSide = index.isMultiple(of: 2)
             let baseX = leftSide ? 0.10 + Double(index % 3) * 0.07 : 0.78 + Double(index % 3) * 0.055
             let point = CGPoint(
-                x: size.width * (baseX + sin(time * 0.85 + seed * 1.9) * 0.026),
-                y: size.height * (0.49 - travel * 0.105 + sin(time * 0.7 + seed) * 0.004)
+                x: size.width * (baseX + sin(time * 0.85 + seed * 1.9) * sway),
+                y: size.height * (0.49 - travel * 0.105 + sin(time * (isSummer ? 1.1 : 0.7) + seed) * bob)
             )
             let radius = 1.4 + Double(index % 3) * 0.35
             let brightness = pow(sin(travel * .pi), 0.7)

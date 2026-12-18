@@ -12,17 +12,35 @@ struct QuizQuestion: Codable, Equatable, Sendable {
     
     var isFourChoices: Bool { choices.count == 4 }
 
-    var recommendedTimeLimit: Int {
+    private enum ReadingLength { case short, medium, long }
+
+    private var readingLength: ReadingLength {
         let longestChoiceCount = choices.map(\.count).max() ?? 0
         let totalChoiceCount = choices.reduce(0) { $0 + $1.count }
 
         if question.count >= 80 || longestChoiceCount >= 55 || totalChoiceCount >= 140 {
-            return 60
+            return .long
         } else if question.count >= 60 || longestChoiceCount >= 35 || totalChoiceCount >= 100 {
-            return 45
-        } else {
-            return 30
+            return .medium
         }
+        return .short
+    }
+
+    var recommendedTimeLimit: Int {
+        switch readingLength {
+        case .long: return 60
+        case .medium: return 45
+        case .short: return 30
+        }
+    }
+
+    /// Hide only the longest distractor. Grading and saved reviews use the original indices.
+    var practiceChoiceIndices: [Int] {
+        guard isFourChoices, hasValidAnswer, readingLength == .long,
+              let omitted = choices.indices.filter({ $0 != correctAnswerIndex })
+                .max(by: { choices[$0].count < choices[$1].count })
+        else { return Array(choices.indices) }
+        return choices.indices.filter { $0 != omitted }
     }
 }
 

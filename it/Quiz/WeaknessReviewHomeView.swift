@@ -5,7 +5,7 @@ enum ReviewHomeRoute: Hashable {
 }
 
 enum ReviewHomeAction {
-    case startReview, openTopic(String), openPremium, openMastered, openGuide, close
+    case startReview, openTopic(String), openVideos, openPremium, openMastered, openGuide, close
 }
 
 /// Values the cards display besides the plan itself.
@@ -325,6 +325,9 @@ struct WeaknessReviewHomeContent: View {
                     RecoveryNote(icon: "info.circle", text: "最初に説明を開いた1テーマは、おさらいまで無料です。ほかのテーマは説明からプレミアム限定です。")
                 }
             }
+            videoLearningLink
+                .background(.white, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(RecoveryStyle.cardBorder))
             RecoveryCard {
                 RecoveryTagRow(tags: [.review])
                 Text("まちがえた問題は、ここに届きます").font(.title3.bold()).foregroundStyle(RecoveryStyle.text)
@@ -402,10 +405,21 @@ struct WeaknessReviewHomeContent: View {
 
     // MARK: Self select
 
+    private var videoLearningLink: some View {
+        Button { onAction(.openVideos) } label: {
+            selfSelectRow(icon: "play.rectangle", tint: .theme, title: "動画で学ぶ",
+                          detail: "苦手なテーマを動画で確認", premium: false)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("reviewHome.videos")
+    }
+
     private var selfSelectSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             RecoverySectionHeader(title: "自分で選んで練習")
             VStack(spacing: 0) {
+                videoLearningLink
+                Divider().padding(.leading, 68)
                 NavigationLink(value: ReviewHomeRoute.topics) {
                     selfSelectRow(icon: "book", tint: .theme, title: "テーマを選んで学ぶ",
                                   detail: "説明を読んで3問練習。全10テーマ", premium: false)

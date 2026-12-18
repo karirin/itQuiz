@@ -144,37 +144,32 @@ struct LearningAnalysisDashboard: View {
     @AppStorage("analysis.section") private var section: AnalysisSection = .overview
 
     private var periodCounts: [String: LearningCount] { history.counts(exam: exam, period: period, now: now) }
-    private var recommendation: LearningRecommendation {
-        .make(exam: exam, counts: usesRecentRecommendation ? history.counts(exam: exam, period: .month, now: now) : history.totals)
-    }
-    private var usesRecentRecommendation: Bool {
-        let recent = history.counts(exam: exam, period: .month, now: now)
-        return exam.areaKeys.allSatisfy { (recent[$0]?.answers ?? 0) >= 10 }
-    }
-    private var recommendationSource: String {
-        usesRecentRecommendation ? "直近30日の回答から" : "これまでの回答から"
-    }
-
     var body: some View {
+        let recent = history.counts(exam: exam, period: .month, now: now)
+        let usesRecent = exam.areaKeys.allSatisfy { (recent[$0]?.answers ?? 0) >= 10 }
+        let recommendation = LearningRecommendation.make(exam: exam, counts: usesRecent ? recent : history.totals)
+        let source = usesRecent ? "直近30日の回答から" : "これまでの回答から"
+        StudyWeekCard(exam: exam, history: history, now: now, isPremium: isPremium,
+                      onPractice: onPractice, onUpgrade: onUpgrade)
         if isPremium {
-            premiumContent
+            premiumContent(recommendation: recommendation, source: source)
         } else {
             VStack(spacing: 16) {
                 AnalysisHeroCard(exam: exam, history: history, now: now)
                 AnalysisWeekCard(exam: exam, history: history, userID: userID, now: now)
                 AnalysisInsightPreviewCard(exam: exam, recommendation: recommendation,
-                                           source: recommendationSource, onUpgrade: onUpgrade)
+                                           source: source, onUpgrade: onUpgrade)
                 AnalysisNotesCard(isPremium: false)
             }
         }
     }
 
-    private var premiumContent: some View {
+    private func premiumContent(recommendation: LearningRecommendation, source: String) -> some View {
         VStack(spacing: 16) {
             AnalysisHeroCard(exam: exam, history: history, now: now, showsReviews: true,
                              pendingReviews: reviewsFailed ? nil : reviews?.count)
             AnalysisRecommendationCard(recommendation: recommendation,
-                                       source: recommendationSource,
+                                       source: source,
                                        accent: exam.accent, gradient: exam.learningGradient) {
                 onPractice(recommendation.area)
             }
